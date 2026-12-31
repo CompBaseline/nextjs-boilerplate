@@ -51,6 +51,8 @@ env:
 jobs:
   code-scan:
     runs-on: ubuntu-24.04
+    # More than the limits of the scans together, so a scan that hangs still leaves time to hand over
+    # the reports of the others.
     timeout-minutes: 30
     permissions:
       contents: read
@@ -182,7 +184,7 @@ jobs:
       - name: Run the DevSkim scan
         id: devskim
         if: ${{ !cancelled() && steps.install-devskim.outcome == 'success' }}
-        timeout-minutes: 10
+        timeout-minutes: 5
         shell: bash
         run: |
           devskim analyze \
@@ -214,7 +216,7 @@ jobs:
       - name: Run the Bearer scan
         id: bearer
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.bearer-scope.outputs.relevant == 'true' }}
-        timeout-minutes: 10
+        timeout-minutes: 5
         run: make bearer-sarif BEARER_SARIF_FILE="${REPORTS}/bearer.sarif"
 
       - name: Require the Bearer SARIF to exist
@@ -225,7 +227,7 @@ jobs:
       - name: Run the SAST gate
         id: sast
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.sast-scope.outputs.relevant == 'true' }}
-        timeout-minutes: 10
+        timeout-minutes: 5
         shell: bash
         run: make sast 2>&1 | tee "${REPORTS}/sast.log"
 
@@ -234,7 +236,7 @@ jobs:
       - name: Write the opengrep SARIF
         id: opengrep
         if: ${{ !cancelled() && contains(fromJSON('["success", "failure"]'), steps.sast.outcome) }}
-        timeout-minutes: 10
+        timeout-minutes: 5
         run: make sast-sarif SAST_SARIF_FILE="${REPORTS}/opengrep.sarif"
 
       - name: Require the opengrep SARIF to exist
@@ -287,10 +289,12 @@ jobs:
               ;;
           esac
 
-          {
-            echo "sarif=$(jq -cn '$ARGS.positional' --args "${sarif[@]}")"
-            echo "failed=$(jq -rn '$ARGS.positional | join(" / ")' --args "${failed[@]}")"
-          } >> "$GITHUB_OUTPUT"
+          # Assigned first: inside `echo`, a failing `jq` would leave an empty list and a green step.
+          ready="$(jq -cn '$ARGS.positional' --args "${sarif[@]}")"
+          names="$(jq -rn '$ARGS.positional | join(" / ")' --args "${failed[@]}")"
+
+          echo "sarif=${ready}" >> "$GITHUB_OUTPUT"
+          echo "failed=${names}" >> "$GITHUB_OUTPUT"
 
       # A diff that no scan can reach leaves nothing to send, and then the sending job does not start.
       - name: Decide whether the SAST result needs a comment
@@ -395,9 +399,27 @@ jobs:
           checkout_path: ${{ github.workspace }}/scanned
           category: opengrep
 
+      # A result of a commit that is no longer the head would overwrite the comment.
+      - name: Check that the pull request still points at this commit
+        id: head
+        if: ${{ !cancelled() && !contains(fromJSON('["", "[]"]'), needs.code-scan.outputs.comment) }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          current="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)"
+
+          if [ "${current}" = "${HEAD_SHA}" ]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::A newer commit was pushed; leaving the comment to its run.'
+          fi
+
       # A fork and Dependabot get a token that cannot comment, so a failure here is not a verdict.
       - name: Comment SAST result on PR
-        if: ${{ !cancelled() && steps.take.outcome == 'success' && !contains(fromJSON('["", "[]"]'), needs.code-scan.outputs.comment) }}
+        if: ${{ !cancelled() && steps.take.outcome == 'success' && steps.head.outputs.current == 'true' }}
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:

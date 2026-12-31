@@ -143,11 +143,19 @@ describe("ci-verdict が前提にする workflow", () => {
   it.each(SCANS)("$check の走査と報告は、run の job から、したか飛ばしたかを読める", (scan) => {
     const page = (conclusion: string) => {
       const names = [...new Set([scan.scan.job, scan.report.job])];
-      const steps = [scan.scan, scan.report].map(({ name }) => ({ name, conclusion }));
+      const stepsOf = (job: string) =>
+        [scan.scan, scan.report]
+          .filter((step) => step.job === job)
+          .map(({ name }) => ({ name, conclusion }));
 
       return {
         total_count: names.length,
-        jobs: names.map((name, index) => ({ id: index + 1, name, conclusion, steps })),
+        jobs: names.map((name, index) => ({
+          id: index + 1,
+          name,
+          conclusion,
+          steps: stepsOf(name),
+        })),
       };
     };
 

@@ -42,15 +42,21 @@ const position = (id: string): number => scanning.steps.findIndex((each) => each
 const using = (action: string, { steps }: Job): readonly Step[] =>
   steps.filter(({ uses }) => uses?.startsWith(`${action}@`));
 
-/** step の `run` を、runner と同じ bash の呼び方で動かす。`make` は偽物に差し替える。 */
-function runStep(id: string, given: Readonly<Record<string, string>>, make = "exit 0") {
+/** step の `run` を、runner と同じ bash の呼び方で動かす。`commands` は偽物に差し替える。 */
+function runStep(
+  id: string,
+  given: Readonly<Record<string, string>>,
+  commands: Readonly<Record<string, string>> = {},
+) {
   const room = mkdtempSync(join(tmpdir(), "code-scan-"));
   onTestFinished(() => rmSync(room, { recursive: true, force: true }));
   const bin = join(room, "bin");
   const output = join(room, "output");
   const log = join(room, "sast.log");
   mkdirSync(bin);
-  writeFileSync(join(bin, "make"), `#!/bin/bash\n${make}\n`, { mode: 0o755 });
+  for (const [name, body] of Object.entries(commands)) {
+    writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  }
   writeFileSync(output, "");
 
   const { status } = spawnSync(
@@ -97,9 +103,24 @@ describe("走査する job", () => {
   });
 
   it("前の走査が落ちても、次の走査は走る", () => {
-    const ids = ["devskim-sarif", "setup-mise", "install", "bearer", "sast", "opengrep"];
+    const relevant = (id: string) => `steps.${id}-scope.outputs.relevant == 'true'`;
+    const passed = (id: string) => `steps.${id}.outcome == 'success'`;
+    const conditions = {
+      "install-devskim": relevant("devskim"),
+      devskim: passed("install-devskim"),
+      "devskim-sarif": passed("devskim"),
+      "setup-mise": `(${relevant("bearer")} || ${relevant("sast")})`,
+      install: passed("setup-mise"),
+      bearer: `${passed("install")} && ${relevant("bearer")}`,
+      "bearer-sarif": passed("bearer"),
+      sast: `${passed("install")} && ${relevant("sast")}`,
+      opengrep: `contains(fromJSON('["success", "failure"]'), steps.sast.outcome)`,
+      "opengrep-sarif": passed("opengrep"),
+    };
 
-    for (const id of ids) expect(step(id)?.if).toMatch(/^\$\{\{ !cancelled\(\) && /);
+    for (const [id, condition] of Object.entries(conditions)) {
+      expect(step(id)?.if).toBe(`\${{ !cancelled() && ${condition} }}`);
+    }
     for (const { "continue-on-error": tolerated } of scanning.steps) {
       expect(tolerated).toBeUndefined();
     }
@@ -109,7 +130,7 @@ describe("走査する job", () => {
     ["exit 0", 0],
     ["echo 所見; exit 2", 2],
   ])("SAST のゲートは、`%s` の終了コード %i をそのまま返す", (make, code) => {
-    const { status, log } = runStep("sast", {}, make);
+    const { status, log } = runStep("sast", {}, { make });
 
     expect(status).toBe(code);
     expect(log).toBe(code === 0 ? "" : "所見\n");
@@ -147,6 +168,13 @@ describe("走査ごとの結論", () => {
     },
   );
 
+  it("報告の一覧を作れなければ、空の一覧で通さずに落ちる", () => {
+    const { status, outputs } = runStep("settle", PASSED, { jq: "exit 1" });
+
+    expect(status).not.toBe(0);
+    expect(outputs).not.toHaveProperty("sarif");
+  });
+
   it("差分が届かない走査は、落ちたとも、送るともしない", () => {
     const standdown = Object.fromEntries(Object.keys(PASSED).map((key) => [key, "standdown"]));
     const { outputs, log } = runStep("settle", standdown);
@@ -176,7 +204,9 @@ describe("送る job", () => {
     expect(base?.with).not.toHaveProperty("path");
     expect(scanned?.with?.["path"]).toBe("scanned");
     expect(scanned?.with).not.toHaveProperty("ref");
-    expect(sending.steps.filter(({ run }) => run !== undefined)).toEqual([]);
+    expect(sending.steps.filter(({ run }) => run !== undefined).map(({ id }) => id)).toEqual([
+      "head",
+    ]);
   });
 
   it("走査が落ちていても、受け取る物があれば動く", () => {
@@ -192,7 +222,10 @@ describe("送る job", () => {
       `\${{ !cancelled() && (${some("steps.settle.outputs.sarif")} || ${some("steps.comment.outputs.needed")}) }}`,
     );
     expect(scanning.outputs?.["report"]).toContain("steps.hand.outcome == 'success' && ");
-    expect(post?.if).toContain(some("needs.code-scan.outputs.comment"));
+    expect(sending.steps.find(({ id }) => id === "head")?.if).toBe(
+      `\${{ !cancelled() && ${some("needs.code-scan.outputs.comment")} }}`,
+    );
+    expect(post?.if).toContain("steps.head.outputs.current == 'true'");
   });
 
   it("報告は 1 つずつ送り、送れなければ落ちる", () => {
