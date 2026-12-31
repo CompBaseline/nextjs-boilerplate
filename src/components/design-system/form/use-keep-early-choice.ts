@@ -12,26 +12,45 @@ import { useIsInBrowser } from "../../use-is-in-browser";
  *
  * 送り直しが選択を反転させなかったときは、自分で click します。
  *
- * radio には何もしません。選ばれた radio は、click を送り直されても選ばれたままです。
+ * radio と、操作できない checkbox には何もしません。選ばれた radio は、click を送り直されても選ばれた
+ * ままです。操作できない checkbox が最初の値と違っても、利用者が変えたのではありません。
  *
  * @param inputRef - 対象の `input`
  */
 export function useKeepEarlyChoice(inputRef: RefObject<HTMLInputElement | null>): void {
   const isInBrowser = useIsInBrowser();
+  const hasLooked = useRef(false);
   const isWaiting = useRef(false);
 
   useLayoutEffect(() => {
     const input = inputRef.current;
 
     // つながった最初の 1 回だけ見る。後から見ると、つながった後の選択まで最初の値と違うと読む。
-    if (isInBrowser || input?.type !== "checkbox" || input.checked === input.defaultChecked) {
+    // StrictMode は、描き直さずに effect だけをもう一度動かす。
+    const isFirstLook = !(hasLooked.current || isInBrowser);
+    hasLooked.current = true;
+
+    if (
+      !isFirstLook ||
+      input?.type !== "checkbox" ||
+      input.matches(":disabled") ||
+      input.checked === input.defaultChecked
+    ) {
       return;
     }
 
     const chosen = input.checked;
-    /** 届いた click で選ばれた値になったら、待つのをやめる。 */
-    const settle = () => {
+    /**
+     * 届いた click で選ばれた値になったら、待つのをやめる。ならなければ、利用側へ伝えない。
+     *
+     * @param event - 送り直された click か、この hook がした click
+     */
+    const settle = (event: Event) => {
       isWaiting.current = input.checked !== chosen;
+
+      if (isWaiting.current) {
+        event.stopPropagation();
+      }
     };
 
     input.checked = input.defaultChecked;

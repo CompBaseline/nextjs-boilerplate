@@ -11,7 +11,7 @@ const load = createRequire(import.meta.url);
 const EXPERIMENTAL = {
   react: "next/dist/compiled/react-experimental",
   client: "next/dist/compiled/react-dom-experimental/client",
-  server: "next/dist/compiled/react-dom-experimental/server.browser",
+  server: "next/dist/compiled/react-dom-experimental/server.node",
 };
 const STABLE = { react: "react", client: "react-dom/client", server: "react-dom/server" };
 
@@ -26,6 +26,16 @@ type Probe = {
   checked?: readonly string[];
   /** 選択の変更を受け付けないか。 */
   refuses?: boolean;
+  /** StrictMode で包むか。 */
+  isStrict?: boolean;
+};
+
+/** つながった後にも変える、描き方。 */
+type View = {
+  mode?: "hidden" | "visible";
+  disabled?: boolean;
+  /** 替えると、checkbox を作り直す。 */
+  generation?: number;
 };
 
 type Loaded = {
@@ -46,10 +56,14 @@ function Choice(props: ComponentProps<"input">) {
 
 function Screen({
   checked = [],
+  disabled = false,
+  generation = 0,
   mode = "visible",
   onChange,
+  onClick,
   refuses = false,
-}: Probe & { mode?: "hidden" | "visible"; onChange: (name: string) => void }) {
+}: Omit<Probe, "isStrict"> &
+  View & { onChange: (name: string) => void; onClick: (name: string) => void }) {
   const [selected, setSelected] = loaded.react.useState(checked);
   const { Activity } = loaded.react;
 
@@ -69,8 +83,10 @@ function Screen({
         <Choice
           aria-label={name}
           checked={selected.includes(name)}
-          key={name}
+          disabled={disabled}
+          key={`${name}-${generation}`}
           onChange={() => change(name)}
+          onClick={() => onClick(name)}
         />
       ))}
       <Choice aria-label="初期値なし" onChange={() => onChange("初期値なし")} />
@@ -87,9 +103,13 @@ function Screen({
  *
  * @param modules - 使う React の置き場所
  * @param probe - 並べ方
- * @returns 並べた checkbox を名前で引く関数と、画面をつなぐ関数、届いた `onChange` の記録
+ * @returns 並べた checkbox を名前で引く関数と、画面をつなぐ関数、届いた `onChange` と `onClick` の記録
  */
-async function openBeforeHydration(modules: typeof STABLE, probe: Probe = {}) {
+async function openBeforeHydration(
+  modules: typeof STABLE,
+  { isStrict = false, ...probe }: Probe = {},
+  before: View = {},
+) {
   const react: typeof import("react") = load(modules.react);
   const { hydrateRoot }: typeof import("react-dom/client") = load(modules.client);
   const { renderToString }: typeof import("react-dom/server") = load(modules.server);
@@ -99,12 +119,21 @@ async function openBeforeHydration(modules: typeof STABLE, probe: Probe = {}) {
   loaded = { react, ...(await import("./use-keep-early-choice")) };
 
   const changes: string[] = [];
-  const screenIn = (mode: "hidden" | "visible") => (
-    <Screen {...probe} mode={mode} onChange={(name) => changes.push(name)} />
+  const clicks: string[] = [];
+  const Wrapper = isStrict ? react.StrictMode : react.Fragment;
+  const screenAs = (view: View) => (
+    <Wrapper>
+      <Screen
+        {...probe}
+        {...view}
+        onChange={(name) => changes.push(name)}
+        onClick={(name) => clicks.push(name)}
+      />
+    </Wrapper>
   );
 
   const container = document.body.appendChild(document.createElement("div"));
-  container.innerHTML = renderToString(screenIn("visible"));
+  container.innerHTML = renderToString(screenAs(before));
   onTestFinished(() => container.remove());
 
   const inputOf = (name: string) => {
@@ -119,15 +148,16 @@ async function openBeforeHydration(modules: typeof STABLE, probe: Probe = {}) {
 
   return {
     changes,
+    clicks,
     inputOf,
     shownSelection: () => container.querySelector("output")?.textContent,
     hydrate: async () => {
-      const root = await react.act(async () => hydrateRoot(container, screenIn("visible")));
+      const root = await react.act(async () => hydrateRoot(container, screenAs(before)));
       onTestFinished(() => react.act(() => root.unmount()));
 
       return {
         click: (name: string) => react.act(async () => inputOf(name).click()),
-        show: (mode: "hidden" | "visible") => react.act(async () => root.render(screenIn(mode))),
+        show: (view: View) => react.act(async () => root.render(screenAs(view))),
       };
     },
   };
@@ -150,38 +180,49 @@ describe("useKeepEarlyChoice", () => {
       return openBeforeHydration(modules, probe);
     };
 
-    it("つながる前に入れた選択を残し、onChange を 1 回だけ届ける", async () => {
-      const { changes, hydrate, inputOf, shownSelection } = await open();
+    describe.each([
+      { place: "StrictMode の外", isStrict: false },
+      { place: "StrictMode の中", isStrict: true },
+    ])("$place", ({ isStrict }) => {
+      it("つながる前に入れた選択を残し、onChange と onClick を 1 回だけ届ける", async () => {
+        const { changes, clicks, hydrate, inputOf, shownSelection } = await open({ isStrict });
 
-      inputOf("a").click();
-      await hydrate();
+        inputOf("a").click();
+        await hydrate();
 
-      expect(inputOf("a").checked).toBe(true);
-      expect(shownSelection()).toBe("a");
-      expect(changes).toEqual(["a"]);
-    });
+        expect(inputOf("a").checked).toBe(true);
+        expect(shownSelection()).toBe("a");
+        expect(changes).toEqual(["a"]);
+        expect(clicks).toEqual(["a"]);
+      });
 
-    it("つながる前に外した選択を残し、onChange を 1 回だけ届ける", async () => {
-      const { changes, hydrate, inputOf, shownSelection } = await open({ checked: ["a"] });
+      it("つながる前に外した選択を残し、onChange と onClick を 1 回だけ届ける", async () => {
+        const { changes, clicks, hydrate, inputOf, shownSelection } = await open({
+          checked: ["a"],
+          isStrict,
+        });
 
-      inputOf("a").click();
-      await hydrate();
+        inputOf("a").click();
+        await hydrate();
 
-      expect(inputOf("a").checked).toBe(false);
-      expect(shownSelection()).toBe("");
-      expect(changes).toEqual(["a"]);
-    });
+        expect(inputOf("a").checked).toBe(false);
+        expect(shownSelection()).toBe("");
+        expect(changes).toEqual(["a"]);
+        expect(clicks).toEqual(["a"]);
+      });
 
-    it("つながる前に複数を選んでも、すべて残し、onChange を 1 回ずつ届ける", async () => {
-      const { changes, hydrate, inputOf, shownSelection } = await open();
+      it("つながる前に複数を選んでも、すべて残し、onChange と onClick を 1 回ずつ届ける", async () => {
+        const { changes, clicks, hydrate, inputOf, shownSelection } = await open({ isStrict });
 
-      inputOf("a").click();
-      inputOf("b").click();
-      await hydrate();
+        inputOf("a").click();
+        inputOf("b").click();
+        await hydrate();
 
-      expect([inputOf("a").checked, inputOf("b").checked]).toEqual([true, true]);
-      expect(shownSelection()).toBe("a,b");
-      expect(changes).toEqual(["a", "b"]);
+        expect([inputOf("a").checked, inputOf("b").checked]).toEqual([true, true]);
+        expect(shownSelection()).toBe("a,b");
+        expect(changes).toEqual(["a", "b"]);
+        expect(clicks).toEqual(["a", "b"]);
+      });
     });
 
     it("つながる前に触らなければ、選択を変えず、onChange も届けない", async () => {
@@ -229,11 +270,69 @@ describe("useKeepEarlyChoice", () => {
       const { click, show } = await hydrate();
 
       await click("a");
-      await show("hidden");
-      await show("visible");
+      await show({ mode: "hidden" });
+      await show({ mode: "visible" });
 
       expect(inputOf("a").checked).toBe(true);
       expect(changes).toEqual(["a"]);
+    });
+
+    it("つながる前に選んだ欄を作り直しても、選択を変えず、もう一度は届けない", async () => {
+      const { changes, hydrate, inputOf } = await open();
+
+      inputOf("a").click();
+      const { click, show } = await hydrate();
+      const first = inputOf("a");
+      await show({ generation: 1 });
+
+      expect(inputOf("a")).not.toBe(first);
+      expect(inputOf("a").checked).toBe(true);
+      expect(changes).toEqual(["a"]);
+
+      await click("a");
+
+      expect(inputOf("a").checked).toBe(false);
+      expect(changes).toEqual(["a", "a"]);
+    });
+
+    it("つながる前に選んだ欄を隠して戻しても、選択を変えず、もう一度は届けない", async () => {
+      const { changes, hydrate, inputOf } = await open();
+
+      inputOf("a").click();
+      const { show } = await hydrate();
+      await show({ mode: "hidden" });
+      await show({ mode: "visible" });
+
+      expect(inputOf("a").checked).toBe(true);
+      expect(changes).toEqual(["a"]);
+    });
+  });
+
+  describe.each([
+    { name: "click を送り直す React", modules: EXPERIMENTAL },
+    { name: "送り直しの無い React", modules: STABLE },
+  ])("$name の、操作できない欄", ({ modules }) => {
+    it("値が最初の値と違っても届けず、後で操作できるようになっても動かない", async () => {
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+      const { changes, clicks, hydrate, inputOf } = await openBeforeHydration(
+        modules,
+        {},
+        { disabled: true },
+      );
+
+      inputOf("a").checked = true;
+      const { click, show } = await hydrate();
+      const settled = inputOf("a").checked;
+      await show({ disabled: false });
+
+      expect(inputOf("a").checked).toBe(settled);
+      expect(changes).toEqual([]);
+
+      clicks.length = 0;
+      await click("b");
+
+      expect(changes).toEqual(["b"]);
+      expect(clicks).toEqual(["b"]);
     });
   });
 });
