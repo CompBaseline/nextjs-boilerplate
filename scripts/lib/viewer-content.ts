@@ -612,7 +612,7 @@ function isGuarded(outcome: ts.Node, when: string): boolean {
 function hasContent(element: ts.JsxElement): boolean {
   return element.children.some(
     (child) =>
-      !(ts.isJsxText(child) && child.containsOnlyTriviaWhiteSpaces) &&
+      !(ts.isJsxText(child) && child.text.trim() === "") &&
       !(ts.isJsxExpression(child) && child.expression === undefined),
   );
 }
