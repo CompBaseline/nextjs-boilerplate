@@ -54,6 +54,8 @@ It has no label. The caller associates what the setting is with `Label` or simil
 
 The visual track and thumb are built with CSS alone, and `:checked` holds the state. The native `size` attribute represents the character count of a text input and means nothing for a switch, so it is replaced by display size props.
 
+A checkbox changed before hydration keeps that choice after hydration, and `onChange` receives it once. The caller does nothing for this.
+
 ## Storybook and Tests
 
 Storybook checks the basic state, initially on, disabled, display sizes, and submission as part of a native form. The tests check that it is read out as a checkbox, that it emits no `role` or `aria-checked`, that it has the form `name` / `value`, toggling by click, disabled, the `size` data attribute, and the automated a11y check.
