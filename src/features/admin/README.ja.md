@@ -125,7 +125,7 @@ app レイヤーにあるためで、理由は「Action 戻り値契約」に書
 | | 確認、送信中 | `Page/Admin/Campaigns/New/{Confirming,ConfirmingMobile,Submitting}` |
 | | 使用済みのコード（競合）、名指された欄、その他の拒否、結果が定まらない（入力を止める）、再送への競合、再送が権限の不足で拒まれた | `Page/Admin/Campaigns/New/{CodeConflicted,RejectedFields,Rejected,Unavailable,ResendConflicted,ResendRefused}` |
 | | loading | `Features/Admin/Campaigns/New/Skeleton/Default` |
-| 配下の全画面 | error | `Features/Admin/ErrorState/{Default,WithDigest}` |
+| 配下の全画面 | error | `Features/Admin/ErrorState/{Default,WithRequestId,RetryPending,Stale}` |
 
 **loading と error は画面の合成からは届きません。**ローディング表示は `Suspense` の fallback、失敗表示は
 `/admin` の error 境界がレンダリングするもので、どちらも取得が成立した後の画面を撮る E2E の画面比較には
@@ -242,7 +242,7 @@ feature の直下に置きます。同じく、商品とキャンペーンのフ
 | `coupon-scope.ts` | クーポンの範囲の読み方と文言。種別とその対象 1 つ |
 | `coupon-summary.ts` | 確認が送る値引きと範囲の欄と、その中で値引き・範囲・壁時計の値をどう読み上げるか |
 | `use-product-candidates.ts` | 範囲が名前で探す商品の候補。打つのに合わせてブラウザから取る |
-| `wall-clock.ts` | `datetime-local` の壁時計の値を、打った人の時間帯での瞬間へ確定させ、その瞬間を読み戻す。ブラウザで呼ぶ。読めない値は打たれたまま残し、空の任意欄として通らず読む側が退けるようにする |
+| `wall-clock.ts` | `datetime-local` の壁時計の値を、打った人の時間帯での瞬間へ確定させ、その瞬間を壁時計の値へ戻す。この 2 つはブラウザで行う。確定した瞬間を日時として読むことは、どちらの側でもできる。読めない値は、夏時間で飛ばされる時刻も含めて打たれたまま残し、空の任意欄として通らず読む側が退けるようにする |
 | `use-coupon-form-values.ts` | 値引きと範囲を共有の入力欄から受けるフォームの、入力値、触れたマーカー、欄ごとの誤り。空の値と判断は画面が渡す |
 | `recorded-fields.ts` | 送ったフォームを、記録に残す項目へ直し、元へ戻す |
 | `confirmation-feedback.ts` | 確認した送信の失敗の文言それぞれを、確認の中と欄の隣のどちらに出すかと、再送の衝突をどう読むか。どの結果で確認を閉じるかは画面が決める |
@@ -251,8 +251,9 @@ feature の直下に置きます。同じく、商品とキャンペーンのフ
 | `ui/radio-field/` | 少数の中から 1 つを選ぶ欄。値は呼び出し元が持つ |
 | `page-window.ts` | オフセットのページ送りに並べる番号の選び方と、それぞれへの行き先の添え方。離れた範囲を省略のマーカーへ畳む。行き先の組み方は画面が渡す |
 | `use-confirmation-target.ts` | どの行を確認しているかと、その行の結果が返ったら確認を閉じること。確認ごとに何を持つかは呼び出し側が決め、結果がどの行に答えたものかも呼び出し側が言える |
-| `use-row-action-state.ts` | 行に対する操作を送り、その結果を、送った form から読んだ答えの行とともに持つ。失敗は、同じ行の結果が届くまで残す。送信中も確認を閉じられるため、結果がいま開いている行のものとは限らない |
-| `use-unread-answers.ts` | 一覧の上に出す結果。別のページへ移ると、画面に出ていた分を下げ、その後に届いた分は残す |
+| `use-row-action-state.ts` | 行に対する操作を送り、その結果を、送った form から読んだ答えの行とともに持つ。行ごとに最後の結果を、同じ行の次の結果が届くまで残す。送信中も確認を閉じられるため、結果がいま開いている行のものとは限らない |
+| `use-unread-answers.ts` | 一覧の上に出す結果。一覧が表示されている間に別の場所へ離れると、画面に出ていた分を下げる。離れた後に届いた分と、一覧が出ていない場所で届いた分は残す |
+| `move-to-last-page.tsx` | 最後のページを越えた番号から、最後のページへ移す。越えた番号の場所は履歴に残さない。一覧の代わりに置くので、一覧の外側で持つ結果は残る |
 | `ui/offset-pagination/` | 任意のページへ飛べるページ送り。リンクとアクセシブルな名前をデータで受け取るため、client 境界のどちら側でもレンダリングできる |
 | `users/display-name.ts` | 姓と名を表示名へ並べる。順序は契約が決めない、表示側の判断である |
 | `users/list/query.ts` | ユーザー一覧の URL 契約（範囲とページ番号）とキーの呼び名。上限は呼び出し側から受け取る |
@@ -290,6 +291,8 @@ feature の直下に置きます。同じく、商品とキャンペーンのフ
 | `users/coupon-new/ui/unavailable-recipient/` | 受け取り手が受け取れない —— 読み込み時に退会済みか、送信時に失われた。一覧へ戻る道だけを出す |
 | `users/coupon-new/ui/skeleton/` | 画面のローディング表示 |
 | `coupons/bulk-issue/issue-rules.ts` `coupons/bulk-issue/parse-issue-form.ts` | 値引き・対象・必須の期限を確認前と Server Action で同じように読み、確認信号と冪等キーを要求する |
+| `coupons/bulk-issue/issue-content.ts` | 一括発行の記録に残す項目と、それを条件に読み戻す処理。送り直しを断る判定も、同じ読み取りを使う |
+| `coupons/bulk-issue/recorded-terms.ts` `coupons/bulk-issue/scope-name.ts` | 前の一括発行の条件を案内に並べる行と、対象の名前を記録に残せる長さに縮める処理 |
 | `coupons/bulk-issue/issue-rejection.ts` | backend の拒否と範囲対象の喪失を入力欄へ写す |
 | `coupons/bulk-issue/issue-summary.ts` | 確認と結果が示す送信項目と復唱 |
 | `coupons/bulk-issue/page-content.tsx` | 対象に選べるカテゴリを取得する |
@@ -363,7 +366,7 @@ feature の直下に置きます。同じく、商品とキャンペーンのフ
 | --- | --- | --- | --- | --- |
 | `uploadProductImageAction` | `src/app/admin/products/actions.ts` | `ProductImageUploadState` | 送信済みのキーを返す | 弾かれた理由を選んだ面に出す |
 | `createProductAction` | 同上 | `ProductFormState` | 一覧へ `redirect` | 項目ごとの誤りを段へ戻す |
-| `updateProductAction` | 同上 | `ProductFormState` | 同上 | 同上。バージョンの食い違いは言い分ける |
+| `updateProductAction` | 同上 | `ProductFormState` | その商品を読む画面を取り直させてから、一覧へ `redirect` | 同上。バージョンの食い違いは言い分ける |
 | `adjustProductStockAction` | 同上 | `StockFormState` | 同上 | 同上 |
 | `discontinueProductAction` | 同上 | `DiscontinueProductState` | **留まり、`refresh()` で画面を取り直させ、実行が報告したことを返す** | 競合（進行中の購入）は言い分け、これも画面を取り直させる。接続先が名指しした項目はその入力欄へ返す |
 | `withdrawUserAction` | `src/app/admin/users/actions.ts` | `WithdrawUserState` | **一覧は取り直させない** | 競合は言い分け、確認が閉じても残る場所に出す |
@@ -410,6 +413,7 @@ feature の直下に置きます。同じく、商品とキャンペーンのフ
 - [ ] 期間と上限の前後関係は送る前に出す。判定するのは引き続き接続先である
 - [ ] 結果が定まらないあいだの再送は同じ冪等キーを載せ、入力は止まったまま。画面を開き直すと、送った本人にだけ、同じ内容とキーを戻す
 - [ ] 一括発行では、結果が定まらないあいだの再送への 409 はキーを保ち、入力を止めたままにする。キーの初回の送信への 409 は入力を解放する
+- [ ] 前の一括発行の案内は、確かめる操作か「それでも発行する」を出す所では、必ずその条件を見せる。条件を読めなければ、どちらも出さない
 - [ ] キャンペーンの定義、クーポンの 2 つの発行、問い合わせの回答では、結果が定まらない失敗に、操作が失敗したという見出しを付けない
 - [ ] クーポンの発行の受け取り手は URL で決まる。画面はそれを選ぶ手段を出さず、送信は route が名指した受け取り手を載せる
 - [ ] クーポンの発行の 2 つの `404` を見分ける。退会済みか存在しない受け取り手はフォームを差し替え、無くなった範囲の対象はその欄へ出し、受け取り手を読み直せないときはどちらとも言わない

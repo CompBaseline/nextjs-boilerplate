@@ -73,7 +73,7 @@ export function BulkIssueConfirmDialog({
     pending,
   });
 
-  const isOutdated = useSubmissionRecord().halted?.stop === "outdated";
+  const isStopped = useSubmissionRecord().proceeding !== null;
 
   return (
     <AlertDialog onOpenChange={onOpenChange} open={open}>
@@ -119,13 +119,13 @@ export function BulkIssueConfirmDialog({
             </div>
           )}
           <div
-            className={isOutdated ? "outline-hidden" : "contents"}
-            ref={isOutdated ? failureRef : undefined}
+            className={isStopped ? "outline-hidden" : "contents"}
+            ref={isStopped ? failureRef : undefined}
             tabIndex={-1}
           >
             <SubmissionNotice inDialog onDismiss={onDismiss} words={BULK_ISSUE_WORDS} />
           </div>
-          {isOutdated ? null : (
+          {isStopped ? null : (
             <AlertDialogFooter>
               <AlertDialogCancel disabled={pending} type="button">
                 やめる

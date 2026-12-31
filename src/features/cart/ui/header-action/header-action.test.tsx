@@ -81,6 +81,50 @@ describe("CartHeaderAction", () => {
     expect(await screen.findByRole("dialog")).toBeVisible();
   });
 
+  it("押し下げた後に読み込みが終わっても、離せば開く", async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<void>();
+
+    loading.current = pending.promise;
+    useMediaQuery.mockReturnValue(true);
+    await act(async () => render(<CartHeaderAction cart={CART} />));
+    const entrance = screen.getByRole("button", { name: /カート.*開く/ });
+    expect(entrance).not.toHaveAttribute("aria-haspopup");
+
+    await user.pointer({ keys: "[MouseLeft>]", target: entrance });
+    await act(async () => pending.resolve());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /カート.*開く/ })).toHaveAttribute(
+        "aria-haspopup",
+        "dialog",
+      ),
+    );
+    await user.pointer({
+      keys: "[/MouseLeft]",
+      target: screen.getByRole("button", { name: /カート.*開く/ }),
+    });
+
+    expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
+  it("押し下げている間に幅が変わっても、離せば開く", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<CartHeaderAction cart={CART} />);
+
+    await user.pointer({
+      keys: "[MouseLeft>]",
+      target: screen.getByRole("button", { name: /カート.*開く/ }),
+    });
+    useMediaQuery.mockReturnValue(true);
+    rerender(<CartHeaderAction cart={{ ...CART }} />);
+    await user.pointer({
+      keys: "[/MouseLeft]",
+      target: screen.getByRole("button", { name: /カート.*開く/ }),
+    });
+
+    expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
   it("読み込むあいだに押してから別の画面へ移ると、読み終えても開かない", async () => {
     const pending = Promise.withResolvers<void>();
 

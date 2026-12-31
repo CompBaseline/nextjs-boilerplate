@@ -51,25 +51,11 @@ export function cartIssueNotice(
 }
 
 /**
- * その明細が小計の対象か。
- *
- * @remarks
- * バックエンドの小計には、再評価で事情が付かなかった明細だけが含まれます。
- * 値動きだけの明細も小計の対象外ですが、購入を妨げる事情の判定は {@link hasBlockingIssue} が行います。
- *
- * @param line - 判定対象の明細
- * @returns 再評価で事情が付かなかったか
- */
-export function isPurchasable(line: CartLine): boolean {
-  return line.issues.length === 0;
-}
-
-/**
  * その明細が今は買えない事情を抱えているか。
  *
  * @remarks
- * {@link isPurchasable} と別に要ります。値が変わっただけの明細は買えますが、小計の合算からは
- * 外れるためです。行を弱めて見せてよいのは買えない明細だけです。
+ * 事情が付いているかどうかでは決まりません。値が変わっただけの明細は、バックエンドの小計からは
+ * 外れますが、買えます。行を弱めて見せてよいのは買えない明細だけです。
  *
  * @param line - 判定対象の明細
  * @returns 買えない事情を抱えているか

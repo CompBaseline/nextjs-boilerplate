@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useCartStore } from "@/stores/cart-store";
 import { CartHeaderToggle } from "./header-toggle";
 
-/** 脇の領域が出ているかを、story の初期状態として指定する。 */
+/** カートが開いているかを、story の初期状態として指定する。 */
 function seedOpen(isOpen: boolean) {
   useCartStore.setState({ isOpen });
 }
@@ -19,8 +19,8 @@ const meta = {
       story: { inline: false, iframeHeight: 240 },
       description: {
         component: [
-          "脇に常設できる幅での、カートの入口です（常設できない幅は `Features/Cart/HeaderDrawer` が受け持ちます）。",
-          "**中身を持たず**、押すと脇の領域が出るか消えるかだけです。別の領域の開閉を担うので `aria-expanded` を持ちます。",
+          "カートの入口のボタンです。どの幅でも同じものを使います。",
+          "**中身を持たず**、押すと脇の領域か drawer（`Features/Cart/HeaderDrawer`）が開くか閉じるかだけです。別の領域の開閉を担うので `aria-expanded` を持ちます。",
         ].join(""),
       },
     },
@@ -38,10 +38,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** 脇の領域が閉じている状態。読み上げは「カートを開く」。 */
+/** カートが閉じている状態。読み上げは「カートを開く」。 */
 export const Closed: Story = {};
 
-/** 脇の領域が出ている状態。読み上げは「カートを閉じる」。 */
+/** カートが開いている状態。読み上げは「カートを閉じる」。 */
 export const Open: Story = {
   decorators: [
     (Story) => {

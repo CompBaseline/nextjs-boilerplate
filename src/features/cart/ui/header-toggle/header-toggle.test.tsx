@@ -75,6 +75,18 @@ describe("CartHeaderToggle", () => {
     );
   });
 
+  it("既定では、dialog を開く操作とは伝えない", () => {
+    render(<CartHeaderToggle count={2} />);
+
+    expect(screen.getByRole("button")).not.toHaveAttribute("aria-haspopup");
+  });
+
+  it("本文へ被せて開くときは、dialog を開く操作だと伝える", () => {
+    render(<CartHeaderToggle count={2} opensDialog={true} />);
+
+    expect(screen.getByRole("button")).toHaveAttribute("aria-haspopup", "dialog");
+  });
+
   it("a11y 自動検査に違反しない", async () => {
     const { container } = render(<CartHeaderToggle count={2} />);
 

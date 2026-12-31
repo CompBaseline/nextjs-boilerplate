@@ -9,7 +9,12 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/
 import { type SubmissionRecord, useSubmissionRecord } from "@/components/use-recorded-submission";
 
 import { CompletionHeading } from "./completion-heading";
-import { type NoticeAction, noticeContentOf, type SubmissionWords } from "./notice-content";
+import {
+  type NoticeAction,
+  type NoticeTerms,
+  noticeContentOf,
+  type SubmissionWords,
+} from "./notice-content";
 
 /** {@link SubmissionNotice} の props。 */
 export type SubmissionNoticeProps = {
@@ -45,6 +50,8 @@ export function SubmissionNotice({ words, inDialog = false, onDismiss }: Submiss
       stop: halted?.stop ?? null,
       isNewSend: halted !== null && halted.formData !== null,
       isPersonChanged,
+      proceeding: record.proceeding,
+      terms: record.terms,
       failure,
       target,
     },
@@ -63,7 +70,7 @@ export function SubmissionNotice({ words, inDialog = false, onDismiss }: Submiss
 
   if (content === null || isInDialog !== inDialog) return null;
 
-  const { actions, lines, title, tone } = content;
+  const { actions, lines, terms, title, tone } = content;
 
   return (
     <div className="outline-hidden" ref={notice} tabIndex={-1}>
@@ -75,6 +82,7 @@ export function SubmissionNotice({ words, inDialog = false, onDismiss }: Submiss
           {lines.map((line) => (
             <p key={line}>{line}</p>
           ))}
+          {terms === null ? null : <NoticeTermList terms={terms} />}
           {actions.length === 0 ? null : (
             <div className="mt-2 flex flex-wrap gap-2">
               {actions.map((action) =>
@@ -95,6 +103,23 @@ export function SubmissionNotice({ words, inDialog = false, onDismiss }: Submiss
           )}
         </AlertDescription>
       </Alert>
+    </div>
+  );
+}
+
+/** 前の操作で送った内容。 */
+function NoticeTermList({ terms: { rows, title } }: { terms: NoticeTerms }) {
+  return (
+    <div className="@container mt-2 grid w-full gap-1">
+      <p className="font-emphasis">{title}</p>
+      <dl className="grid gap-x-4 gap-y-1 @sm:grid-cols-[auto_1fr]">
+        {rows.map(({ detail, term }) => (
+          <div className="contents" key={term}>
+            <dt>{term}</dt>
+            <dd className="min-w-0 break-words text-foreground">{detail}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }

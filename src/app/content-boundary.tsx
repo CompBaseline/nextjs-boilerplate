@@ -1,11 +1,11 @@
 "use client";
 
 import { catchError, type ErrorInfo } from "next/error";
-import { type ReactNode, useCallback, useTransition } from "react";
+import type { ReactNode } from "react";
 
 import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-error-feedback";
 
-import { boundaryFeedback } from "./boundary-feedback";
+import { useBoundaryFeedback } from "./use-boundary-feedback";
 
 /** {@link ContentBoundary} の props。 */
 export type ContentBoundaryProps = {
@@ -21,19 +21,15 @@ function UnreadableContent({
   retry,
   lead,
 }: Pick<ErrorInfo, "error" | "retry"> & Pick<ContentBoundaryProps, "lead">) {
-  const [retryPending, startRetry] = useTransition();
-  const refetch = useCallback(() => {
-    startRetry(retry);
-  }, [retry]);
-  const feedback = boundaryFeedback(
+  const feedback = useBoundaryFeedback(
     error instanceof Error ? error : new Error(String(error)),
-    refetch,
+    retry,
   );
 
   return (
     <div className="flex flex-col gap-4">
       {lead}
-      <ApiErrorAlert {...feedback} retryPending={retryPending} />
+      <ApiErrorAlert {...feedback} />
     </div>
   );
 }
@@ -49,8 +45,6 @@ const CatchUnreadable = catchError(
  *
  * @remarks
  * `error.tsx` に任せないのは、そこまで届くと、送信の記録と案内が画面ごと差し替わるためです。
- *
- * 再試行には `retry` を渡します。`reset` は描き直すだけで、中身を取り直しません。
  */
 export function ContentBoundary({ lead, children }: ContentBoundaryProps) {
   return <CatchUnreadable lead={lead}>{children}</CatchUnreadable>;

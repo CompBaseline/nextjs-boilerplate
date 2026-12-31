@@ -29,13 +29,15 @@ For an immediate display switch that goes neither into the URL nor into a form, 
 
 ## Responsibility Boundaries
 
-In the SSR-first selection it is `○`. The items are native radio / checkbox, so the selection is submitted as a form value as is, and the initial render is also settled on the server side. It needs no client runtime.
+In the SSR-first selection it is `○`. The items are native radio / checkbox, so the selection is submitted as a form value as is, and the initial render is also settled on the server side. The initial render and submission need no client runtime.
 
 For exclusive selection make the items `type="radio"`, for multiple selection `type="checkbox"`, and give them the same `name` within the set. Moving between choices follows the browser's standard behavior.
 
 It is exposed as a `fieldset`, so **always state what it toggles** with `aria-label` or `aria-labelledby`. When a `legend` is placed, that becomes the name.
 
 It owns no handling after submission, building of URLs or persistence of the selection.
+
+A checkbox changed before hydration keeps that choice after hydration, and `onChange` receives it once. The caller does nothing for this.
 
 ### Handling the hidden input
 

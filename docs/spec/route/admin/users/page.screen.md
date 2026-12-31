@@ -55,9 +55,9 @@ keeps the loaded rows until the user reloads. After the reload reflects the clos
 
 **The failure message includes the target's name.** Which row the result is for remains clear even after the row disappears.
 
-**A result that arrives after moving to another page appears above the list moved to.** It has not been seen yet, so moving does not discard it.
+**A result that arrives after moving to another page appears above the list moved to.** It has not been seen yet, so moving does not discard it. The same holds for one that arrives while the screen moves by itself to the last page, or on a page whose list is not shown.
 
-**Failures for different accounts that have not been seen yet are all shown, newest first.** A later result does not hide an earlier failure. Sending again for the same account replaces its earlier failure.
+**Results for different accounts that have not been seen yet are all shown, newest first.** A later result does not hide an earlier one. Sending again for the same account replaces its earlier result.
 
 ## Pagination
 

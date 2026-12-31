@@ -7,38 +7,42 @@ import { axe } from "vitest-axe";
 
 import { AdminScreenError } from "./error-state";
 
+const ERROR = {
+  kind: "server",
+  message: "失敗しました。",
+  requestId: "2741564515",
+  retryable: true,
+} as const;
+
 describe("AdminScreenError", () => {
-  it("正規化済みの文言を出す", () => {
-    render(<AdminScreenError message="時間をおいて試してください。" onRetry={vi.fn()} />);
+  it("何に失敗したかを見出しで言い、受け取った文言とリクエスト ID を添える", () => {
+    render(<AdminScreenError error={ERROR} onRetry={vi.fn()} />);
 
-    expect(screen.getByText("時間をおいて試してください。")).toBeInTheDocument();
-  });
-
-  it("問い合わせ番号を添える", () => {
-    render(<AdminScreenError digest="abc123" message="失敗しました。" onRetry={vi.fn()} />);
-
-    expect(screen.getByText("abc123")).toBeInTheDocument();
-  });
-
-  it("問い合わせ番号が無ければその行を出さない", () => {
-    render(<AdminScreenError message="失敗しました。" onRetry={vi.fn()} />);
-
-    expect(screen.queryByText(/問い合わせ番号/)).not.toBeInTheDocument();
+    expect(screen.getByText("この画面を表示できませんでした")).toBeVisible();
+    expect(screen.getByText("失敗しました。")).toBeVisible();
+    expect(screen.getByText("リクエスト ID: 2741564515")).toBeVisible();
   });
 
   it("再試行を呼び出し元へ渡す", async () => {
     const onRetry = vi.fn();
 
-    render(<AdminScreenError message="失敗しました。" onRetry={onRetry} />);
+    render(<AdminScreenError error={ERROR} onRetry={onRetry} />);
     await userEvent.click(screen.getByRole("button", { name: "再試行" }));
 
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
-  it("a11y 検査を通る", async () => {
-    const { container } = render(
-      <AdminScreenError digest="abc123" message="失敗しました。" onRetry={vi.fn()} />,
+  it("取り直しを待つ間は、その旨を出して押せなくする", () => {
+    render(<AdminScreenError error={ERROR} onRetry={vi.fn()} retryPending />);
+
+    expect(screen.getByRole("button", { name: "再試行中…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
     );
+  });
+
+  it("a11y 自動検査に違反しない", async () => {
+    const { container } = render(<AdminScreenError error={ERROR} onRetry={vi.fn()} />);
 
     expect(
       (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,

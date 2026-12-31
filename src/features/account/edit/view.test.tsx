@@ -31,15 +31,18 @@ describe("ProfileEditView", () => {
 
     expect(screen.getByLabelText("メールアドレス")).toHaveValue(PROFILE.email);
     expect(screen.getByLabelText("都道府県")).toHaveValue(PROFILE.prefecture);
+    expect(screen.getByLabelText("都道府県")).toHaveDisplayValue(PROFILE.prefecture);
     expect(screen.getByLabelText("建物名・部屋番号")).toHaveValue(PROFILE.building);
   });
 
-  it("受け取った都道府県と同じ数の選択肢を表示する", () => {
+  it("受け取った都道府県のすべてと、未選択を表す項目を選択肢に並べる", () => {
     renderView();
 
-    expect(within(screen.getByLabelText("都道府県")).getAllByRole("option")).toHaveLength(
-      PREFECTURES.length,
-    );
+    expect(
+      within(screen.getByLabelText("都道府県"))
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["選択してください", ...PREFECTURES.map(({ name }) => name)]);
   });
 
   it("パンくずにマイページへのリンクを出す", () => {

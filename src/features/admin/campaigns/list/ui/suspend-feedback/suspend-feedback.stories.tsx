@@ -21,6 +21,7 @@ function answer(
     label: "SPRING2026",
     order: 1,
     outcomeOpen: false,
+    settledOrder: 0,
     result: succeededActionState({ code: "SPRING2026" }),
     ...overrides,
   };

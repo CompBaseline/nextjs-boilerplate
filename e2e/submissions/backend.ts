@@ -47,6 +47,8 @@ const planSchema = z.object({
   unreadable: z.string().optional(),
   /** 購入履歴の続きを、終わりなく返すか。 */
   endlessHistory: z.boolean().default(false),
+  /** キャンペーンの一覧に付ける総件数。 */
+  campaignTotal: z.number().int().optional(),
   /** 発送待ちの一覧から、先頭の便を除くか。 */
   hidesFirstGroup: z.boolean().default(false),
   /** カートの先頭の行のうち、変える値。 */
@@ -83,6 +85,7 @@ const cartSchema = z.looseObject({ items: z.array(z.looseObject({})) });
 /** 尽きない購入履歴が、1 回に返す件数。 */
 export const HISTORY_PAGE_SIZE = 20;
 const historySchema = z.looseObject({ items: z.array(z.looseObject({})).min(1) });
+const campaignsSchema = z.looseObject({ total: z.number() });
 const shippableSchema = z.looseObject({ groups: z.array(z.unknown()) });
 const userSchema = z.looseObject({ id: z.string() });
 
@@ -225,7 +228,7 @@ async function relayAsPlanned(
   response: ServerResponse,
 ): Promise<void> {
   const { pathname, searchParams } = new URL(url);
-  const { endlessHistory, firstLine, hidesFirstGroup } = plan;
+  const { campaignTotal, endlessHistory, firstLine, hidesFirstGroup } = plan;
 
   if (pathname === CART_PATH && firstLine !== undefined) {
     const cart = cartSchema.parse(await answered.json());
@@ -255,6 +258,12 @@ async function relayAsPlanned(
       })),
       nextCursor: String(start + HISTORY_PAGE_SIZE),
     });
+  }
+
+  if (pathname === OPERATION.defineCampaign && campaignTotal !== undefined) {
+    const campaigns = campaignsSchema.parse(await answered.json());
+
+    return writeJson(response, answered.status, { ...campaigns, total: campaignTotal });
   }
 
   const id = USER_PATH.exec(pathname)?.groups?.["id"];

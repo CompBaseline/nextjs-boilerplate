@@ -54,8 +54,8 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
   const idPrefix = useId();
   const { completion, conflictOpen, dispatch, idempotencyKey, isPending, outcomeOpen, state } =
     useRecordedSubmission({ actions, initial: INITIAL_STATE, conflict: BULK_ISSUE_CONFLICT });
-  const { halted, isPending: isChecking, withdraw } = useSubmissionRecord();
-  const isStopped = halted?.stop === "outdated" && halted.formData !== null;
+  const { halted, isPending: isChecking, proceeding, withdraw } = useSubmissionRecord();
+  const isStopped = proceeding !== null && halted !== null && halted.formData !== null;
   const result = conflictOpen ? resendResultOf(state, BULK_ISSUE_RESEND_CONFLICT_MESSAGE) : state;
   const openerRef = useRef<HTMLButtonElement>(null);
   const isStopReadRef = useRef(false);
@@ -155,9 +155,6 @@ export function BulkIssueView({ actions, categoryOptions }: BulkIssueViewProps) 
 
   return (
     <div className="grid gap-8">
-      <p className="text-muted-foreground text-sm">
-        退会していない全利用者へ、同じ条件のクーポンを 1 枚ずつ発行します。受給者は指定できません。
-      </p>
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}
       <fieldset className="grid gap-8" disabled={outcomeOpen || isPending}>
         <CouponDiscountFields

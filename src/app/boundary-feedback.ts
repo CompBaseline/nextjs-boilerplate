@@ -34,12 +34,12 @@ export function isStaleActionError(error: unknown): boolean {
  * error 境界が受け取った失敗を、表示できる形と再試行の導線へ組む。
  *
  * @param error - 境界が受け取った失敗
- * @param reset - framework が渡す、その境界を描き直す口
+ * @param retry - 取り直してから、その境界を描き直す口
  * @returns 表示する失敗と、押したときに走らせるもの
  */
 export function boundaryFeedback(
   error: Error & { digest?: string },
-  reset: () => void,
+  retry: () => void,
 ): { readonly error: ApiError; readonly onRetry: () => void } {
   if (isStaleActionError(error)) {
     return {
@@ -57,6 +57,6 @@ export function boundaryFeedback(
       requestId: error.digest,
       retryable: true,
     },
-    onRetry: reset,
+    onRetry: retry,
   };
 }

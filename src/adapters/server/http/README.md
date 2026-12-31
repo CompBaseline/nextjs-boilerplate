@@ -48,13 +48,13 @@ are added here, only those modules go back to `integration`.
 
 ## How an Attempt Is Counted
 
-Each attempt is counted by the status it received, on every connection point, the sign-in one included.
+Each attempt is counted by the status it received, on every connection point, the sign-in one included. A 2xx counts once its body has arrived in full.
 
 | Result of the attempt | Circuit breaker | Retry budget |
 | --- | --- | --- |
 | 2xx, 3xx, and 4xx other than 429 | Success | Success |
 | 429 | Not counted | Failure |
-| 5xx, or no response | Failure | Failure |
+| 5xx, no response, or a 2xx whose body was cut off | Failure | Failure |
 | Called off by Next.js | Not counted | Not counted |
 
 - **A rejection is an answer.** The breaker asks whether the target can respond, and a 4xx shows that it can. Counting it as

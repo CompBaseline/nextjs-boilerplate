@@ -72,13 +72,21 @@ widening just one of the side-by-side operations would make the shorter text loo
 confirm operation it says that the order is not confirmed yet and lists each difference: the earlier and the current unit price or quantity,
 a product that was added, one that can no longer be bought, and one that is no longer in the cart. If the check was open, it closes, so that
 the current content can be read. Confirming again orders the content now shown. When the outcome of an earlier confirmation is unknown, the
-message says so, says that nothing was sent this time, and asks the user to look at the purchase history before confirming again.
+message says so, says that nothing was sent this time, and asks the user to look at the purchase history before confirming again. In that
+case, confirming again sends only when the content now shown is that of the earlier order; otherwise nothing is sent, and the
+[notice of the earlier order](#the-notice-of-an-earlier-order) takes over.
+
+**The check closes whenever a failure fetches the content again**: stock or price changed at the moment of placing the order, a coupon was
+refused, or a resend was refused while the outcome of an earlier confirmation is unknown. The reason is shown next to the confirm operation,
+with each difference when the content changed, and receives focus. A change already checked does not have to be checked again; when the
+content fetched again carries a new change in amount, confirming opens the check anew.
 
 **Any other failure is shown inside the check while it is open**, and next to the confirm operation once it is closed, whether it was
 closed while waiting or after the failure was read.
 
-**When nothing is left that can be bought**, the same place says so instead of asking to confirm again. If the cart became empty,
-the message and the list appear above the empty state.
+**When nothing is left that can be bought**, the same place says so instead of asking to confirm again, whatever the failure was. When the
+outcome of an earlier confirmation is unknown, it says that it is still unknown and that the order cannot be confirmed again, and asks the
+user to look at the purchase history. If the cart became empty, the message and the list appear above the empty state.
 
 **Below `lg`, only the list of differences scrolls once it is long.** The band keeps its height, so the shipping address and the
 current contents above it can still be read. The space left at the bottom of the body grows with the message.
@@ -93,9 +101,9 @@ not settled or when an order was stopped. When nothing is open, nothing is shown
 | When | What it offers |
 | --- | --- |
 | The outcome of an earlier order is unknown | Checking its result, which says that the order goes through now if it had not, and starting over |
-| It can no longer be checked from here (23 hours have passed, or checking found that the cart had changed), or two tabs each left an unknown outcome | The purchase history, and starting over. It says that an order still being processed may not be listed yet |
+| It can no longer be checked from here (23 hours have passed, or checking or confirming again found that the cart had changed), or two tabs each left an unknown outcome | The purchase history, and starting over. It says that an order still being processed may not be listed yet |
 | An earlier order went through and the user has not seen it | The receipt |
-| Another tab completed an order after this screen was opened | Stopping, the purchase history, and ordering anyway, which says that it becomes one more order |
+| Another tab completed an order after this screen was opened | Stopping, the purchase history, and ordering anyway, which says that it becomes one more order. If yet another tab has completed an order since, it is stopped again. When checking an earlier order was stopped, ordering anyway is offered only while that order can still be checked |
 | The person signed in has changed | Reloading |
 
 When an order was stopped, the notice says that this order was not sent, and receives focus when focus was on a button or on nothing.
@@ -105,6 +113,10 @@ Stopping keeps what was entered.
 The candidates are fetched again, so the refused coupon is no longer listed and nothing is chosen. When other candidates remain,
 the field also carries the error until another choice is made; when none remain, the field disappears and only the reason stays.
 Choosing again also clears the reason next to the confirm operation, so a corrected choice does not look as if it fixed nothing.
+
+**When the chosen coupon is no longer listed for any other reason**, it is dropped, and a notice says that confirming now places the order
+without a coupon. The notice is next to the confirm operation, or inside the check while it is open. It goes away once a choice is made,
+"do not use" included, and is not shown when nothing is left that can be bought.
 
 **While a confirmation is in flight, and while the outcome of the last one is unknown, the coupon cannot be chosen again.** The field
 stays reachable and says that the coupon cannot be chosen again until the outcome is known, and that the same order can be confirmed

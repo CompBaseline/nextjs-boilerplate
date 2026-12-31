@@ -88,6 +88,9 @@ operations.
 | Heading | 「発送済み」 (shipped) |
 | Order | Order number, order date and time, total, and the action that marks that one order as delivered |
 
+**The oldest order comes first.** When not every order could be read, a line above the list says how many are shown and that older
+orders are missing.
+
 **No group action.** Whether something arrived differs per order ([`page.function.md`](page.function.md)). A shape that allows batch
 confirmation creates a path to marking even unchecked orders as confirmed.
 

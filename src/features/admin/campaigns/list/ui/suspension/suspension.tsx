@@ -24,6 +24,8 @@ export type CampaignSuspensionControls = {
   readonly formAction: (formData: FormData) => void;
   /** 行の、いまの試みの冪等キーを返す。 */
   readonly keyFor: (id: CampaignId) => string;
+  /** いまの結果が一覧と一緒に表示されたことを知らせ、外れたと知らせる関数を返す。結果が届くたびに替わる。 */
+  readonly reportListed: () => () => void;
   /** 一覧が停止済みとして並べている行を知らせる。 */
   readonly reportSuspended: (ids: readonly CampaignId[]) => void;
 };
@@ -34,7 +36,7 @@ const CampaignSuspensionContext = createContext<CampaignSuspensionControls | nul
 export type CampaignSuspensionProps = {
   /** 停止の送信先。 */
   suspendAction: SuspendCampaignAction;
-  /** いま見ている一覧の場所。変わると、読まれた知らせを下げる。 */
+  /** いま見ている一覧の場所。表示されている一覧から変わると、一緒に表示された知らせを下げる。 */
   place: string;
   /** 一覧本体。 */
   children: ReactNode;
@@ -44,7 +46,8 @@ export type CampaignSuspensionProps = {
  * 停止の送信と結果を、一覧の作り直しより外で持つ。
  *
  * @remarks
- * 一覧が停止済みと並べた行の失敗は、直近の結果でなければ下げます。
+ * 一覧が停止済みと並べた行の失敗は、直近の結果でなければ下げます。成立した行も一覧は停止済みと
+ * 並べるので、成立は下げません。
  *
  * @param props - {@link CampaignSuspensionProps} を参照。
  * @see Storybook `Features/Admin/Campaigns/List/Suspension`
@@ -60,12 +63,12 @@ export function CampaignSuspension({ children, place, suspendAction }: CampaignS
     },
   );
   const [answer] = answers;
-  const keyFor = useSuspendAttempts(answer);
-  const unread = useUnreadAnswers(answers, place);
+  const keyFor = useSuspendAttempts(answers);
+  const [unread, reportListed] = useUnreadAnswers(answers, place);
   const [suspended, setSuspended] = useState<readonly (string | null)[]>([]);
   const controls = useMemo(
-    () => ({ answer, formAction, keyFor, reportSuspended: setSuspended }),
-    [answer, formAction, keyFor],
+    () => ({ answer, formAction, keyFor, reportListed, reportSuspended: setSuspended }),
+    [answer, formAction, keyFor, reportListed],
   );
 
   return (
@@ -73,7 +76,8 @@ export function CampaignSuspension({ children, place, suspendAction }: CampaignS
       <div className="space-y-4">
         <SuspendFeedback
           answers={unread.filter(
-            ({ order, row }) => order === answer.order || !suspended.includes(row),
+            ({ order, result, row }) =>
+              order === answer.order || result.status === "success" || !suspended.includes(row),
           )}
         />
         {children}

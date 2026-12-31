@@ -8,6 +8,13 @@ import { toUserId } from "@/model/user/user";
 
 const { getManagedUserPage } = vi.hoisted(() => ({ getManagedUserPage: vi.fn() }));
 
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => router,
+}));
+
 vi.mock("@/adapters/server/api/users", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/users")>()),
   getManagedUserPage,
@@ -52,6 +59,7 @@ function page(total: number) {
 
 describe("AdminUserResults", () => {
   beforeEach(() => {
+    router.replace.mockReset();
     getManagedUserPage.mockReset();
     getManagedUserPage.mockResolvedValue(page(45));
   });
@@ -112,6 +120,35 @@ describe("AdminUserResults", () => {
     expect(screen.getByRole("link", { name: "3 ページ目" })).toHaveAttribute(
       "href",
       `${ADMIN_USER_LIST_PATH}?scope=withdrawn&page=3`,
+    );
+  });
+
+  it("最後のページを越えた番号なら、範囲を保って最後のページへ移す", async () => {
+    render(
+      await AdminUserResults({
+        location: { scope: USER_SCOPE.ACTIVE, page: 4 },
+        perPage: PER_PAGE,
+      }),
+    );
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+      `${ADMIN_USER_LIST_PATH}?scope=active&page=3`,
+    );
+    expect(screen.queryByText("山田 太郎")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  });
+
+  it("最後のページでは移らず、現在地として示す", async () => {
+    render(
+      await AdminUserResults({
+        location: { scope: USER_SCOPE.ALL, page: 3 },
+        perPage: PER_PAGE,
+      }),
+    );
+
+    expect(screen.getByRole("link", { name: "3 ページ目" })).toHaveAttribute(
+      "aria-current",
+      "page",
     );
   });
 

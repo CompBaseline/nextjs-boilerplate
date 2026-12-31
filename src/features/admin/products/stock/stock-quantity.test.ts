@@ -29,6 +29,10 @@ describe("toStockQuantity", () => {
     expect(toStockQuantity("1.5")).toBeNull();
   });
 
+  it("数字だけでない綴りを退ける", () => {
+    expect(toStockQuantity("1e3")).toBeNull();
+  });
+
   it("数として読めない文字列を退ける", () => {
     expect(toStockQuantity("いくつか")).toBeNull();
   });

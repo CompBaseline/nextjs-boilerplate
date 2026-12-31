@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { idleActionState, succeededActionState } from "@/model/action-state";
@@ -16,15 +15,10 @@ vi.mock("@/adapters/server/api/product-masters", async (importOriginal) => ({
   getProductStatuses,
 }));
 
-vi.mock("./view", () => ({
-  AdminProductCreateView: (props: { categoryOptions: unknown; statusOptions: unknown }) => (
-    <output>
-      {JSON.stringify({ categories: props.categoryOptions, statuses: props.statusOptions })}
-    </output>
-  ),
-}));
+vi.mock("./view", () => ({ AdminProductCreateView: () => null }));
 
 import { AdminProductCreatePageContent } from "./page-content";
+import { AdminProductCreateView } from "./view";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -41,17 +35,12 @@ function renderContent() {
 }
 
 describe("AdminProductCreatePageContent", () => {
-  it("分類と状態のマスタを揃えて画面へ渡す", async () => {
-    render(await renderContent());
+  it("分類と状態のマスタを、それぞれの選択肢として渡す", async () => {
+    const element = await renderContent();
 
-    expect(screen.getByRole("status").textContent).toContain("電子機器");
-    expect(screen.getByRole("status").textContent).toContain("在庫あり");
-  });
-
-  it("画面へ渡す分類の選択肢に識別子が入る", async () => {
-    render(await renderContent());
-
-    expect(screen.getByRole("status").textContent).toContain("category-1");
+    expect(element.type).toBe(AdminProductCreateView);
+    expect(element.props.categoryOptions).toEqual([{ value: "category-1", label: "電子機器" }]);
+    expect(element.props.statusOptions).toEqual([{ value: "status-1", label: "在庫あり" }]);
   });
 
   it("分類と状態のマスタをそれぞれ 1 回取得する", async () => {

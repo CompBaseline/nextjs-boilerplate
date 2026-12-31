@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCallback } from "react";
+import { Suspense, use, useCallback, useLayoutEffect } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ErrorKind } from "@/errors/error-kind";
@@ -45,14 +45,48 @@ function Reporter({ ids }: { ids: readonly CampaignId[] }) {
   );
 }
 
+/** 一覧が表示されたことを知らせる。 */
+function Listed() {
+  const { reportListed } = useCampaignSuspension();
+  useLayoutEffect(reportListed, [reportListed]);
+
+  return null;
+}
+
 function pageOf(place: string, suspendAction: SuspendCampaignAction) {
   return (
     <CampaignSuspension place={place} suspendAction={suspendAction}>
       <div key={place}>
+        <Listed />
         <Row {...SPRING} />
         <Row {...SUMMER} />
         <Reporter ids={[SPRING.id]} />
       </div>
+    </CampaignSuspension>
+  );
+}
+
+/** 約束が済むまで、囲む待機の境界に一覧を隠させる。 */
+function Waiting({ until }: { until: Promise<void> | null }) {
+  if (until !== null) use(until);
+
+  return null;
+}
+
+/** 一覧を、待機の境界の中に置く。`until` を渡すと、同じ場所のまま一覧が隠れる。 */
+function suspendingPageOf(
+  place: string,
+  suspendAction: SuspendCampaignAction,
+  until: Promise<void> | null = null,
+) {
+  return (
+    <CampaignSuspension place={place} suspendAction={suspendAction}>
+      <Suspense fallback={<p>読み込み中</p>} key={place}>
+        <Listed />
+        <Row {...SPRING} />
+        <Row {...SUMMER} />
+        <Waiting until={until} />
+      </Suspense>
     </CampaignSuspension>
   );
 }
@@ -72,6 +106,12 @@ const suspend = ({ code }: { code: string }) =>
   userEvent.click(screen.getByRole("button", { name: `${code} を停止する` }));
 
 const titles = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
+
+/** 出ている知らせが名指しするコードを、並び順のまま 1 つの文字列にする。 */
+const shownCodes = () =>
+  titles()
+    .map((title) => title?.match(/SPRING2026|SUMMER2026/)?.[0])
+    .join(" ");
 
 describe("CampaignSuspension", () => {
   it("送る前は、一覧だけを出す", () => {
@@ -152,6 +192,29 @@ describe("CampaignSuspension", () => {
     expect(titles()).toEqual([expect.stringContaining("SUMMER2026")]);
   });
 
+  it("2 行の停止が成立したら、一覧が停止済みと並べた後も、どちらの成立も出す", async () => {
+    render(
+      pageOf(
+        "1",
+        answering(
+          succeededActionState({ code: SPRING.code }),
+          succeededActionState({ code: SUMMER.code }),
+        ),
+      ),
+    );
+
+    await suspend(SPRING);
+    await screen.findByText("SPRING2026 の配布を停止しました");
+    await suspend(SUMMER);
+    await screen.findByText("SUMMER2026 の配布を停止しました");
+    await userEvent.click(screen.getByRole("button", { name: "一覧を取り直す" }));
+
+    expect(titles()).toEqual([
+      expect.stringContaining("SUMMER2026 の配布を停止しました"),
+      expect.stringContaining("SPRING2026 の配布を停止しました"),
+    ]);
+  });
+
   it("ページを移った後に届いた失敗を、移った先の一覧の上に出し、もう一度移ると下げる", async () => {
     const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
     onTestFinished(() => resolve({ status: "idle" }));
@@ -173,6 +236,33 @@ describe("CampaignSuspension", () => {
     rerender(pageOf("3", suspendAction));
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("同じ場所で一覧が隠れている間に場所が変わったら、隠れる前と後に届いた失敗を、次の一覧から離れるまで残す", async () => {
+    const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
+    const waiting = Promise.withResolvers<void>();
+    onTestFinished(() => {
+      resolve({ status: "idle" });
+      waiting.resolve();
+    });
+    const suspendAction = vi
+      .fn<SuspendCampaignAction>(() => promise)
+      .mockResolvedValueOnce(unavailable());
+    const { rerender } = render(suspendingPageOf("1", suspendAction));
+
+    await suspend(SPRING);
+    await screen.findByText(/^SPRING2026 の停止の結果/);
+    await suspend(SUMMER);
+    await act(async () => rerender(suspendingPageOf("1", suspendAction, waiting.promise)));
+    expect(screen.getByText("読み込み中")).toBeInTheDocument();
+    await act(async () => resolve(unavailable()));
+    await act(async () => rerender(suspendingPageOf("2", suspendAction)));
+
+    expect(shownCodes()).toBe("SUMMER2026 SPRING2026");
+
+    await act(async () => rerender(suspendingPageOf("3", suspendAction)));
+
+    expect(titles()).toEqual([]);
   });
 });
 

@@ -9,6 +9,9 @@ const NARROW_WIDTH = (loadBreakpoints().get("md") as number) - 1;
 /** 脇に絞り込みを常設できる幅。 */
 const WIDE_WIDTH = 1280;
 
+/** 一覧が 2 ページに分かれる、キャンペーンの総件数。 */
+const TWO_PAGES_OF_CAMPAIGNS = 40;
+
 const confirmation = (page: Page) => page.getByRole("alertdialog").filter({ visible: true });
 
 /**
@@ -101,9 +104,11 @@ test("商品一覧: 応答を待つ間に条件を変えると、追加の失敗
 
 test("キャンペーンの停止: 応答を待つ間に別のページへ移ると、失敗は、どのキャンペーンかを添えて一覧の上に出る", async ({
   page,
+  backend,
   signInAs,
 }) => {
   await signInAs("admin");
+  await backend.plan({ refuseWrites: 503, campaignTotal: TWO_PAGES_OF_CAMPAIGNS });
   await page.goto("/admin/campaigns");
   await visibleButton(page, "WELCOME の操作").click();
   await page.getByRole("menu").getByRole("menuitem", { name: "停止する" }).click();
@@ -117,6 +122,54 @@ test("キャンペーンの停止: 応答を待つ間に別のページへ移る
   await expect(page).toHaveURL("/admin/campaigns?page=2");
   await expect(noticeOf(page, "WELCOME の停止の結果を確認できませんでした")).toBeVisible();
   await expect(confirmation(page)).toHaveCount(0);
+});
+
+test("キャンペーンの停止: 応答を待つ間に越えたページ番号から最後のページへ移されても、失敗は一覧の上に出て、戻ると下がる", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  const failure = noticeOf(page, "WELCOME の停止の結果を確認できませんでした");
+  await signInAs("admin");
+  await backend.plan({ refuseWrites: 503, campaignTotal: TWO_PAGES_OF_CAMPAIGNS });
+  await page.goto("/admin/campaigns");
+  await visibleButton(page, "WELCOME の操作").click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "停止する" }).click();
+
+  const held = await holdNextAction(page);
+  await confirmation(page).getByRole("button", { name: "停止する" }).click();
+  await held.arrived;
+  await push(page, "/admin/campaigns?page=3");
+  await held.release();
+
+  await expect(page).toHaveURL("/admin/campaigns?page=2");
+  await expect(visibleButton(page, "WELCOME の操作")).toBeVisible();
+  await expect(failure).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL("/admin/campaigns");
+  await expect(
+    page.getByRole("link", { name: "1 ページ目", exact: true }).filter({ visible: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(failure).toHaveCount(0);
+});
+
+test("キャンペーンの停止: 応答と一緒に一覧が取り直され、いまのページが無くなっても、失敗は移った先の一覧の上に出る", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  await signInAs("admin");
+  await backend.plan({ campaignTotal: TWO_PAGES_OF_CAMPAIGNS });
+  await page.goto("/admin/campaigns?page=2");
+  await visibleButton(page, "WELCOME の操作").click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "停止する" }).click();
+  await backend.plan({ refuseWrites: 409 });
+  await confirmation(page).getByRole("button", { name: "停止する" }).click();
+
+  await expect(page).toHaveURL("/admin/campaigns");
+  await expect(visibleButton(page, "WELCOME の操作")).toBeVisible();
+  await expect(noticeOf(page, "WELCOME の配布を停止できませんでした")).toBeVisible();
 });
 
 test("発送: 応答を待つ間に別の画面へ移り、便が一覧から消えても、戻ると、その便の結果が残りの便の上に出る", async ({

@@ -130,6 +130,14 @@ subcomponent が多い compound では、root の `@example` で組み合わせ�
 - **強調は `font-emphasis` で書く。太さを直に指定しない。** 書体ごとに持っている太さが違い、持っていない段を指定しても丸められるだけで強調にならない（`tokens/README.md`「強調は 1 段だけ持つ」）。**`no-raw-font-weight` が機械で見る**（`eslint-rules/`）。`font-normal` は「強調しない」の打ち消しなので使ってよい
 - **段は 1 つしかない。** 見出しと本文の差は寸法（`text-lg` 等）と位置が作り、太さはその上乗せである。太さで階層をもう 1 段作ろうとしない —— OS 同梱の書体では出ない環境がある
 
+### 和文の改行
+
+- **JSX に書く和文は、どれだけ長くなっても、全角の文字どうしの間で改行しない。** JSX は改行を空き 1 つに変えるので、文の途中に空きが出る。formatter は空きの無い所で行を折らないため、つないだ行はそのまま残る
+- **「、」と「。」の後に空きを置かない。** 空きはそのまま表示され、formatter もそこで行を折る
+- 半角の文字の隣の改行は、そのままでよい。このリポジトリは和文と英数字の間を空けて書き、改行がその空きになる
+- **`no-space-in-japanese-text` が機械で見る**（`biome-plugins/`）。氏名のように全角の文字の間に空きが要る文は、`{"山田 太郎"}` と文字列で書く
+- 検査が読むのは、JSX のタグの間に直に書いた文だけである。文字列や定数に持たせた文と、1 行の中で「、」「。」の後でない空きは見ない。後者は氏名と形が同じで、見分けられない。`&#30002;` のように番号で書いた文字も読まないので、和文は文字そのもので書く
+
 ### 系統（`data-surface`）と Portal
 
 - **系統の属性は Portal の出口を含む位置に置く。** `overlay/` のコンポーネントは Radix の Portal で `document.body` 直下へ出るため、本文の内側の要素に属性を置くと overlay の中身だけデフォルトの系統でレンダリングされる（`tokens/README.md`「属性を置く場所は、Portal を含む位置でなければならない」）
@@ -331,6 +339,7 @@ components/
 ├── use-empty-guard.ts
 ├── use-held-submission.tsx
 ├── use-held-text.ts
+├── use-is-in-browser.ts
 ├── use-latched.ts
 ├── use-recorded-submission.tsx
 ├── use-run-after-close.ts

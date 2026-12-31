@@ -6,7 +6,7 @@ import { failedActionState } from "@/model/action-state";
 import { formatMoney } from "@/model/money";
 import { CART_COUPONS, ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
-import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
 import { PlaceOrderForm } from "../place-order-form/place-order-form";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
 import { CouponChoice, CouponChoices } from "./coupon-choices";
@@ -82,7 +82,7 @@ export const Chosen: Story = {
 export const Rejected: Story = {
   beforeEach: () => {
     placeOrderAnswer.mockResolvedValue(
-      failedActionState({
+      refetchedFailure({
         formError: "選んだクーポンを使えなかったため、注文は確定していません。",
         fieldErrors: {
           [COUPON_ID_FIELD]: ["このクーポンは使えなくなりました。選び直してください。"],

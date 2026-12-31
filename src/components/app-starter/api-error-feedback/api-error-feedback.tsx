@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import {
   AlertDialog,
@@ -37,15 +37,17 @@ export type ApiError = {
 };
 
 /**
- * 失敗の発生場所に対応する見出しを返す。
+ * 失敗の見出しを返す。
  *
  * @param kind - 失敗の発生場所。
+ * @param named - 何に失敗したかを名指しする見出し。`stale` では使わない。
  * @returns 見出しとして表示する文言。
  */
-function getTitle(kind: ApiError["kind"]) {
+function getTitle(kind: ApiError["kind"], named?: string) {
+  if (kind === "stale") return "表示が新しくなりました";
+  if (named !== undefined) return named;
   if (kind === "client") return "入力を確認してください";
   if (kind === "network") return "通信を確認してください";
-  if (kind === "stale") return "表示が新しくなりました";
   return "処理に失敗しました";
 }
 
@@ -89,6 +91,8 @@ export function ApiErrorAlert({
   error,
   onRetry,
   retryPending = false,
+  retryRef,
+  title,
 }: {
   /** 認証・遷移など feature 固有の補助操作。 */
   children?: ReactNode;
@@ -102,11 +106,18 @@ export function ApiErrorAlert({
    * @defaultValue false
    */
   retryPending?: boolean;
+  /** 再試行のボタンに付ける ref。 */
+  retryRef?: Ref<HTMLButtonElement>;
+  /**
+   * 何に失敗したかを名指しする見出し。省くと、失敗の発生場所に対応する見出しになる。
+   * `stale` では、失敗ではなく版の入れ替わりを伝えるので使わない。
+   */
+  title?: string;
 }) {
   return (
     <Alert variant={error.kind === "client" || error.kind === "stale" ? "warning" : "destructive"}>
       <ErrorIcon kind={error.kind} />
-      <AlertTitle>{getTitle(error.kind)}</AlertTitle>
+      <AlertTitle>{getTitle(error.kind, title)}</AlertTitle>
       <AlertDescription>
         {error.message}
         {error.requestId === undefined ? null : <p>リクエスト ID: {error.requestId}</p>}
@@ -114,7 +125,7 @@ export function ApiErrorAlert({
           <span>再試行可能まで約 {error.retryAfter} 秒</span>
         )}
         {error.retryable && onRetry !== undefined ? (
-          <Button aria-disabled={retryPending} onClick={onRetry} type="button">
+          <Button aria-disabled={retryPending} onClick={onRetry} ref={retryRef} type="button">
             {retryLabel(error.kind, retryPending)}
           </Button>
         ) : null}

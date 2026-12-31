@@ -2,7 +2,7 @@ import type { RecordedActions, SubmissionSource } from "@/model/submission-recor
 
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import type { AttemptReport } from "../http/request";
-import type { RecordJar, StoredRecord } from "./record-cookie";
+import type { RecordJar, RecordSet, StoredLabels, StoredRecord } from "./record-cookie";
 import type { RecordedSend } from "./submission-record";
 
 /** 記録を読み書きする人。`../auth/session` の `identifyPerson` の代わりに返す。 */
@@ -12,11 +12,12 @@ const OPERATION = { name: "operation", stopsOutdated: false };
 /** 画面が持っている前提。 */
 export const SCREEN = { person: SIGNED_IN.reference, known: [] };
 
-let stored: readonly StoredRecord[] = [];
+const NOTHING: RecordSet = { records: [], labels: [] };
+let stored = NOTHING;
 
 /** 記録をすべて捨てる。 */
 export function forgetRecords(): void {
-  stored = [];
+  stored = NOTHING;
 }
 
 /**
@@ -26,33 +27,47 @@ export function forgetRecords(): void {
  */
 export function recordsInMemory() {
   return {
-    readRecords: (): Promise<RecordJar> => Promise.resolve({ records: stored, unreadable: [] }),
-    writeRecords: (_before: RecordJar, after: readonly StoredRecord[]): Promise<void> => {
+    readRecords: (): Promise<RecordJar> => Promise.resolve({ ...stored, unreadable: [] }),
+    writeRecords: (_before: RecordJar, after: RecordSet): Promise<void> => {
       stored = after;
 
       return Promise.resolve();
     },
-    sizeOf: (records: readonly StoredRecord[]) => Promise.resolve(JSON.stringify(records).length),
+    pairedLabels: (labels: readonly StoredLabels[], records: readonly StoredRecord[]) =>
+      labels.filter(({ operation, ref }) =>
+        records.some(
+          (entry) =>
+            entry.operation === operation &&
+            entry.record.kind === "sent" &&
+            entry.record.ref === ref,
+        ),
+      ),
+    sizeOf: (set: RecordSet) => Promise.resolve(JSON.stringify(set).length),
   };
 }
 
-/** {@link recordedReply} が、送信の途中で割り込む口。 */
-type Between = { readonly beforeSend?: () => void };
+/** {@link recordedReply} の指定。 */
+type ReplyOptions = {
+  /** 記録と送信の間に走らせるもの。 */
+  readonly beforeSend?: () => void;
+  /** 結果の分からない送信を、画面から押し直したか。 */
+  readonly isResend?: boolean;
+};
 
 /**
  * 画面と同じ順に、記録してから送る。
  *
  * @param actions - 画面へ渡す Server Action の組
  * @param source - 送信された入力。送り直しなら、前の操作の照合値
- * @param between - 記録と送信の間に走らせるもの
+ * @param options - 記録と送信の間に走らせるものと、押し直しか
  * @returns 記録で止まったならその返事、送ったなら送信の返事
  */
 export async function recordedReply<TState>(
   { reserve, send }: Pick<RecordedActions<TState>, "reserve" | "send">,
   source: SubmissionSource,
-  { beforeSend }: Between = {},
+  { beforeSend, isResend = false }: ReplyOptions = {},
 ) {
-  const reserved = await reserve(SCREEN, source);
+  const reserved = await reserve(isResend ? { ...SCREEN, isResend } : SCREEN, source);
   if (reserved.status !== "reserved") return reserved;
   beforeSend?.();
 

@@ -20,13 +20,11 @@ describe("toPeriodRequest", () => {
     });
   });
 
-  it("month は今月の始まりから翌月の始まりまでの半開区間にする", () => {
-    expect(
-      toPeriodRequest(
-        { period: DASHBOARD_PERIOD.MONTH, from: "2026-08-01", to: "2026-08-31" },
-        NOW,
-      ),
-    ).toEqual({
+  it.each([
+    { label: "日付が無くても", dates: {} },
+    { label: "別の月の日付が残っていても", dates: { from: "2026-05-10", to: "2026-05-12" } },
+  ])("month は、$label今月の始まりから翌月の始まりまでの半開区間にする", ({ dates }) => {
+    expect(toPeriodRequest({ period: DASHBOARD_PERIOD.MONTH, ...dates }, NOW)).toEqual({
       status: "ready",
       window: { after: "2026-08-01T00:00:00+09:00", before: "2026-09-01T00:00:00+09:00" },
     });

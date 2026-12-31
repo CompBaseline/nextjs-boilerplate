@@ -58,6 +58,8 @@
 
 見た目の track と thumb は CSS だけで組んでおり、状態は `:checked` が持ちます。native の `size` 属性は text 入力の文字数を表すもので switch には意味がないため、表示サイズの props で置き換えています。
 
+hydration の前に変えた checkbox の選択は hydration の後も残り、`onChange` には 1 回だけ届きます。呼び出し元は何もしなくて構いません。
+
 ## Storybook とテスト
 
 Storybook は基本状態、初期状態が入り、disabled、表示サイズ、native form の一部として送信する場合を確認します。テストは checkbox として読み上げられること、`role` と `aria-checked` を出さないこと、form の `name` / `value` を持つこと、クリックでの切り替え、disabled、`size` の data 属性、a11y 自動検査を確認します。

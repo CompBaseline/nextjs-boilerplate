@@ -28,6 +28,10 @@ on failure — on that path no per-field reasons appear, only one sentence per c
 **The Access Token is not shown on screen.** Not being observable from the browser is the very reason the session has this shape, and
 showing it to check would break that property oneself. There is a field to paste it in, but no field that reads the pasted value back.
 
+A rejected submission that stays on this screen keeps what was typed, the pasted token included. It is the value the person just
+typed, not one read from the session. On the authorization path the screen is opened again, so the fields return to their initial
+values.
+
 ## Layout Shell
 
 It is not placed inside the customer-facing outer frame (the header nav and its surroundings). It is separate from the customer's

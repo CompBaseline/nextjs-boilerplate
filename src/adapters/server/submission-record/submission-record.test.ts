@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { RecordContent } from "@/model/submission-record";
+
 import type { AttemptReport } from "../http/request";
 import { openProof, sealProof } from "./completion-proof";
 import { readRecords, type StoredRecord, sizeOf, writeRecords } from "./record-cookie";
@@ -41,7 +43,18 @@ const NOW = 1_800_000_000_000;
 const TRANSFER = { name: "transfer", stopsOutdated: true };
 const TOP_UP = { name: "top-up", stopsOutdated: false };
 const CONTENT = { content: [["amount", "10"]], target: null } as const;
-const EMPTY = { records: [], unreadable: [] };
+const EMPTY = { records: [], labels: [], unreadable: [] };
+const amountOf = (content: RecordContent) => Number(new Map(content).get("amount"));
+const GRANT = {
+  name: "grant",
+  stopsOutdated: true,
+  disclosure: {
+    isReadable: (content: RecordContent) => !Number.isNaN(amountOf(content)),
+    isSame: (recorded: RecordContent, given: RecordContent) =>
+      amountOf(recorded) === amountOf(given),
+  },
+};
+const LABELS = [["name", "食品"]] as const;
 
 const page = { person: "person-1", known: [] };
 const screen = ({ key = "key-1" } = {}) => ({ ...page, key });
@@ -49,8 +62,10 @@ const pageShowing = (ref: string) => ({ ...page, ref });
 const signIn = (reference: string) =>
   identifyPerson.mockResolvedValue({ kind: "identified", reference });
 
-const place = async (...given: readonly StoredRecord[]) => writeRecords(EMPTY, given, NOW);
+const place = async (...given: readonly StoredRecord[]) =>
+  writeRecords(EMPTY, { records: given, labels: [] }, NOW);
 const stored = async () => (await readRecords()).records;
+const labels = async () => (await readRecords()).labels.map((entry) => entry.labels);
 const kinds = async () => (await stored()).map(({ record }) => record.kind);
 
 const reserved = async (
@@ -88,6 +103,17 @@ const shown = (operation: string, person: string, at: number, replaced = 8): Sto
   };
 
   return { operation, record };
+};
+
+const sentWide = async (name: string, width: number, labelled = false) => {
+  const result = await reserve({ name, stopsOutdated: false }, screen({ key: name }), {
+    content: [["code", "x".repeat(width)]],
+    target: null,
+    ...(labelled ? { labels: [["name", "x".repeat(50)]] } : {}),
+  });
+  if (result.status !== "reserved") throw new Error(`止まりました: ${JSON.stringify(result)}`);
+
+  return { ...page, ref: result.ref, attempt: result.attempt };
 };
 
 const HALTS = [
@@ -180,10 +206,114 @@ describe("reserve", () => {
     expect(replacedIn(after)).toEqual(
       replacedIn(records).map((replaced, index) => replaced.slice(0, lengths[index])),
     );
-    expect(await sizeOf(after)).toBeLessThanOrEqual(3_500);
+    expect(await sizeOf({ records: after, labels: [] })).toBeLessThanOrEqual(3_500);
+  });
+
+  it("渡した名前を、記録とは別に置く", async () => {
+    await reserve(GRANT, screen(), { ...CONTENT, labels: LABELS });
+
+    expect(await stored()).toMatchObject([{ record: { content: CONTENT.content } }]);
+    expect(await labels()).toEqual([LABELS]);
+  });
+
+  it("送り直しでは名前を置かず、最初に置いた名前を残す", async () => {
+    await reserve(GRANT, screen(), { ...CONTENT, labels: LABELS });
+    const names = [...jar.keys()].filter((name) => name.includes("_n_"));
+
+    await reserve(GRANT, screen(), { ...CONTENT, labels: [["name", "家電"]] });
+
+    expect(await labels()).toEqual([LABELS]);
+    expect([...jar.keys()].filter((name) => name.includes("_n_"))).toEqual(names);
+  });
+
+  it.each([0, 1, 2, 3])(
+    "4 つの操作の結果がどれも分からなくても、%i 番目の名前のためには止まらず、名前を捨てて記録する",
+    async (labelled) => {
+      for (const index of [0, 1, 2, 3]) await sentWide(`op-${index}`, 400, index === labelled);
+
+      expect(await kinds()).toEqual(["sent", "sent", "sent", "sent"]);
+      expect(await labels()).toEqual([]);
+    },
+  );
+
+  it("上限を超えるなら、別の人の記録と置き換えた一覧より先に、名前を捨てる", async () => {
+    const others = ["op-7", "op-8", "op-9"].map((name) => shown(name, "person-2", NOW));
+    await place(...others);
+    await sentWide("op-0", 410, true);
+    expect(await labels()).toHaveLength(1);
+
+    await sentWide("op-1", 410);
+
+    expect(await labels()).toEqual([]);
+    expect((await stored()).slice(0, 3)).toEqual(others);
+  });
+
+  it("内容を見せる操作では、書き方が違っても同じ内容なら、記録にある内容で送り直す", async () => {
+    await reserve(GRANT, screen(), CONTENT);
+
+    expect(
+      await reserve(GRANT, screen(), { content: [["amount", "10.00"]], target: null }),
+    ).toMatchObject({ status: "reserved" });
+    expect(await stored()).toMatchObject([
+      { record: { content: [["amount", "10"]], resent: true } },
+    ]);
   });
 
   // ----- 異常系 -----
+  it("内容を見せる操作では、記録と違う内容を同じキーで送ろうとしたら、記録を変えずに止める", async () => {
+    await reserve(GRANT, screen(), CONTENT);
+    const before = [...jar];
+
+    expect(
+      await reserve(GRANT, screen(), { content: [["amount", "20"]], target: null }),
+    ).toMatchObject({ stop: "content-changed", view: { state: "sent" } });
+    expect([...jar]).toEqual(before);
+  });
+
+  it("送り直しとして続けた送信は、前の記録が残っていなければ、新しく記録せずに止める", async () => {
+    expect(await reserve(GRANT, { ...screen(), isResend: true }, CONTENT)).toMatchObject({
+      stop: "record-missing",
+      view: { state: "none" },
+    });
+    expect(jar.size).toBe(0);
+  });
+
+  it("送り直しとして続けた送信は、前の記録が無ければ、了承していない成立があっても、記録が無いことで止める", async () => {
+    const others = shown(GRANT.name, page.person, NOW);
+    await place(others);
+
+    expect(await reserve(GRANT, { ...screen(), isResend: true }, CONTENT)).toMatchObject({
+      stop: "record-missing",
+    });
+    expect(await stored()).toEqual([others]);
+  });
+
+  it("送り直しとして続けた送信は、もう成立していれば、そのことで止める", async () => {
+    await send(await reserved(), "completed");
+
+    expect(await reserve(TRANSFER, { ...screen(), isResend: true }, CONTENT)).toMatchObject({
+      stop: "already-completed",
+    });
+  });
+
+  it("送り直しとして続けた送信は、前の記録が残っていれば、送り直しとして記録する", async () => {
+    await reserved();
+
+    expect(await reserve(TRANSFER, { ...screen(), isResend: true }, CONTENT)).toMatchObject({
+      status: "reserved",
+    });
+    expect(await stored()).toMatchObject([{ record: { resent: true } }]);
+  });
+
+  it("内容を見せる操作では、記録を読めなければ、同じキーでも送り直さない", async () => {
+    const broken = { content: [["amount", "?"]], target: null } as const;
+    await reserve({ name: GRANT.name, stopsOutdated: true }, screen(), broken);
+    const before = [...jar];
+
+    expect(await reserve(GRANT, screen(), CONTENT)).toMatchObject({ stop: "unsettled" });
+    expect([...jar]).toEqual(before);
+  });
+
   it.each(HALTS)("%s、記録せずに止める", async (_, person, halt) => {
     identifyPerson.mockResolvedValue(person);
 
@@ -245,6 +375,21 @@ describe("reserveResend", () => {
     identifyPerson.mockResolvedValue(person);
 
     expect(await reserveResend(TRANSFER, pageShowing(ref))).toEqual(halt);
+    expect([...jar]).toEqual(before);
+  });
+
+  it("内容を見せる操作では、記録を読めなければ、送り直さない", async () => {
+    const result = await reserve({ name: GRANT.name, stopsOutdated: true }, screen(), {
+      content: [["amount", "?"]],
+      target: null,
+    });
+    if (result.status !== "reserved") throw new Error("止まりました");
+    const before = [...jar];
+
+    expect(await reserveResend(GRANT, pageShowing(result.ref))).toMatchObject({
+      stop: "unsettled",
+      view: { state: "sent", disclosed: { content: [["amount", "?"]] } },
+    });
     expect([...jar]).toEqual(before);
   });
 
@@ -339,6 +484,49 @@ describe("sendRecorded", () => {
     expect((await stored()).at(-1)?.record).toMatchObject({ kind: "completed", receipt: null });
   });
 
+  it("成立したら、その送信の名前を消す", async () => {
+    const ticket = await sentWide("op-0", 1, true);
+
+    await sendRecorded({ name: "op-0", stopsOutdated: false }, ticket, {
+      run: reporting("sent", "completed"),
+    });
+
+    expect(await kinds()).toEqual(["completed"]);
+    expect([...jar.keys()].filter((name) => name.includes("_n_"))).toEqual([]);
+  });
+
+  it("控えの番号を入れると合わせた上限を超えるなら、番号より先に、ほかの操作の名前を捨てる", async () => {
+    await sentWide("op-0", 400, true);
+    await sentWide("op-1", 400);
+    await sentWide("op-3", 330);
+    const ticket = await sentWide("op-2", 2);
+    expect(await labels()).toHaveLength(1);
+
+    await sendRecorded({ name: "op-2", stopsOutdated: false }, ticket, {
+      run: reporting("sent", "completed"),
+      receiptOf: () => "R".repeat(550),
+    });
+
+    expect((await stored()).at(-1)?.record).toMatchObject({ receipt: "R".repeat(550) });
+    expect(await labels()).toEqual([]);
+  });
+
+  it("名前を捨てても控えの番号が入らなければ、名前も番号も残さずに、成立を記録する", async () => {
+    await sentWide("op-0", 400, true);
+    await sentWide("op-1", 400);
+    await sentWide("op-3", 400);
+    const ticket = await sentWide("op-2", 2);
+    expect(await labels()).toHaveLength(1);
+
+    await sendRecorded({ name: "op-2", stopsOutdated: false }, ticket, {
+      run: reporting("sent", "completed"),
+      receiptOf: () => "R".repeat(550),
+    });
+
+    expect((await stored()).at(-1)?.record).toMatchObject({ kind: "completed", receipt: null });
+    expect(await labels()).toEqual([]);
+  });
+
   it("定まらない試みの後に成立したら、成立とする", async () => {
     expect(await send(await reserved(), "sent", "sent", "completed")).toMatchObject({
       status: "completed",
@@ -374,6 +562,22 @@ describe("sendRecorded", () => {
       view: { state: "sent", ref: ticket.ref },
     });
     expect(await kinds()).toEqual(["sent"]);
+  });
+
+  it("内容を見せる操作では、結果が分からない失敗と一緒に、記録した内容を返す", async () => {
+    const ticket = await reserve(GRANT, screen(), { ...CONTENT, labels: LABELS });
+    if (ticket.status !== "reserved") throw new Error("止まりました");
+
+    expect(
+      await sendRecorded(
+        GRANT,
+        { ...page, ref: ticket.ref, attempt: ticket.attempt },
+        { run: reporting("sent") },
+      ),
+    ).toMatchObject({
+      isOpen: true,
+      view: { disclosed: { content: CONTENT.content, labels: LABELS } },
+    });
   });
 
   it("送り直した回が拒まれても、記録を残す", async () => {
@@ -578,6 +782,109 @@ describe("readView", () => {
       person: "person-1",
       view: { state: "none", marks: [] },
     });
+  });
+
+  it("内容を見せる操作では、記録した内容と、最初に置いた名前を載せる", async () => {
+    await reserve(GRANT, screen(), { ...CONTENT, labels: LABELS });
+
+    expect(await readView(GRANT)).toMatchObject({
+      view: { state: "sent", disclosed: { content: CONTENT.content, labels: LABELS } },
+    });
+  });
+
+  it("同じ送信の名前が 2 つ届いたら、先に置いたほうを載せる", async () => {
+    vi.setSystemTime(NOW + 1);
+    await reserve(GRANT, screen(), { ...CONTENT, labels: [["name", "家電"]] });
+    const later = [...jar];
+    jar.clear();
+    vi.setSystemTime(NOW);
+    await reserve(GRANT, screen(), { ...CONTENT, labels: LABELS });
+    const earlier = [...jar];
+    jar.clear();
+    for (const [name, value] of [...later, ...earlier]) jar.set(name, value);
+
+    expect(await readView(GRANT)).toMatchObject({ view: { disclosed: { labels: LABELS } } });
+  });
+
+  it("同じ時刻に置いた名前が 2 つ届いたら、回の番号が先のほうを載せる", async () => {
+    await reserve(GRANT, screen(), { ...CONTENT, labels: [["name", "家電"]] });
+    const { records, labels: placed } = await readRecords();
+    const earlier = placed.map((entry) => ({ ...entry, attempt: "-", labels: LABELS }));
+    jar.clear();
+    await writeRecords(EMPTY, { records, labels: [...placed, ...earlier] }, NOW);
+
+    expect(await readView(GRANT)).toMatchObject({ view: { disclosed: { labels: LABELS } } });
+  });
+
+  it("同じキーで先に送った別の人がいても、本人の内容と名前だけを載せる", async () => {
+    await reserve(GRANT, screen(), { ...CONTENT, labels: LABELS });
+    const others = [...jar];
+    jar.clear();
+    vi.setSystemTime(NOW + 1);
+    signIn("person-2");
+    const own = { content: [["amount", "20"]], labels: [["name", "家電"]] } as const;
+    await reserve(GRANT, { ...screen(), person: "person-2" }, { ...own, target: null });
+    for (const [name, value] of others) jar.set(name, value);
+
+    expect(await readView(GRANT)).toMatchObject({ view: { disclosed: own } });
+    expect(
+      await reserve(GRANT, { ...screen({ key: "key-2" }), person: "person-2" }, CONTENT),
+    ).toMatchObject({ stop: "unsettled", view: { disclosed: own } });
+  });
+
+  it("同じ人が同じキーで別の操作も送っていても、その操作の名前だけを載せる", async () => {
+    const other = { ...GRANT, name: "gift" };
+    await reserve(GRANT, screen(), { ...CONTENT, labels: LABELS });
+    await reserve(other, screen(), { ...CONTENT, labels: [["name", "家電"]] });
+
+    expect(await readView(GRANT)).toMatchObject({ view: { disclosed: { labels: LABELS } } });
+    expect(await readView(other)).toMatchObject({
+      view: { disclosed: { labels: [["name", "家電"]] } },
+    });
+  });
+
+  it("名前が残っていなければ、空の名前と一緒に内容を載せる", async () => {
+    await reserve(GRANT, screen(), CONTENT);
+
+    expect(await readView(GRANT)).toMatchObject({
+      view: { disclosed: { content: CONTENT.content, labels: [] } },
+    });
+  });
+
+  it("内容を見せない操作では、記録した内容を載せない", async () => {
+    await reserved();
+
+    expect((await readView(TRANSFER))?.view).not.toHaveProperty("disclosed");
+  });
+
+  it("成立した後と、終わらせた後は、記録した内容を載せない", async () => {
+    const first = await reserve(GRANT, screen(), CONTENT);
+    if (first.status !== "reserved") throw new Error("止まりました");
+    await endRecord(GRANT, "person-1", [first.ref]);
+    expect((await readView(GRANT))?.view).toEqual({ state: "none", marks: [] });
+
+    const second = await reserve(GRANT, screen({ key: "key-2" }), CONTENT);
+    if (second.status !== "reserved") throw new Error("止まりました");
+    await sendRecorded(
+      GRANT,
+      { ...page, ref: second.ref, attempt: second.attempt },
+      { run: reporting("sent", "completed") },
+    );
+    const view = (await readView(GRANT))?.view;
+    expect(view?.state).toBe("completed");
+    expect(view).not.toHaveProperty("disclosed");
+  });
+
+  it("2 つの操作が並んでいれば、どちらの内容も載せない", async () => {
+    await reserve(GRANT, screen(), CONTENT);
+    const kept = [...jar];
+    jar.clear();
+    await reserve(GRANT, screen({ key: "key-2" }), CONTENT);
+    for (const [name, value] of kept) jar.set(name, value);
+
+    const view = (await readView(GRANT))?.view;
+    expect(view?.state).toBe("parallel");
+    expect(view).not.toHaveProperty("disclosed");
   });
 
   it("別の人の記録は、あることも見せない", async () => {

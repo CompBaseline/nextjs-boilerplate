@@ -139,6 +139,20 @@ describe("PurchasePeriodSheet", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("絞り込みが効いていれば、区分を全期間に選び直した後も戻せる", async () => {
+    renderSheet({ kind: "recent", days: 30 });
+    await userEvent.click(screen.getByRole("button", { name: /期間: 直近 30 日/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "全期間" }));
+
+    const clear = screen.getByRole("button", { name: "全期間に戻す" });
+
+    expect(clear).toBeEnabled();
+
+    await userEvent.click(clear);
+
+    expect(replace).toHaveBeenCalledWith("/purchases");
+  });
+
   it("既に全期間なら、戻す操作はその場で閉じる", async () => {
     renderSheet();
     await userEvent.click(screen.getByRole("button", { name: /期間で絞り込む/ }));

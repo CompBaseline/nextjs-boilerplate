@@ -3,19 +3,21 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { recordedActions, stoppedReply } from "@/components/recorded-submission.fixture";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
+import type { CartLine } from "@/model/cart/cart";
 import { type CartCoupon, type CouponId, toCouponId } from "@/model/coupon/coupon";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { PARTIALLY_ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
-import type { PlaceOrderFormState } from "../../../form-state";
-import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
 import { encodeShownLines } from "../../../shown-lines";
 import {
   PlaceOrderStateProvider,
@@ -24,6 +26,8 @@ import {
 import { PriceChangeConfirm } from "./price-change-confirm";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 送り直しへの拒否を、サーバーが結果の分からない失敗に替えたときの文言。 */
+const UNCLEAR_MESSAGE = getDefaultErrorMeta(ErrorKind.INTERNAL).message;
 const NAMES = ["ノイズキャンセリングヘッドホン"];
 const COUPON: CartCoupon = {
   id: toCouponId("0193a1c0-0001-7000-8000-000000000001"),
@@ -32,6 +36,11 @@ const COUPON: CartCoupon = {
   discountAmount: 500,
   expiresAt: new Date("2027-06-30T14:59:59Z"),
 };
+
+/** 確かめた商品の値段が、もう一度変わった明細。 */
+const REPRICED = PARTIALLY_ORDERABLE_CART.lines.map((line) =>
+  line.name === NAMES[0] ? { ...line, unitPrice: "259.00" } : line,
+);
 
 function renderConfirm(orderable = true) {
   return render(
@@ -55,15 +64,25 @@ function SelectCouponButton({ couponId, label }: { couponId: CouponId | null; la
   );
 }
 
-function renderWithCoupon() {
-  return render(
+function treeOf({
+  coupons = [COUPON],
+  lines = PARTIALLY_ORDERABLE_CART.lines,
+}: {
+  coupons?: readonly CartCoupon[];
+  lines?: readonly CartLine[];
+} = {}) {
+  return (
     <OrderStage>
-      <PlaceOrderStateProvider coupons={[COUPON]} lines={PARTIALLY_ORDERABLE_CART.lines}>
+      <PlaceOrderStateProvider coupons={coupons} lines={lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <PriceChangeConfirm changedNames={NAMES} orderable />
       </PlaceOrderStateProvider>
-    </OrderStage>,
+    </OrderStage>
   );
+}
+
+function renderWithCoupon() {
+  return render(treeOf());
 }
 
 /** 見せた内容との違いで止まった応答。実際と同じく、呼ぶたびに別のものを返す。 */
@@ -75,9 +94,19 @@ function stoppedByChanges(): PlaceOrderFormState {
   };
 }
 
+/** 在庫か価格の変化で拒まれた応答。実際と同じく、呼ぶたびに別のものを返す。 */
+function refusedByChanges(): PlaceOrderFormState {
+  return refetchedFailure({ formError: "在庫か価格が変わりました。", kind: ErrorKind.CONFLICT });
+}
+
 /** 確定の送信のうち、0 始まりで call 番目に載った中身。 */
 function sent(call: number): [string, FormDataEntryValue][] {
   return [...(placeOrderAnswer.mock.calls[call]?.[0] ?? [])];
+}
+
+/** 理由の文を出している案内の器。記録の案内も `alert` なので、文で見分ける。 */
+function noticeOf(reason: string) {
+  return screen.getByText(reason).closest('[role="alert"]')?.parentElement;
 }
 
 async function open() {
@@ -92,6 +121,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  if (vi.isFakeTimers()) act(() => vi.runAllTimers());
+  vi.useRealTimers();
   await act(async () => settle());
   settle = () => {};
 });
@@ -203,6 +234,176 @@ describe("PriceChangeConfirm", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(reason).toBeVisible();
     await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+  });
+
+  it("在庫か価格の変化で拒まれたら、確かめを閉じて理由と違いを画面に出し、そこへ focus を移す", async () => {
+    placeOrderAnswer.mockImplementation(async () => refusedByChanges());
+    const { rerender } = render(treeOf());
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("在庫か価格が変わりました。");
+    rerender(treeOf({ lines: REPRICED }));
+
+    const alert = within(screen.getByRole("alert"));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(alert.getByText("在庫か価格が変わりました。")).toBeVisible();
+    expect(alert.getByRole("listitem")).toBeVisible();
+    expect(screen.getByText("注文を確定できませんでした")).toBeVisible();
+    expect(screen.getByRole("listitem")).toHaveTextContent(`${NAMES[0]}: $249.00 → $259.00`);
+    await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+  });
+
+  it("拒まれた後にもう一度送ってまた拒まれても、確かめを閉じる", async () => {
+    placeOrderAnswer.mockImplementation(async () => refusedByChanges());
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("在庫か価格が変わりました。");
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
+  });
+
+  it("前の結果が分からないまま送り直して競合したら、確かめを閉じて理由と違いを画面に出し、そこへ focus を移す", async () => {
+    placeOrderAnswer
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValueOnce(refusedByChanges());
+    const { rerender } = render(treeOf());
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("いまは確定できません。");
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText(PLACE_ORDER_RESEND_CONFLICT_MESSAGE);
+    rerender(treeOf({ lines: REPRICED }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(noticeOf(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toHaveTextContent(
+      "結果を確認できませんでした",
+    );
+    expect(screen.getByRole("listitem")).toHaveTextContent(`${NAMES[0]}: $249.00 → $259.00`);
+    expect(sent(1)).toStrictEqual(sent(0));
+    await waitFor(() => expect(noticeOf(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toHaveFocus());
+  });
+
+  it("前の結果が分からないまま送り直してクーポンで拒まれても、確かめを閉じて、前の結果が分からないことを画面に出し、同じ鍵を保つ", async () => {
+    placeOrderAnswer
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValue(
+        refetchedFailure({
+          formError: "クーポンを使えませんでした。",
+          fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください。"] },
+          kind: ErrorKind.VALIDATION,
+        }),
+      );
+    renderWithCoupon();
+
+    await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("いまは確定できません。");
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(noticeOf(UNCLEAR_MESSAGE)).toHaveFocus());
+    expect(noticeOf(UNCLEAR_MESSAGE)).toHaveTextContent("結果を確認できませんでした");
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    expect(sent(0)).toContainEqual([COUPON_ID_FIELD, COUPON.id]);
+    expect(sent(1)).toStrictEqual(sent(0));
+    expect(sent(2)).toStrictEqual(sent(0));
+  });
+
+  it("クーポンの拒否では、確かめを閉じて理由を画面に出し、そこへ focus を移す", async () => {
+    placeOrderAnswer.mockResolvedValue(
+      refetchedFailure({
+        formError: "クーポンを使えませんでした。",
+        fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください。"] },
+        kind: ErrorKind.VALIDATION,
+      }),
+    );
+    renderWithCoupon();
+
+    await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    expect(await screen.findByText("クーポンを使えませんでした。")).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+  });
+
+  it("確かめを開いている間に選んでいたクーポンが外れたら、使わない注文になることを、その中だけに出す", async () => {
+    const { rerender } = renderWithCoupon();
+
+    await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
+    await open();
+    rerender(treeOf({ coupons: [] }));
+
+    const dialog = within(screen.getByRole("alertdialog"));
+
+    expect(dialog.getByText("選んでいたクーポンは外れました。")).toBeVisible();
+    expect(
+      dialog.getByText("このまま確定すると、クーポンを使わない注文になります。"),
+    ).toBeVisible();
+    expect(screen.getAllByText("選んでいたクーポンは外れました。")).toHaveLength(1);
+
+    await userEvent.click(dialog.getByRole("button", { name: "確認へ戻る" }));
+
+    expect(screen.getByText("選んでいたクーポンは外れました。")).toBeVisible();
+  });
+
+  it("確かめを開いている間に買う中身が変わったら、閉じて、開いた操作へ focus を返す", async () => {
+    const { rerender } = render(treeOf());
+
+    await open();
+    rerender(treeOf({ lines: REPRICED }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "注文を確定する" })).toHaveFocus(),
+    );
+    expect(placeOrderAnswer).not.toHaveBeenCalled();
+  });
+
+  it("確かめを開いている間に取り直しても、買う中身が同じなら閉じない", async () => {
+    const { rerender } = render(treeOf());
+
+    await open();
+    rerender(treeOf({ lines: PARTIALLY_ORDERABLE_CART.lines.map((line) => ({ ...line })) }));
+
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+  });
+
+  it("変わった中身が確定の拒否より先に届いて閉じても、focus を理由に置く", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAnswer.mockReturnValue(response.promise);
+    settle = () => response.resolve(idleActionState());
+    const { rerender } = render(treeOf());
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    // focus の自動の復帰は、確かめが外れた後のタイマーで走る。
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    rerender(treeOf({ lines: REPRICED }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await act(async () => response.resolve(refusedByChanges()));
+    act(() => vi.runAllTimers());
+
+    expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus();
   });
 
   it("送信の記録で止まったら、確かめを閉じて、止めた理由を画面に出す", async () => {
@@ -320,6 +521,46 @@ describe("PriceChangeConfirm", () => {
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(await screen.findByText("いまは確定できません。")).toBeVisible();
+  });
+
+  it("応答を待つあいだに確かめから戻っていても、画面を取り直す失敗なら、理由へ focus を移す", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAnswer.mockReturnValue(response.promise);
+    settle = () => response.resolve(idleActionState());
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await userEvent.click(screen.getByRole("button", { name: "確認へ戻る" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "注文を確定する" })).toHaveFocus(),
+    );
+    await act(async () => response.resolve(refusedByChanges()));
+
+    await waitFor(() => expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus());
+  });
+
+  it("確かめを閉じ終える前に画面を取り直す失敗が届いても、focus を理由から戻さない", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAnswer.mockReturnValue(response.promise);
+    settle = () => response.resolve(idleActionState());
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    // focus の自動の復帰は、確かめが外れた後のタイマーで走る。
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => screen.getByRole("button", { name: "確認へ戻る" }).click());
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await act(async () => response.resolve(refusedByChanges()));
+
+    expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus();
+
+    act(() => vi.runAllTimers());
+
+    expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus();
   });
 
   it("確かめの中で失敗を見てから閉じたら、理由を画面にも残し、開き直したら中だけに出す", async () => {

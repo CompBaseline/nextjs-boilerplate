@@ -148,6 +148,24 @@ describe("reserveClaimAction", () => {
     });
   });
 
+  it("結果の分からない受け取りを押し直しても、記録が消えていれば送らずに止める", async () => {
+    await leaveOpen();
+    forgetRecords();
+    claimCampaignCoupon.mockClear();
+
+    expect(
+      await recordedReply(
+        { reserve: reserveClaimAction, send: sendClaimAction },
+        formOf(" SPRING "),
+        { isResend: true },
+      ),
+    ).toMatchObject({
+      status: "stopped",
+      stop: "record-missing",
+    });
+    expect(claimCampaignCoupon).not.toHaveBeenCalled();
+  });
+
   it("前の受け取りの結果が分からないあいだは、新しい受け取りを記録しない", async () => {
     const ref = await leaveOpen();
 

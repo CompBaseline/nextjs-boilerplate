@@ -2,6 +2,7 @@ import type { FieldErrors } from "@/model/action-state";
 import type { ProductDraft, ProductEdit, ProductImageDraft } from "@/model/product/product";
 import { toProductCategoryId, toProductStatusId } from "@/model/product/product";
 
+import { instantOf } from "../wall-clock";
 import { PRODUCT_FORM_NAMES } from "./form-names";
 import { PRODUCT_VERSION_LOST_MESSAGE, type ProductFormField } from "./form-state";
 import type { ProductValidatedField } from "./product-rules";
@@ -52,44 +53,26 @@ function readImages(form: FormData): readonly ProductImageDraft[] {
 }
 
 /**
- * 入力された日時を、瞬間へ確定させる。
+ * 画面が確定させた公開日時の瞬間を読む。
  *
  * @remarks
- * `datetime-local` が運ぶのは時差を持たない壁時計の値です。これをそのまま `new Date` に掛けると
- * **実行環境の時差**で解釈され、配備先（多くは UTC）と入力した人の時差の差ぶんだけずれます。
- * どちらの時差で読むべきかは入力した本人の側にしか無いため、同じ form で運んだ値を使います。
+ * 入力欄が運ぶ壁時計の値は、入力した人の時間帯でしか瞬間にできません。画面が瞬間を載せる前に
+ * 送られたときは、配備先の時間帯で読むとずれた日時が正しい値として保存されるので、読まずに返します。
  *
- * 時差が運ばれてこなかったときは確定できないので、瞬間を作らずに捨てます。既定の時差へ倒すと、
- * ずれた日時が正しい値として保存されます。
- *
- * @param wallClock - 時差を持たない壁時計の値
- * @param offsetMinutes - 入力した人の時差（分）。運ばれてこなければ undefined
- * @returns 確定させた瞬間。時差が無ければ undefined
- */
-function toInstant(wallClock: string, offsetMinutes: number | undefined): Date | undefined {
-  if (offsetMinutes === undefined) return undefined;
-
-  const wall = Date.parse(`${wallClock}Z`);
-
-  if (Number.isNaN(wall)) return undefined;
-
-  return new Date(wall + offsetMinutes * 60_000);
-}
-
-/**
- * 入力した人の時差を分で読む。`getTimezoneOffset()` と同じ符号（UTC より東は負）。
+ * server が描いた入力欄の値が届いたときは、画面が確定させる前に送られています。入力欄がその値のまま
+ * なら、添えてある保存済みの瞬間を使います。書き換わっていれば、その瞬間は別の日時を指すので使いません。
  *
  * @param form - 読み取り元の form
- * @returns 時差（分）。読めなければ undefined
+ * @returns 確定させた瞬間。運ばれてこないか、読めないか、入力欄と食い違えば undefined
  */
-function readTimezoneOffset(form: FormData): number | undefined {
-  const raw = readText(form, PRODUCT_FORM_NAMES.timezoneOffset);
+function readPublishedInstant(form: FormData): Date | undefined {
+  const rendered = readText(form, PRODUCT_FORM_NAMES.publishedAtRendered);
 
-  if (raw === undefined) return undefined;
+  if (rendered !== undefined && rendered !== readText(form, PRODUCT_FORM_NAMES.publishedAt)) {
+    return undefined;
+  }
 
-  const value = Number(raw);
-
-  return Number.isInteger(value) && Math.abs(value) <= 16 * 60 ? value : undefined;
+  return instantOf(readText(form, PRODUCT_FORM_NAMES.publishedAtInstant) ?? "") ?? undefined;
 }
 
 /**
@@ -180,7 +163,7 @@ function parseCommon(form: FormData): CommonFields {
   const instant =
     publishedAt === "" || fieldErrors["publishedAt"] !== undefined
       ? null
-      : toInstant(publishedAt, readTimezoneOffset(form));
+      : readPublishedInstant(form);
 
   if (instant === undefined) {
     fieldErrors["publishedAt"] = [

@@ -136,6 +136,14 @@ There are two ways to draw a ring around an element: CSS `outline` and `box-shad
 - **Write emphasis with `font-emphasis`. Do not specify a weight directly.** Each typeface has different weights, and specifying a step it lacks just rounds it and produces no emphasis ([`tokens/README.md#only-one-emphasis-step`](../../tokens/README.md#only-one-emphasis-step)). **`no-raw-font-weight` checks this mechanically** (`eslint-rules/`). `font-normal` cancels emphasis ("not emphasized"), so it may be used
 - **There is only one step.** The difference between headings and body text comes from size (`text-lg` etc.) and position; weight is added on top of that. Do not try to build another level of hierarchy with weight — some environments with OS-bundled typefaces cannot render it
 
+### Line Breaks in Japanese Text
+
+- **Write a Japanese sentence in JSX without a line break between two full-width characters, however long the line becomes.** JSX turns the break into one space, so a gap appears in the middle of the sentence. The formatter does not break a line where there is no space, so a joined line stays joined
+- **Put no space after `、` or `。`.** It shows as it is, and the formatter breaks the line there
+- A break next to a half-width character is fine. This repository puts a space between Japanese and Latin text, and the break becomes that space
+- **`no-space-in-japanese-text` checks this mechanically** (`biome-plugins/`). A sentence that needs a space between full-width characters, such as a person's name, is written as a string: `{"山田 太郎"}`
+- The check reads only text written directly between JSX tags. It does not see text held in a string or a constant, nor a space inside one line that does not follow `、` or `。`; the latter has the same shape as a person's name. Nor does it read a character written as a numeric reference, such as `&#30002;`; write Japanese as the characters themselves
+
 ### Surface Family (`data-surface`) and Portals
 
 - **Put the surface-family attribute at a position that includes the Portal's exit.** Components in `overlay/` exit to directly under `document.body` through Radix's Portal, so if the attribute sits on an element inside the content, only the overlay's content is rendered in the default family ([`tokens/README.md#where-the-attribute-goes-must-contain-the-portal`](../../tokens/README.md#where-the-attribute-goes-must-contain-the-portal))
@@ -337,6 +345,7 @@ components/
 ├── use-empty-guard.ts
 ├── use-held-submission.tsx
 ├── use-held-text.ts
+├── use-is-in-browser.ts
 ├── use-latched.ts
 ├── use-recorded-submission.tsx
 ├── use-run-after-close.ts

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import * as z from "zod/mini";
 
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -9,6 +10,7 @@ import {
   leavesOutcomeOpen,
 } from "@/model/idempotency-key";
 import type {
+  DisclosedContent,
   OpenedRecord,
   RecordedActions,
   StoppedReply,
@@ -24,6 +26,9 @@ export const OWN_REF = "ref-own";
 
 /** 前の操作の照合値。 */
 export const PREVIOUS_REF = "ref-previous";
+
+/** サーバーが記録を片付けた印。 */
+export const SETTLED = z.literal(true).brand<"submissionSettled">().parse(true);
 
 /** 何も記録していない状態。 */
 export const UNRECORDED_VIEW: SubmissionView = { state: "none", marks: [] };
@@ -96,6 +101,8 @@ export type RecordedActionsOptions = {
   readonly stoppedBy?: StoppedReply;
   /** 前の操作を確かめる送り直しを止める返事。 */
   readonly confirmStoppedBy?: StoppedReply;
+  /** 結果が分からないままのときに、画面へ見せる内容。見せない操作では省く。 */
+  readonly disclosed?: DisclosedContent;
 };
 
 /**
@@ -112,7 +119,7 @@ export type RecordedActionsOptions = {
  */
 export function recordedActions<TState extends ActionState<unknown>>(
   answer: (formData: FormData) => Promise<TState>,
-  { conflict, stoppedBy, confirmStoppedBy }: RecordedActionsOptions = {},
+  { conflict, stoppedBy, confirmStoppedBy, disclosed }: RecordedActionsOptions = {},
 ): RecordedActions<TState> {
   const open = new Set<FormDataEntryValue | null>();
   const answers = new Map<
@@ -156,7 +163,8 @@ export function recordedActions<TState extends ActionState<unknown>>(
           isOpen && !isUnclear
             ? { ...state, fieldErrors: undefined, ...actionStateFromError(null) }
             : state,
-        view: isOpen ? sentView({ ref }) : UNRECORDED_VIEW,
+        ...(isOpen ? {} : { settled: SETTLED }),
+        view: isOpen ? sentView({ ref, disclosed }) : UNRECORDED_VIEW,
       };
     },
     end: () => Promise.resolve({ status: "ended", view: UNRECORDED_VIEW }),
@@ -199,7 +207,9 @@ export type RecordScenesOptions<TState extends ActionState<unknown>> = {
   /** 送信先が競合（409）を何に充てているか。 */
   readonly conflict: ConflictMeaning;
   /** 結果の分からない操作の宛先。 */
-  readonly target?: string;
+  readonly target?: string | null;
+  /** 結果の分からない操作で送った内容。見せない操作では省く。 */
+  readonly disclosed?: DisclosedContent;
 };
 
 /**
@@ -212,10 +222,11 @@ export type RecordScenesOptions<TState extends ActionState<unknown>> = {
 export function recordScenes<TState extends ActionState<unknown>>({
   answer,
   conflict,
-  target,
+  target = null,
+  disclosed,
 }: RecordScenesOptions<TState>) {
-  const sent = sentView({ target: target ?? null });
-  const expired = sentView({ target: target ?? null, expired: true });
+  const sent = sentView({ target, disclosed });
+  const expired = sentView({ target, disclosed, expired: true });
   const changed = { ...openedWith(), person: "person-b" };
   /**
    * 新しい送信を止める場面を作る。
@@ -229,6 +240,15 @@ export function recordScenes<TState extends ActionState<unknown>>({
   });
   const outdated = stopped("outdated", completedView());
 
+  const resentWhileOutdated = recordedActions(answer, {
+    conflict,
+    disclosed,
+    confirmStoppedBy: stoppedReply(
+      "outdated",
+      sentView({ target, disclosed, marks: ["ref-another"] }),
+    ),
+  });
+
   return {
     unknown: { args: { opened: openedWith(sent) } },
     expired: { args: { opened: openedWith(expired) } },
@@ -240,6 +260,7 @@ export function recordScenes<TState extends ActionState<unknown>>({
     collided: stopped("collided"),
     collidedWithCompleted: stopped("collided-with-completed", completedView()),
     outdated,
+    resentWhileOutdated: { args: { opened: openedWith(sent), actions: resentWhileOutdated } },
     alreadyCompleted: stopped("already-completed", completedView()),
     alreadyEnded: stopped("already-ended"),
     personChangedOnSend: stopped("person-changed", null),

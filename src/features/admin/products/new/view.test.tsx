@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,8 +8,10 @@ import { axe } from "vitest-axe";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
+import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
+import type { ProductImageUploadState, UploadProductImageAction } from "../form-state";
 import { PRODUCT_DRAFT_OPEN_MESSAGE, PRODUCT_DRAFT_TARGET } from "../form-state";
 import { AdminProductCreateView } from "./view";
 
@@ -73,7 +75,10 @@ const uploaded = () => Promise.resolve(succeededActionState("products/uploaded.p
 
 type CreateAction = ComponentProps<typeof AdminProductCreateView>["createAction"];
 
-function renderView(createAction: CreateAction = idle) {
+function renderView(
+  createAction: CreateAction = idle,
+  uploadAction: UploadProductImageAction = uploaded,
+) {
   return render(
     <UnsavedChangesGuard>
       <AdminProductCreateView
@@ -81,7 +86,7 @@ function renderView(createAction: CreateAction = idle) {
         createAction={createAction}
         maxUploadBytes={4 * 1024 * 1024}
         statusOptions={STATUS_OPTIONS}
-        uploadAction={uploaded}
+        uploadAction={uploadAction}
       />
     </UnsavedChangesGuard>,
     { wrapper: ScreenPersonBoundary },
@@ -94,6 +99,19 @@ async function fillBasics() {
   await userEvent.type(screen.getByLabelText("価格"), "19.99");
   await userEvent.type(screen.getByLabelText("在庫数"), "3");
   await userEvent.selectOptions(screen.getByLabelText("分類"), "category-1");
+}
+
+/** 次の段へ進む。 */
+async function next() {
+  await userEvent.click(screen.getByRole("button", { name: "次へ" }));
+}
+
+/** 画像を 1 枚選ぶ。 */
+async function chooseImage() {
+  await userEvent.upload(
+    screen.getByLabelText(/商品の画像/),
+    new File(["x"], "cover.png", { type: "image/png" }),
+  );
 }
 
 describe("AdminProductCreateView", () => {
@@ -159,6 +177,79 @@ describe("AdminProductCreateView", () => {
     await userEvent.click(screen.getByRole("button", { name: "次へ" }));
 
     expect(screen.getByRole("button", { name: "確認" })).toBeInTheDocument();
+  });
+
+  it("すべての段で入れた内容が、送信に載る", async () => {
+    const create = vi.fn<CreateAction>(idle);
+    renderView(create);
+
+    await fillBasics();
+    await userEvent.type(screen.getByLabelText("在庫警告の閾値"), "2");
+    await next();
+    fireEvent.change(screen.getByRole("textbox", { name: "商品説明" }), {
+      target: { value: "<p>書いた本文</p>" },
+    });
+    await next();
+    await chooseImage();
+    await waitFor(() => expect(screen.getByRole("button", { name: "次へ" })).toBeEnabled());
+    await next();
+    await userEvent.selectOptions(screen.getByLabelText("状態"), "status-2");
+    fireEvent.change(screen.getByLabelText("公開日時"), { target: { value: "2026-08-07T18:00" } });
+    await userEvent.click(screen.getByRole("button", { name: "確認" }));
+    await userEvent.click(screen.getByRole("button", { name: "登録する" }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+
+    expect(Object.fromEntries(create.mock.calls[0]?.[1] ?? [])).toEqual({
+      [VIEWER_FIELD]: SCREEN_PERSON.reference,
+      name: "商品",
+      price: "19.99",
+      quantity: "3",
+      stockWarningThreshold: "2",
+      categoryId: "category-1",
+      description: "<p>書いた本文</p>",
+      images: "products/uploaded.png",
+      statusId: "status-2",
+      publishedAt: "2026-08-07T18:00",
+      publishedAtInstant: "2026-08-07T09:00:00.000Z",
+    });
+  });
+
+  it("画像を送り終えるまでと、送れなかった画像があるあいだは、次の段へ進めない", async () => {
+    const sending = Promise.withResolvers<ProductImageUploadState>();
+    renderView(idle, () => sending.promise);
+
+    await fillBasics();
+    await next();
+    await next();
+    await chooseImage();
+
+    expect(screen.getByRole("button", { name: "次へ" })).toBeDisabled();
+
+    await act(async () => sending.resolve(failedActionState({ formError: "断られた" })));
+
+    expect(screen.getByText("断られた")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "次へ" })).toBeDisabled();
+  });
+
+  it("送れなかった画像を残したまま、前の段を経て確認へ戻っても、登録できない", async () => {
+    renderView(idle, () => Promise.resolve(failedActionState({ formError: "断られた" })));
+
+    await fillBasics();
+    await next();
+    await next();
+    await next();
+    await userEvent.selectOptions(screen.getByLabelText("状態"), "status-1");
+    await userEvent.click(screen.getByRole("button", { name: "確認" }));
+
+    expect(screen.getByRole("button", { name: "登録する" })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "画像" }));
+    await chooseImage();
+    await screen.findByText("断られた");
+    await userEvent.click(screen.getByRole("button", { name: "基本情報" }));
+    await userEvent.click(screen.getByRole("button", { name: "確認" }));
+
+    expect(screen.getByRole("button", { name: "登録する" })).toBeDisabled();
   });
 
   it("最後の段でだけ送信の操作を出す", () => {

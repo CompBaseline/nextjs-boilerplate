@@ -11,6 +11,7 @@ import {
   PLACE_ORDER_CONFLICT,
   type PlaceOrderActions,
   type PlaceOrderFormState,
+  type RefetchedFailure,
 } from "./form-state";
 
 /**
@@ -24,6 +25,18 @@ export const placeOrderAnswer = fn(
   (_formData: FormData): Promise<PlaceOrderFormState> =>
     Promise.resolve(succeededActionState("PURCHASE-CODE")),
 ).mockName("placeOrderAnswer");
+
+/**
+ * 画面の内容を取り直させた失敗を作る。
+ *
+ * @param failure - 失敗の中身
+ * @returns 確定の結果
+ */
+export function refetchedFailure(
+  failure: Omit<RefetchedFailure, "status" | "refetched">,
+): PlaceOrderFormState {
+  return { ...failure, status: "error", refetched: true };
+}
 
 /** {@link placeOrderAnswer} の結果を返す Server Action の組。 */
 export const PLACE_ORDER_ACTIONS: PlaceOrderActions = recordedActions(

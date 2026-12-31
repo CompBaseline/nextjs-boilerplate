@@ -5,12 +5,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-const refresh = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  useRouter: () => ({ refresh }),
-}));
-
 import CouponsError from "./error";
 
 const DIGEST = "2741564515";
@@ -22,7 +16,7 @@ function renderError(digest: string | null = DIGEST) {
   return render(
     <CouponsError
       error={digest === null ? error : Object.assign(error, { digest })}
-      reset={vi.fn()}
+      retry={vi.fn()}
     />,
   );
 }
@@ -47,15 +41,14 @@ describe("CouponsError", () => {
     expect(screen.queryByText(/リクエスト ID/)).not.toBeInTheDocument();
   });
 
-  it("再試行で、取り直してから境界の reset を呼ぶ", async () => {
+  it("再試行で、framework の retry を呼ぶ", async () => {
     const user = userEvent.setup();
-    const reset = vi.fn();
+    const retry = vi.fn();
 
-    render(<CouponsError error={new Error("失敗")} reset={reset} />);
+    render(<CouponsError error={new Error("失敗")} retry={retry} />);
     await user.click(screen.getByRole("button", { name: "再試行" }));
 
-    expect(reset).toHaveBeenCalledOnce();
-    expect(refresh).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it("a11y 自動検査に違反しない", async () => {

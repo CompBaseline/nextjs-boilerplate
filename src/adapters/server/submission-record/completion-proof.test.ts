@@ -67,8 +67,11 @@ describe("openProof", () => {
   it("記録の Cookie に入れる値は、証拠として受け取らない", async () => {
     const record = { kind: "completed", ref: "ref-1", person: "person-1", at: NOW, receipt: null };
     await writeRecords(
-      { records: [], unreadable: [] },
-      [{ operation: "transfer", record: { ...record, kind: "completed" } }],
+      { records: [], labels: [], unreadable: [] },
+      {
+        records: [{ operation: "transfer", record: { ...record, kind: "completed" } }],
+        labels: [],
+      },
       NOW,
     );
 

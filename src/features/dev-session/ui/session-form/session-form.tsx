@@ -1,6 +1,13 @@
 "use client";
 
-import { type ChangeEvent, useActionState, useCallback, useId, useState } from "react";
+import {
+  type ChangeEvent,
+  type ComponentProps,
+  useActionState,
+  useCallback,
+  useId,
+  useState,
+} from "react";
 import { useFormStatus } from "react-dom";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
@@ -15,7 +22,7 @@ import { SwitchNative } from "@/components/design-system/form/switch-native/swit
 import { Textarea } from "@/components/design-system/form/textarea/textarea";
 import { FormField } from "@/components/patterns/form-field/form-field";
 import { idleActionState } from "@/model/action-state";
-import { SESSION_ROLE, type SessionRole } from "@/model/session";
+import { SESSION_ROLE } from "@/model/session";
 
 import { AUTHORIZE_ERROR, type AuthorizeError } from "../../authorize-error";
 import type { DevSessionFormState, IssueDevSessionAction } from "../../form-state";
@@ -69,12 +76,21 @@ export type DevSessionFormProps = {
 const DEFAULT_SUBJECT = "dev-user";
 
 /** 既定の失効までの秒数。 */
-const DEFAULT_EXPIRES_IN_SECONDS = 3600;
+const DEFAULT_EXPIRES_IN_SECONDS = "3600";
 
-const ROLE_LABEL: Readonly<Record<SessionRole, string>> = {
-  [SESSION_ROLE.user]: "一般利用者",
-  [SESSION_ROLE.admin]: "管理者",
+/** 択一の選択肢 1 つ。 */
+type RadioOption = {
+  /** 送る値。 */
+  readonly value: string;
+  /** 見せる名前。 */
+  readonly label: string;
 };
+
+/** 役割の選択肢。 */
+const ROLE_OPTIONS: readonly RadioOption[] = [
+  { value: SESSION_ROLE.admin, label: "管理者" },
+  { value: SESSION_ROLE.user, label: "一般利用者" },
+];
 
 const SUBJECT_DESCRIPTION = "この値がそのまま session の利用者 ID になります。";
 const EXPIRES_DESCRIPTION = "短くすると、失効したあとの見え方をその場で確かめられます。";
@@ -129,11 +145,108 @@ function IssueSubmit() {
 }
 
 /**
+ * 打った文を持つ 1 行の欄。
+ *
+ * @remarks
+ * 送信が終わると form は最初の値へ戻るので、持たないと、弾かれた理由が既定値の隣に出ます。
+ *
+ * **値は欄ごとに持ちます。** ほかの欄の変更でこの欄まで描き直すと、画面がつながる前に打たれて、まだ
+ * 伝わっていない文を、最初の値で上書きします。
+ */
+function HeldInput({
+  initialValue,
+  ...props
+}: Omit<ComponentProps<typeof Input>, "defaultValue" | "onChange" | "value"> & {
+  /** 最初に入れておく値。 */
+  initialValue: string;
+}) {
+  const [value, setValue] = useState(initialValue);
+  /**
+   * 打たれた文を覚える。
+   *
+   * @param event - 入力欄の change event。
+   */
+  const keep = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setValue(event.currentTarget.value);
+  }, []);
+
+  return <Input {...props} onChange={keep} value={value} />;
+}
+
+/**
+ * 打った文を持つ複数行の欄。空で始まる。値を欄ごとに持つ理由は {@link HeldInput} と同じ。
+ *
+ * @param props - 欄へそのまま渡す属性。
+ */
+function HeldTextarea(
+  props: Omit<ComponentProps<typeof Textarea>, "defaultValue" | "onChange" | "value">,
+) {
+  const [value, setValue] = useState("");
+  /**
+   * 打たれた文を覚える。
+   *
+   * @param event - 入力欄の change event。
+   */
+  const keep = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => {
+    setValue(event.currentTarget.value);
+  }, []);
+
+  return <Textarea {...props} onChange={keep} value={value} />;
+}
+
+/** 選んだ値を持つ、択一の選択肢。値を持つ理由は {@link HeldInput} と同じ。 */
+function HeldRadioGroup({
+  initialValue,
+  legend,
+  name,
+  options,
+}: {
+  /** 最初に選んでおく値。 */
+  initialValue: string;
+  /** 選択肢の全体に付ける名前。 */
+  legend: string;
+  /** 送信の項目の名前。 */
+  name: string;
+  /** 選択肢。並べる順。 */
+  options: readonly RadioOption[];
+}) {
+  const id = useId();
+  const [selected, setSelected] = useState(initialValue);
+  /**
+   * 選ばれた値を覚える。
+   *
+   * @param event - radio の change event。
+   */
+  const select = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setSelected(event.currentTarget.value);
+  }, []);
+
+  return (
+    <RadioGroupNative>
+      <legend className="mb-3 font-emphasis text-sm">{legend}</legend>
+      {options.map(({ label, value }) => (
+        <div className="flex items-center gap-2" key={value}>
+          <RadioGroupNativeItem
+            checked={selected === value}
+            id={`${id}-${value}`}
+            name={name}
+            onChange={select}
+            value={value}
+          />
+          <Label htmlFor={`${id}-${value}`}>{label}</Label>
+        </div>
+      ))}
+    </RadioGroupNative>
+  );
+}
+
+/**
  * IdP を通さずに session を発行する指定。
  *
  * @remarks
  * 「API 接続モード」が入っているときはトークンを取りに行き、貼る欄の代わりに接続先を出します。
  * 両方を同時に出さないでください（[画面要件](../../../../../docs/spec/route/dev/session/page.screen.md)）。
+ * 使わない方の欄は、外さずに隠します。外すと、切り替えて戻したときに打った値が消えます。
  *
  * 認可の往復の途中は素の form 送信になり、送信中の表示と項目ごとの理由は出ません
  * （[機能要件](../../../../../docs/spec/route/dev/session/page.function.md)）。
@@ -159,18 +272,16 @@ export function DevSessionForm({
   const feedback = toFeedback(state, authorization);
   // sample:replace-begin
   const registrationOptions = connectsLiveApi ? null : (
-    <RadioGroupNative>
-      <legend className="mb-3 font-emphasis text-sm">登録状態</legend>
-      <label>
-        <input type="radio" name="registration" value="" defaultChecked /> 登録済み
-      </label>
-      <label>
-        <input type="radio" name="registration" value="eligible" /> 未登録
-      </label>
-      <label>
-        <input type="radio" name="registration" value="unavailable" /> 利用不可
-      </label>
-    </RadioGroupNative>
+    <HeldRadioGroup
+      initialValue=""
+      legend="登録状態"
+      name="registration"
+      options={[
+        { value: "", label: "登録済み" },
+        { value: "eligible", label: "未登録" },
+        { value: "unavailable", label: "利用不可" },
+      ]}
+    />
   );
   // sample:replace-with
   // = const registrationOptions: null = null;
@@ -202,23 +313,15 @@ export function DevSessionForm({
         message={errors?.subject?.[0]}
         required
       >
-        {(control) => <Input {...control} defaultValue={DEFAULT_SUBJECT} name="subject" />}
+        {(control) => <HeldInput {...control} initialValue={DEFAULT_SUBJECT} name="subject" />}
       </FormField>
 
-      <RadioGroupNative>
-        <legend className="mb-3 font-emphasis text-sm">役割</legend>
-        {Object.values(SESSION_ROLE).map((role) => (
-          <div className="flex items-center gap-2" key={role}>
-            <RadioGroupNativeItem
-              defaultChecked={role === SESSION_ROLE.user}
-              id={`${subjectId}-${role}`}
-              name="role"
-              value={role}
-            />
-            <Label htmlFor={`${subjectId}-${role}`}>{ROLE_LABEL[role]}</Label>
-          </div>
-        ))}
-      </RadioGroupNative>
+      <HeldRadioGroup
+        initialValue={SESSION_ROLE.user}
+        legend="役割"
+        name="role"
+        options={ROLE_OPTIONS}
+      />
 
       {registrationOptions}
 
@@ -230,9 +333,9 @@ export function DevSessionForm({
         required
       >
         {(control) => (
-          <Input
+          <HeldInput
             {...control}
-            defaultValue={DEFAULT_EXPIRES_IN_SECONDS}
+            initialValue={DEFAULT_EXPIRES_IN_SECONDS}
             inputMode="numeric"
             name="expiresInSeconds"
           />
@@ -256,7 +359,7 @@ export function DevSessionForm({
         </p>
       </div>
 
-      {issuesToken ? (
+      <div hidden={!issuesToken}>
         <FormField
           controlId={issuerId}
           description={ISSUER_DESCRIPTION}
@@ -265,18 +368,19 @@ export function DevSessionForm({
           required
         >
           {(control) => (
-            <Input
+            <HeldInput
               {...control}
               className="font-mono text-xs"
-              defaultValue={defaultIssuer}
+              disabled={!issuesToken}
+              initialValue={defaultIssuer}
               inputMode="url"
               name="issuerUrl"
             />
           )}
         </FormField>
-      ) : null}
+      </div>
 
-      {issuesToken ? null : (
+      <div hidden={issuesToken}>
         <FormField
           controlId={tokenId}
           description={TOKEN_DESCRIPTION}
@@ -285,10 +389,16 @@ export function DevSessionForm({
           required={false}
         >
           {(control) => (
-            <Textarea {...control} className="font-mono text-xs" name="accessToken" rows={4} />
+            <HeldTextarea
+              {...control}
+              className="font-mono text-xs"
+              disabled={issuesToken}
+              name="accessToken"
+              rows={4}
+            />
           )}
         </FormField>
-      )}
+      </div>
 
       <div className="flex flex-col gap-2">
         <IssueSubmit />

@@ -353,32 +353,63 @@ const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
 const NO_CONTENT_STATUS = 204;
 
 /**
- * 応答の本文を読む。
+ * 読めなかった応答の失敗を作る。
+ *
+ * @remarks
+ * 残すのは、送り先・状態コード・例外の種類だけです。元の例外は `cause` に付けません。
+ *
+ * @param response - 読めなかった応答
+ * @param pathname - クエリを除いた送り先
+ * @param cause - 読むあいだに届いた例外
+ * @returns 記録してよい情報だけを持つ失敗
+ */
+function unreadableResponse(response: Response, pathname: string, cause: unknown): Error {
+  const reason = cause instanceof Error ? cause.name : typeof cause;
+
+  return new Error(`応答を読めませんでした: ${pathname}（${response.status}、${reason}）`);
+}
+
+/**
+ * 成功の応答の本文を、最後まで受け取る。
  *
  * @remarks
  * `204` は本文を持たないと HTTP が定めている（RFC 9110 §15.3.5）ため、読みに行きません。
- * 空の本文を JSON として解釈しようとすると構文エラーになり、成功した呼び出しが失敗として
- * 表に出ます。
- *
- * 読めなかった失敗に残すのは、送り先・状態コード・例外の種類だけです。元の例外は `cause` に付けません。
  *
  * @param response - 読む対象の応答
  * @param pathname - 失敗に残す、クエリを除いた送り先
- * @returns 本文が無ければ undefined、あれば JSON として読んだ値
- * @throws 本文を読めなかったとき（`internal`）。Next.js の制御のエラー（通信の
- *   取りやめなど）が届いたとき（そのエラーのまま）
+ * @returns 受け取った本文。成功でない応答と `204` では undefined
+ * @throws 本文を最後まで受け取れなかったとき。Next.js の制御のエラー（通信の取りやめなど）が
+ *   届いたとき（そのエラーのまま）
  */
-async function readBody(response: Response, pathname: string): Promise<unknown> {
-  if (response.status === NO_CONTENT_STATUS) return undefined;
+async function receiveBody(response: Response, pathname: string): Promise<string | undefined> {
+  if (!response.ok || response.status === NO_CONTENT_STATUS) return undefined;
 
   try {
-    return await response.json();
+    return await response.text();
   } catch (cause) {
     unstable_rethrow(cause);
-    const reason = cause instanceof Error ? cause.name : typeof cause;
 
+    throw unreadableResponse(response, pathname, cause);
+  }
+}
+
+/**
+ * 受け取った本文を JSON として読む。
+ *
+ * @param response - 本文を受け取った応答
+ * @param body - 受け取った本文。`204` では undefined
+ * @param pathname - 失敗に残す、クエリを除いた送り先
+ * @returns 本文が無ければ undefined、あれば JSON として読んだ値
+ * @throws JSON として読めなかったとき（`internal`）
+ */
+function parseBody(response: Response, body: string | undefined, pathname: string): unknown {
+  if (body === undefined) return undefined;
+
+  try {
+    return JSON.parse(body);
+  } catch (cause) {
     throw createAppError(ErrorKind.INTERNAL, {
-      cause: new Error(`応答を読めませんでした: ${pathname}（${response.status}、${reason}）`),
+      cause: unreadableResponse(response, pathname, cause),
     });
   }
 }
@@ -589,6 +620,7 @@ type AttemptFailure = {
  * @param outcome - 今回の試行の結果
  * @param failure - 今回の試行の失敗
  * @param open - 直近の、結果の定まらない失敗。無ければ null
+ * @param pathname - 失敗に残す、クエリを除いた送り先
  * @returns 伝える失敗。前の試行に譲る応答なら、結果の定まらない失敗の分類
  */
 function failureToReport(
@@ -596,6 +628,7 @@ function failureToReport(
   outcome: AttemptOutcome,
   failure: AttemptFailure,
   open: AttemptFailure | null,
+  pathname: string,
 ): AttemptFailure {
   const yields = yieldsToOpenAttempt(outcome, {
     keyed: Object.keys(spec.headers ?? {}).some(
@@ -611,7 +644,7 @@ function failureToReport(
   return {
     ...open,
     error: new Error(
-      `${spec.path} の再送が ${outcome.status} を受けましたが、前の試行の結果が定まっていません`,
+      `${pathname} の再送が ${outcome.status} を受けましたが、前の試行の結果が定まっていません`,
       { cause: open.error },
     ),
   };
@@ -701,7 +734,7 @@ export function createHttpClient({
       }
 
       throw createAppError(ErrorKind.UNAUTHENTICATED, {
-        cause: new Error(`認証が要る要求です: ${url}`),
+        cause: new Error(`認証が要る要求です: ${url.pathname}`),
       });
     }
 
@@ -725,7 +758,7 @@ export function createHttpClient({
   ): Promise<Record<string, string>> {
     if (authorizeWrite === undefined) {
       throw createAppError(ErrorKind.INTERNAL, {
-        cause: new Error(`この client は画面を開いた人として送れません: ${spec.path}`),
+        cause: new Error(`この client は画面を開いた人として送れません: ${url.pathname}`),
       });
     }
 
@@ -787,6 +820,11 @@ export function createHttpClient({
 
   /**
    * 一回の試行結果を分類し、接続先の応答として記録する。
+   *
+   * @remarks
+   * 成功の応答は、本文を最後まで受け取ってから成功に数えます。途中で切れた試行は、応答が無かった
+   * 試行と同じに扱います。
+   *
    * @param url - 送信先
    * @param spec - 呼び出しの指定
    * @param signal - 要求全体の中断信号
@@ -803,9 +841,11 @@ export function createHttpClient({
     permit: AttemptPermit,
   ) {
     let response: Response;
+    let body: string | undefined;
     spec.onAttempt?.("sent");
     try {
       response = await attempt(url, spec, signal, authorization);
+      body = await receiveBody(response, url.pathname);
     } catch (cause) {
       unstable_rethrow(cause);
       const error = cause instanceof Error ? cause : new Error(String(cause));
@@ -817,7 +857,7 @@ export function createHttpClient({
     recordAttempt(permit, { status: response.status });
 
     if (response.ok) {
-      return { status: "ok" as const, response };
+      return { status: "ok" as const, response, body };
     }
 
     const rejection = classifyRejectedResponse?.(response);
@@ -838,7 +878,7 @@ export function createHttpClient({
     return {
       status: "failed" as const,
       response,
-      error: new Error(`${spec.method ?? "GET"} ${spec.path} が失敗しました`),
+      error: new Error(`${spec.method ?? "GET"} ${url.pathname} が失敗しました`),
       kind: code === KEY_REUSED_CODE ? ErrorKind.INTERNAL : toErrorKind(status),
       details: await readErrorDetails(response),
     };
@@ -890,7 +930,7 @@ export function createHttpClient({
 
       if (permit === null) {
         throw createAppError(ErrorKind.UNAVAILABLE, {
-          cause: new Error(`接続先が遮断されています: ${spec.path}`),
+          cause: new Error(`接続先が遮断されています: ${url.pathname}`),
         });
       }
 
@@ -899,7 +939,7 @@ export function createHttpClient({
         const overall = AbortSignal.timeout(profile.overallTimeoutMs);
         const retryable = isRetryableMethod(spec.method ?? "GET", spec.idempotent ?? false);
         let lastFailure: AttemptFailure = {
-          error: new Error(`応答がありません: ${spec.path}`),
+          error: new Error(`応答がありません: ${url.pathname}`),
           kind: ErrorKind.UNAVAILABLE,
           details: [],
         };
@@ -910,8 +950,8 @@ export function createHttpClient({
           if (result.status === "ok") {
             const value = parse(
               spec.schema,
-              await readBody(result.response, url.pathname),
-              spec.path,
+              parseBody(result.response, result.body, url.pathname),
+              url.pathname,
             );
             spec.onAttempt?.("completed");
 
@@ -921,7 +961,7 @@ export function createHttpClient({
           const outcome = { status: response?.status };
 
           openFailure = leavesAttemptOutcomeOpen(outcome) ? result : openFailure;
-          lastFailure = failureToReport(spec, outcome, result, openFailure);
+          lastFailure = failureToReport(spec, outcome, result, openFailure, url.pathname);
 
           const canRetry =
             retryable &&
@@ -963,15 +1003,15 @@ export function createHttpClient({
  * @typeParam T - 検証に使うスキーマが表す型
  * @param schema - 突き合わせに使う検証スキーマ
  * @param payload - 検証する応答の本文
- * @param path - エラー時のメッセージに含める呼び出し先
+ * @param pathname - 失敗に残す、クエリを除いた送り先
  * @returns 検証を通った値
  */
-function parse<T>(schema: ZodType<T>, payload: unknown, path: string): T {
+function parse<T>(schema: ZodType<T>, payload: unknown, pathname: string): T {
   const result = schema.safeParse(payload);
 
   if (!result.success) {
     throw createAppError(ErrorKind.INTERNAL, {
-      cause: new Error(`応答が契約と一致しません: ${path}`, { cause: result.error }),
+      cause: new Error(`応答が契約と一致しません: ${pathname}`, { cause: result.error }),
     });
   }
 

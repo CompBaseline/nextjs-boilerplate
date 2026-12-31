@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@/components/cn";
 
+import { EarlyChoiceInput } from "../early-choice-input";
 import { KeepCheckedInput } from "../keep-checked-input";
 
 /** {@link CheckboxNative} の props。 */
@@ -24,7 +25,7 @@ export type CheckboxNativeProps = Omit<ComponentProps<"input">, "type">;
  * @see Storybook `Form/CheckboxNative`
  */
 export function CheckboxNative({ className, ...props }: CheckboxNativeProps) {
-  const Input = props.checked === undefined ? "input" : KeepCheckedInput;
+  const Input = props.checked === undefined ? EarlyChoiceInput : KeepCheckedInput;
 
   return (
     <Input

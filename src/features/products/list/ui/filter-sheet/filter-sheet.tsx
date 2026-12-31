@@ -58,6 +58,28 @@ function countActive(selection: ProductListSelection): number {
 }
 
 /**
+ * 組み立てた条件を確定する操作。その条件に一致する件数を添える。
+ *
+ * @remarks
+ * 件数は、これが描かれている間だけ数えます。
+ */
+function ConfirmButton({
+  onConfirm,
+}: {
+  /** 押したときに呼ぶ。 */
+  onConfirm: () => void;
+}) {
+  const { draft } = useProductFilterDraft();
+  const { count } = useFilteredCount(draft);
+
+  return (
+    <Button onClick={onConfirm} type="button">
+      {count === undefined ? "この条件で見る" : `この条件で見る（該当件数 ${count} 件）`}
+    </Button>
+  );
+}
+
+/**
  * 脇に領域を持てない幅での絞り込み。overlay の中で条件を組み、まとめて確定する。
  *
  * @remarks
@@ -76,7 +98,6 @@ export function ProductFilterSheet({
 
   const [open, setOpen] = useState(false);
   const { draft, pending, change, clear, applyInPlace } = useProductFilterDraft();
-  const { count } = useFilteredCount(draft);
   const appliedHref = toProductListHref(selection);
   const [knownHref, setKnownHref] = useState(appliedHref);
 
@@ -121,9 +142,7 @@ export function ProductFilterSheet({
           />
         </ScrollArea>
         <SheetFooter>
-          <Button onClick={confirm} type="button">
-            {count === undefined ? "この条件で見る" : `この条件で見る（該当件数 ${count} 件）`}
-          </Button>
+          <ConfirmButton onConfirm={confirm} />
           <Button onClick={clear} type="button" variant="outline">
             条件をすべて外す
           </Button>

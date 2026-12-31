@@ -2,6 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLayoutEffect } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
@@ -28,10 +29,19 @@ function Row({ id, name }: { id: string; name: string }) {
   );
 }
 
+/** 一覧が表示されたことを知らせる。 */
+function Listed() {
+  const { reportListed } = useUserWithdrawal();
+  useLayoutEffect(reportListed, [reportListed]);
+
+  return null;
+}
+
 function pageOf(place: string, withdrawAction: WithdrawUserAction) {
   return (
     <UserWithdrawal place={place} withdrawAction={withdrawAction}>
       <div key={place}>
+        <Listed />
         <Row {...YAMADA} />
         <Row {...SATO} />
         <Row {...SUZUKI} />
@@ -70,6 +80,22 @@ describe("UserWithdrawal", () => {
     expect(newest).toHaveTextContent("佐藤 花子 を退会させました");
     expect(earlier).toHaveTextContent("山田 太郎 を退会させられませんでした");
     expect(others).toEqual([]);
+  });
+
+  it("別の利用者の退会が続けて成立したら、どちらの成立も新しい順に出す", async () => {
+    const states = [YAMADA, SATO].map(({ name }) => succeededActionState({ name }));
+
+    render(pageOf("all-1", () => Promise.resolve(states.shift() ?? { status: "idle" })));
+
+    await withdraw(YAMADA);
+    await screen.findByText("山田 太郎 を退会させました");
+    await withdraw(SATO);
+    await screen.findByText("佐藤 花子 を退会させました");
+
+    expect(screen.getAllByRole("alert").map(({ textContent }) => textContent)).toEqual([
+      expect.stringContaining("佐藤 花子 を退会させました"),
+      expect.stringContaining("山田 太郎 を退会させました"),
+    ]);
   });
 
   it("別々の利用者の読まれていない失敗は、いくつあっても新しい順にすべて並べる", async () => {
@@ -157,6 +183,28 @@ describe("UserWithdrawal", () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
     rerender(pageOf("active-1", withdrawAction));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("一覧が出ないまま通り過ぎた場所で届いた失敗は、次の一覧の上にも出し、もう一度移ると下げる", async () => {
+    const { promise, resolve } = Promise.withResolvers<WithdrawUserState>();
+    onTestFinished(() => resolve({ status: "idle" }));
+    const withdrawAction = () => promise;
+    const { rerender } = render(pageOf("all-1", withdrawAction));
+
+    await withdraw(YAMADA);
+    rerender(
+      <UserWithdrawal place="all-99" withdrawAction={withdrawAction}>
+        <p>読み込み中</p>
+      </UserWithdrawal>,
+    );
+    await act(async () => resolve(refusalOf(YAMADA)));
+    rerender(pageOf("all-3", withdrawAction));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("山田 太郎 を退会させられませんでした");
+
+    rerender(pageOf("all-2", withdrawAction));
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

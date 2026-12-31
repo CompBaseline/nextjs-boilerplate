@@ -56,6 +56,16 @@ describe("AdminProductStockPageContent", () => {
     expect(screen.getByText("ワイヤレスイヤホン:128")).toBeInTheDocument();
   });
 
+  it("在庫数が変われば画面を作り直すよう、在庫数を鍵にする", async () => {
+    getProductIncludingUnpublished.mockResolvedValueOnce(PRODUCT);
+    getProductIncludingUnpublished.mockResolvedValueOnce({ ...PRODUCT, quantity: 130 });
+
+    const before = await AdminProductStockPageContent({ adjustAction, id: ID });
+    const after = await AdminProductStockPageContent({ adjustAction, id: ID });
+
+    expect([before.key, after.key]).toEqual(["128", "130"]);
+  });
+
   it("取得が失敗すれば、その失敗を境界へ渡す", async () => {
     getProductIncludingUnpublished.mockRejectedValue(new Error("対象が見つかりません"));
 

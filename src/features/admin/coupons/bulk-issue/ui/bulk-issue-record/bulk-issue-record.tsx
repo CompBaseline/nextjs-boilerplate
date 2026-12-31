@@ -8,6 +8,7 @@ import { SubmissionRecordProvider } from "@/components/use-recorded-submission";
 import type { OpenedRecord } from "@/model/submission-record";
 
 import type { BulkIssueActions } from "../../form-state";
+import { bulkIssueTermsOf } from "../../recorded-terms";
 import { BULK_ISSUE_WORDS } from "../../submission-words";
 
 /** {@link BulkIssueRecord} の props。 */
@@ -34,6 +35,7 @@ export function BulkIssueRecord({ operation, opened, actions, children }: BulkIs
       opened={opened}
       operation={operation}
       ports={submissionRecordPorts}
+      readTerms={bulkIssueTermsOf}
     >
       <div className="flex flex-col gap-6">
         <SubmissionNotice words={BULK_ISSUE_WORDS} />

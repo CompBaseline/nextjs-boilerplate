@@ -35,11 +35,12 @@ const OTHER: AdminUserRow = {
 const idle = () => Promise.resolve<WithdrawUserState>({ status: "idle" });
 
 function SendingList({
+  place = "all-1",
   withdrawAction,
   ...props
-}: WithdrawableUserListProps & { withdrawAction: WithdrawUserAction }) {
+}: WithdrawableUserListProps & { place?: string; withdrawAction: WithdrawUserAction }) {
   return (
-    <UserWithdrawal place="all-1" withdrawAction={withdrawAction}>
+    <UserWithdrawal place={place} withdrawAction={withdrawAction}>
       <WithdrawableUserList {...props} />
     </UserWithdrawal>
   );
@@ -226,6 +227,17 @@ describe("WithdrawableUserList", () => {
     await confirmWithdraw();
 
     expect(await screen.findByText(title)).toBeInTheDocument();
+  });
+
+  it("一覧が表示された場所から移ったら、そこで出ていた結果を下げる", async () => {
+    const succeeding = () => Promise.resolve(succeededActionState({ name: "山田 太郎" }));
+    const { rerender } = render(<SendingList items={[ROW]} withdrawAction={succeeding} />);
+
+    await confirmWithdraw();
+    await screen.findByText("山田 太郎 を退会させました");
+    rerender(<SendingList items={[OTHER]} place="all-2" withdrawAction={succeeding} />);
+
+    expect(screen.queryByText("山田 太郎 を退会させました")).not.toBeInTheDocument();
   });
 
   it("対象の読めない失敗では、呼び名の無い見出しを出す", async () => {

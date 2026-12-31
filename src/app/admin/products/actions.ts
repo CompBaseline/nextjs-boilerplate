@@ -1,6 +1,6 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import {
   adjustProductStock,
@@ -18,7 +18,13 @@ import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
 import { MAX_UPLOAD_BYTES } from "@/config/http/http.client";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
-import { ADMIN_PRODUCT_LIST_PATH, ADMIN_PRODUCT_NEW_PATH } from "@/features/admin/paths";
+import {
+  ADMIN_PRODUCT_LIST_PATH,
+  ADMIN_PRODUCT_NEW_PATH,
+  adminProductDiscontinuePath,
+  adminProductEditPath,
+  adminProductStockPath,
+} from "@/features/admin/paths";
 import { toDiscontinueFieldErrors } from "@/features/admin/products/discontinue/discontinue-rejection";
 import {
   DISCONTINUE_CONFLICT_MESSAGE,
@@ -57,7 +63,11 @@ import {
   succeededActionState,
 } from "@/model/action-state";
 import { askToCheckFirst, carryOpenSubmissions } from "@/model/open-submission";
-import { type ProductDiscontinueResult, toProductId } from "@/model/product/product";
+import {
+  type ProductDiscontinueResult,
+  type ProductId,
+  toProductId,
+} from "@/model/product/product";
 import { readViewerField } from "@/model/viewer";
 import { assertAdmin } from "../assert-admin";
 
@@ -66,6 +76,20 @@ const INVALID_INPUT_MESSAGE = "入力内容を確認してください。";
 const MISSING_IMAGE_MESSAGE = "画像が選ばれていません。";
 const UNSUPPORTED_IMAGE_MESSAGE = `${PRODUCT_IMAGE_ACCEPT_LABEL} のいずれかを選んでください。`;
 const OVERSIZED_IMAGE_MESSAGE = "画像が大きすぎます。もっと小さいものを選んでください。";
+
+/**
+ * 商品 1 件を読む管理の画面を取り直させる。
+ *
+ * @remarks
+ * 一覧へ送った後に「戻る」で開いたとき、変える前の版や在庫数を出さないためです。
+ *
+ * @param id - 変えた商品
+ */
+function revalidateProductScreens(id: ProductId): void {
+  revalidatePath(adminProductEditPath(id));
+  revalidatePath(adminProductStockPath(id));
+  revalidatePath(adminProductDiscontinuePath(id));
+}
 
 /**
  * 画像を 1 件アップロードする。
@@ -248,7 +272,10 @@ async function updateEdited(
   }
 
   try {
-    await updateProduct(viewer, toProductId(id), parsed.value, onAttempt);
+    const productId = toProductId(id);
+
+    await updateProduct(viewer, productId, parsed.value, onAttempt);
+    revalidateProductScreens(productId);
   } catch (error) {
     unstable_rethrow(error);
 
@@ -340,6 +367,7 @@ async function adjustStock(
     );
   }
 
+  revalidateProductScreens(parsed.productId);
   redirect(ADMIN_PRODUCT_LIST_PATH);
 }
 
