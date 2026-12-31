@@ -21,6 +21,10 @@ export type PurchaseLoadMoreListProps = {
   loadMore: LoadMoreState;
   /** 末尾到達を見張る目印を置く先。scroll で読み進める側が渡す。 */
   sentinelRef?: RefObject<HTMLDivElement | null>;
+  /** 一覧の並びに付ける ref。足された項目へ focus を移す側が渡す。 */
+  listRef?: RefObject<HTMLUListElement | null>;
+  /** 件数の文に付ける ref。読み終えた後に focus を移す側が渡す。 */
+  countRef?: RefObject<HTMLParagraphElement | null>;
 };
 
 /**
@@ -38,13 +42,18 @@ export type PurchaseLoadMoreListProps = {
  */
 export const PurchaseLoadMoreList = withPartSpan(
   "features/purchases/history/ui/purchase-list/purchase-list",
-  ({ entries, loadMore, sentinelRef }: PurchaseLoadMoreListProps) => {
+  ({ entries, loadMore, sentinelRef, listRef, countRef }: PurchaseLoadMoreListProps) => {
     return (
       <div className="flex flex-col gap-4">
-        <p aria-live="polite" className="text-muted-foreground text-sm">
+        <p
+          aria-live="polite"
+          className="text-muted-foreground text-sm outline-hidden"
+          ref={countRef}
+          tabIndex={-1}
+        >
           {`${entries.length} 件を表示中`}
         </p>
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg border" ref={listRef}>
           {entries.map((entry) => (
             <PurchaseRow href={entry.href} key={entry.purchase.code} purchase={entry.purchase} />
           ))}
