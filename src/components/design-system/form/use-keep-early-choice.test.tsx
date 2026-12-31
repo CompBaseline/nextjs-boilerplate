@@ -37,6 +37,8 @@ type View = {
   disabledBy?: "input" | "fieldset";
   /** 替えると、checkbox を作り直す。 */
   generation?: number;
+  /** checkbox を作った直後に、最初の値と違う選択へ変えるか。 */
+  isChosenAtMount?: boolean;
 };
 
 type Loaded = {
@@ -48,11 +50,13 @@ type Loaded = {
 let loaded: Loaded;
 
 function Choice({
+  isChosenAtMount = false,
   label,
   onChange,
   onClick,
   ...props
 }: Omit<ComponentProps<"input">, "aria-label" | "onChange" | "onClick"> & {
+  isChosenAtMount?: boolean;
   label: string;
   onChange?: (name: string) => void;
   onClick?: (name: string) => void;
@@ -60,6 +64,16 @@ function Choice({
   const ref = loaded.react.useRef<HTMLInputElement>(null);
   const change = loaded.react.useCallback(() => onChange?.(label), [label, onChange]);
   const click = loaded.react.useCallback(() => onClick?.(label), [label, onClick]);
+  const attach = loaded.react.useCallback(
+    (input: HTMLInputElement | null) => {
+      ref.current = input;
+
+      if (input !== null && isChosenAtMount) {
+        input.checked = !input.defaultChecked;
+      }
+    },
+    [isChosenAtMount],
+  );
 
   loaded.useKeepEarlyChoice(ref);
 
@@ -68,9 +82,9 @@ function Choice({
       type="checkbox"
       {...props}
       aria-label={label}
-      onChange={change}
-      onClick={click}
-      ref={ref}
+      onChange={onChange && change}
+      onClick={onClick && click}
+      ref={attach}
     />
   );
 }
@@ -79,6 +93,7 @@ function Screen({
   checked = [],
   disabledBy,
   generation = 0,
+  isChosenAtMount = false,
   mode = "visible",
   onChange,
   onClick,
@@ -110,6 +125,7 @@ function Screen({
           <Choice
             checked={selected.includes(name)}
             disabled={disabledBy === "input"}
+            isChosenAtMount={isChosenAtMount}
             key={`${name}-${generation}`}
             label={name}
             onChange={change}
@@ -277,6 +293,17 @@ describe("useKeepEarlyChoice", () => {
         expect(clicks).toEqual(["a", "a"]);
       });
 
+      it("つながった後に作った欄は、最初の値と違っていても変えず、onChange と onClick を届けない", async () => {
+        const { changes, clicks, hydrate, inputOf } = await open({ isStrict });
+
+        const { show } = await hydrate();
+        await show({ generation: 1, isChosenAtMount: true });
+
+        expect(inputOf("a").checked).toBe(true);
+        expect(changes).toEqual([]);
+        expect(clicks).toEqual([]);
+      });
+
       it("つながる前に選んだ欄を隠して戻しても、選択を変えず、onChange と onClick をもう一度は届けない", async () => {
         const { changes, clicks, hydrate, inputOf } = await open({ isStrict });
 
@@ -355,7 +382,11 @@ describe("useKeepEarlyChoice", () => {
       "$disabledBy で無効なら、最初の値と違っても onChange を届けず、後で操作できるようになっても動かない",
       async (before) => {
         vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-        const { changes, hydrate, inputOf } = await openBeforeHydration(modules, {}, before);
+        const { changes, clicks, hydrate, inputOf } = await openBeforeHydration(
+          modules,
+          {},
+          before,
+        );
 
         inputOf("a").checked = true;
         inputOf("初期値なし").checked = true;
@@ -369,9 +400,11 @@ describe("useKeepEarlyChoice", () => {
         expect(inputOf("初期値なし").checked).toBe(keptWithoutValue);
         expect(changes).toEqual([]);
 
+        clicks.length = 0;
         await click("b");
 
         expect(changes).toEqual(["b"]);
+        expect(clicks).toEqual(["b"]);
       },
     );
   });
