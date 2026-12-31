@@ -18,6 +18,7 @@ import type {
   RecordedActions,
   SendReply,
   StoppedReply,
+  SubmissionStop,
 } from "@/model/submission-record";
 
 import { sendingSubmissions, shownCompletions } from "./known-completions";
@@ -69,6 +70,23 @@ const watcher = {
   isShown: () => true,
   isConfirmed: () => true,
   hear: () => ({ ask, look: () => undefined, stop: () => undefined }),
+};
+
+/** 人と関わりのない理由で止めた返事。 */
+const STOPS_APART_FROM_VIEWER: Readonly<
+  Record<Exclude<SubmissionStop, "person-changed" | "person-unidentified">, StoppedReply>
+> = {
+  "already-completed": stoppedReply("already-completed"),
+  "already-ended": stoppedReply("already-ended"),
+  unsettled: stoppedReply("unsettled"),
+  outdated: stoppedReply("outdated"),
+  collided: stoppedReply("collided"),
+  "collided-with-completed": stoppedReply("collided-with-completed"),
+  expired: stoppedReply("expired"),
+  "content-changed": stoppedReply("content-changed"),
+  "content-too-long": stoppedReply("content-too-long"),
+  "no-room": stoppedReply("no-room"),
+  "record-missing": stoppedReply("record-missing"),
 };
 
 /** 見張られている区画。 */
@@ -1119,10 +1137,10 @@ describe("useRecordedSubmission", () => {
     expect(ask).toHaveBeenCalledTimes(times * 2);
   });
 
-  it.each(["unsettled", "outdated", "collided", "record-missing"] as const)(
-    "人と関わりのない理由（%s）で止められたら、訊かない",
-    async (stop) => {
-      reserve.mockResolvedValueOnce(stoppedReply(stop));
+  it.each(Object.values(STOPS_APART_FROM_VIEWER))(
+    "人と関わりのない理由（$stop）で止められたら、訊かない",
+    async (reply) => {
+      reserve.mockResolvedValueOnce(reply);
       const { submit } = open();
 
       await submit();

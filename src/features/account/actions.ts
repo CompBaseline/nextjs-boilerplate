@@ -23,6 +23,7 @@ import {
   carryViewerRefusal,
   failedActionState,
   succeededActionState,
+  withoutFailureKind,
 } from "@/model/action-state";
 import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
@@ -243,6 +244,11 @@ export async function registerAction(formData: FormData): Promise<HeldReply<void
   if (status !== "eligible") redirect(ONBOARDING_PATH);
   if (held.kind === "expired") return { status: "expired" };
   if (held.kind === "mismatched") return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
+  if (held.kind === "person-mismatch") {
+    return withoutFailureKind(
+      failedActionState({ formError: BROKEN_REQUEST_MESSAGE, kind: ErrorKind.VIEWER_CHANGED }),
+    );
+  }
 
   const parsed = parseRegistrationForm(withHeldContent(held.content, formData, [RETURN_URL_FIELD]));
 

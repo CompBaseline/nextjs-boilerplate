@@ -353,6 +353,18 @@ describe("registerAction", () => {
     expect(registerUser).not.toHaveBeenCalled();
   });
 
+  it("封をした人といまの人が違えば、送らずに、照らし合わないときと同じ文と、ログインの理由で断られた印を返す", async () => {
+    checkHeld.mockResolvedValue({ kind: "person-mismatch" });
+
+    expect(await registerAction(registrationFormDataOf())).toMatchObject({
+      status: "error",
+      formError: "登録の要求を受け取れませんでした。画面を開き直してください。",
+      kind: undefined,
+      viewerRefused: true,
+    });
+    expect(registerUser).not.toHaveBeenCalled();
+  });
+
   it("封の期限が過ぎていても、登録済みと確認できれば先へ進める", async () => {
     checkHeld.mockResolvedValue({ kind: "expired" });
     findRegistrationForAttempt.mockResolvedValue("registered");
