@@ -18,7 +18,7 @@ const { results, request } = vi.hoisted(() => {
 });
 
 vi.mock("./results", async () => {
-  const { use } = await import("react");
+  const { use, useEffect } = await import("react");
   const { useCampaignSuspension } = await import("./ui/suspension/suspension");
   const { SUSPEND_FORM_NAMES } = await import("./form-names");
 
@@ -29,7 +29,8 @@ vi.mock("./results", async () => {
         use(request.current);
       }
 
-      const { formAction } = useCampaignSuspension();
+      const { formAction, reportListed } = useCampaignSuspension();
+      useEffect(reportListed, [reportListed]);
 
       return (
         <form action={formAction}>

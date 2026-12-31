@@ -1,11 +1,11 @@
-import { redirect } from "next/navigation";
-
 import { getCampaignPage } from "@/adapters/server/api/campaigns";
 import { toPageCount } from "@/model/pagination";
+import { MoveToLastPage } from "../../move-to-last-page";
 import { toPageLinks } from "../../page-window";
 import { OffsetPagination } from "../../ui/offset-pagination/offset-pagination";
 import { type AdminCampaignListLocation, toCampaignListHref } from "./query";
 import { toAdminCampaignRows } from "./row";
+import { AdminCampaignListSkeleton } from "./ui/skeleton/skeleton";
 import { SuspendableCampaignList } from "./ui/suspendable-list/suspendable-list";
 
 /** `AdminCampaignResults` の props。 */
@@ -45,7 +45,14 @@ export async function AdminCampaignResults({ location, now, perPage }: AdminCamp
    */
   const hrefOf = (target: number) => toCampaignListHref({ page: target });
 
-  if (location.page > pageCount) redirect(hrefOf(pageCount));
+  if (location.page > pageCount) {
+    return (
+      <>
+        <MoveToLastPage href={hrefOf(pageCount)} />
+        <AdminCampaignListSkeleton />
+      </>
+    );
+  }
 
   return (
     <SuspendableCampaignList

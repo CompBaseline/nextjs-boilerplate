@@ -8,15 +8,11 @@ import { toUserId } from "@/model/user/user";
 
 const { getManagedUserPage } = vi.hoisted(() => ({ getManagedUserPage: vi.fn() }));
 
-const { redirect } = vi.hoisted(() => ({
-  redirect: vi.fn((path: string) => {
-    throw new Error(`NEXT_REDIRECT:${path}`);
-  }),
-}));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
-  redirect,
+  useRouter: () => router,
 }));
 
 vi.mock("@/adapters/server/api/users", async (importOriginal) => ({
@@ -63,6 +59,7 @@ function page(total: number) {
 
 describe("AdminUserResults", () => {
   beforeEach(() => {
+    router.replace.mockReset();
     getManagedUserPage.mockReset();
     getManagedUserPage.mockResolvedValue(page(45));
   });
@@ -127,9 +124,18 @@ describe("AdminUserResults", () => {
   });
 
   it("最後のページを越えた番号なら、範囲を保って最後のページへ移す", async () => {
-    await expect(
-      AdminUserResults({ location: { scope: USER_SCOPE.ACTIVE, page: 4 }, perPage: PER_PAGE }),
-    ).rejects.toThrow(`NEXT_REDIRECT:${ADMIN_USER_LIST_PATH}?scope=active&page=3`);
+    render(
+      await AdminUserResults({
+        location: { scope: USER_SCOPE.ACTIVE, page: 4 },
+        perPage: PER_PAGE,
+      }),
+    );
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+      `${ADMIN_USER_LIST_PATH}?scope=active&page=3`,
+    );
+    expect(screen.queryByText("山田 太郎")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
   });
 
   it("最後のページでは移らず、現在地として示す", async () => {

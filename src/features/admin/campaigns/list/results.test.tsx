@@ -1,22 +1,23 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Fragment } from "react";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState } from "@/model/action-state";
 import { type Campaign, toCampaignId } from "@/model/campaign/campaign";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 const { getCampaignPage } = vi.hoisted(() => ({ getCampaignPage: vi.fn() }));
 
-const { redirect } = vi.hoisted(() => ({
-  redirect: vi.fn((path: string) => {
-    throw new Error(`NEXT_REDIRECT:${path}`);
-  }),
-}));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
-  redirect,
+  useRouter: () => router,
 }));
 
 vi.mock("@/adapters/server/api/campaigns", async (importOriginal) => ({
@@ -25,14 +26,14 @@ vi.mock("@/adapters/server/api/campaigns", async (importOriginal) => ({
 }));
 
 import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
-import type { SuspendCampaignState } from "./form-state";
+import type { SuspendCampaignAction, SuspendCampaignState } from "./form-state";
 import { AdminCampaignResults } from "./results";
 import { CampaignSuspension } from "./ui/suspension/suspension";
 
 const PER_PAGE = 20;
 const NOW = new Date("2026-01-01T00:00:00.000Z");
 
-const suspendAction = () => Promise.resolve<SuspendCampaignState>({ status: "idle" });
+const idle: SuspendCampaignAction = () => Promise.resolve({ status: "idle" });
 
 function campaign(code: string, overrides: Partial<Campaign> = {}): Campaign {
   return {
@@ -59,10 +60,12 @@ function page(items: readonly Campaign[], total: number) {
   return { items, total, perPage: PER_PAGE, offset: 0 };
 }
 
-async function renderResults(location = { page: 1 }) {
+async function renderResults(location = { page: 1 }, suspendAction = idle) {
   return (
     <CampaignSuspension place={String(location.page)} suspendAction={suspendAction}>
-      {await AdminCampaignResults({ location, now: NOW, perPage: PER_PAGE })}
+      <Fragment key={location.page}>
+        {await AdminCampaignResults({ location, now: NOW, perPage: PER_PAGE })}
+      </Fragment>
     </CampaignSuspension>
   );
 }
@@ -71,7 +74,31 @@ function rowOf(code: string) {
   return screen.getByRole("row", { name: new RegExp(code) });
 }
 
+/** 配布中の行の停止を、確認から送る。 */
+async function suspendActive() {
+  await userEvent.click(screen.getByRole("button", { name: "WINTER2025 の操作" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "停止する" }));
+  await userEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "停止する" }),
+  );
+}
+
+/** 応答を待つ停止と、その応答を失敗にする操作。 */
+function pendingSuspension() {
+  const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
+  onTestFinished(() => resolve({ status: "idle" }));
+
+  return {
+    fail: () =>
+      act(async () =>
+        resolve(failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE })),
+      ),
+    suspendAction: vi.fn<SuspendCampaignAction>(() => promise),
+  };
+}
+
 beforeEach(() => {
+  router.replace.mockReset();
   getCampaignPage.mockReset();
   getCampaignPage.mockResolvedValue(page([UPCOMING, ACTIVE, SUSPENDED, ENDED], 45));
 });
@@ -180,7 +207,46 @@ describe("AdminCampaignResults", () => {
   ])("最後のページを越えた番号なら、$nameへ移す", async ({ total, path }) => {
     getCampaignPage.mockResolvedValue(page([], total));
 
-    await expect(renderResults({ page: 50 })).rejects.toThrow(new Error(`NEXT_REDIRECT:${path}`));
+    render(await renderResults({ page: 50 }));
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(path);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  });
+
+  it("応答を待つ間に最後のページへ移されても、後から届いた失敗を出し、同じ冪等キーで送り直す", async () => {
+    const { fail, suspendAction } = pendingSuspension();
+    const { rerender } = render(await renderResults({ page: 1 }, suspendAction));
+
+    await suspendActive();
+    rerender(await renderResults({ page: 50 }, suspendAction));
+    rerender(await renderResults({ page: 3 }, suspendAction));
+    await fail();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("WINTER2025");
+
+    await suspendActive();
+    const keys = suspendAction.mock.calls.map(([, formData]) =>
+      formData.get(IDEMPOTENCY_KEY_FIELD),
+    );
+
+    expect(keys).toEqual([expect.any(String), keys[0]]);
+  });
+
+  it("最後のページへ移される途中に届いた失敗も、移った先で出し、次に移ると下げる", async () => {
+    const { fail, suspendAction } = pendingSuspension();
+    const { rerender } = render(await renderResults({ page: 1 }, suspendAction));
+
+    await suspendActive();
+    rerender(await renderResults({ page: 50 }, suspendAction));
+    await fail();
+    rerender(await renderResults({ page: 3 }, suspendAction));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("WINTER2025");
+
+    rerender(await renderResults({ page: 2 }, suspendAction));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   // ----- 取得が失敗したとき -----

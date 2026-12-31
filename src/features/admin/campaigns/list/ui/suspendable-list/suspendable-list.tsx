@@ -28,7 +28,7 @@ export type SuspendableCampaignListProps = {
  * @param props - {@link SuspendableCampaignListProps} を参照。
  */
 export function SuspendableCampaignList({ items, pagination }: SuspendableCampaignListProps) {
-  const { answer, formAction, keyFor, reportSuspended } = useCampaignSuspension();
+  const { answer, formAction, keyFor, reportListed, reportSuspended } = useCampaignSuspension();
   const {
     target: confirmation,
     confirm: open,
@@ -47,6 +47,8 @@ export function SuspendableCampaignList({ items, pagination }: SuspendableCampai
     (target: AdminCampaignRow) => open({ target, idempotencyKey: keyFor(target.id) }),
     [keyFor, open],
   );
+
+  useEffect(reportListed, [reportListed]);
 
   useEffect(() => {
     reportSuspended(items.filter((item) => item.suspendedAt !== null).map((item) => item.id));

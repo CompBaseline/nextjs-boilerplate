@@ -18,6 +18,8 @@ export type UserWithdrawalControls = {
   readonly answer: RowActionAnswer<WithdrawUserState>;
   /** 退会を送る操作。 */
   readonly formAction: (formData: FormData) => void;
+  /** いまの場所の一覧が表示されたことを知らせる。 */
+  readonly reportListed: () => void;
 };
 
 const UserWithdrawalContext = createContext<UserWithdrawalControls | null>(null);
@@ -26,7 +28,7 @@ const UserWithdrawalContext = createContext<UserWithdrawalControls | null>(null)
 export type UserWithdrawalProps = {
   /** 退会の送信先。 */
   withdrawAction: WithdrawUserAction;
-  /** いま見ている一覧の場所。変わると、読まれた知らせを下げる。 */
+  /** いま見ている一覧の場所。一覧が表示された場所から変わると、読まれた知らせを下げる。 */
   place: string;
   /** 一覧本体。 */
   children: ReactNode;
@@ -46,8 +48,11 @@ export function UserWithdrawal({ children, place, withdrawAction }: UserWithdraw
     { row: WITHDRAW_FORM_NAMES.userId },
   );
   const [answer] = answers;
-  const unread = useUnreadAnswers(answers, place);
-  const controls = useMemo(() => ({ answer, formAction }), [answer, formAction]);
+  const [unread, reportListed] = useUnreadAnswers(answers, place);
+  const controls = useMemo(
+    () => ({ answer, formAction, reportListed }),
+    [answer, formAction, reportListed],
+  );
 
   return (
     <UserWithdrawalContext value={controls}>

@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ErrorKind } from "@/errors/error-kind";
@@ -45,10 +45,19 @@ function Reporter({ ids }: { ids: readonly CampaignId[] }) {
   );
 }
 
+/** 一覧が表示されたことを知らせる。 */
+function Listed() {
+  const { reportListed } = useCampaignSuspension();
+  useEffect(reportListed, [reportListed]);
+
+  return null;
+}
+
 function pageOf(place: string, suspendAction: SuspendCampaignAction) {
   return (
     <CampaignSuspension place={place} suspendAction={suspendAction}>
       <div key={place}>
+        <Listed />
         <Row {...SPRING} />
         <Row {...SUMMER} />
         <Reporter ids={[SPRING.id]} />

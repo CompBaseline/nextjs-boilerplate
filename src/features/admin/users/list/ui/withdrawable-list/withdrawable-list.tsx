@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import { useConfirmationTarget } from "../../../../use-confirmation-target";
 import type { AdminUserRow } from "../../row";
@@ -28,11 +28,13 @@ export type WithdrawableUserListProps = {
  * @param props - {@link WithdrawableUserListProps} を参照。
  */
 export function WithdrawableUserList({ items, pagination }: WithdrawableUserListProps) {
-  const { answer, formAction } = useUserWithdrawal();
+  const { answer, formAction, reportListed } = useUserWithdrawal();
   const { target, confirm, dismiss } = useConfirmationTarget<AdminUserRow>(
     answer.result,
     (current) => current.id === answer.row,
   );
+
+  useEffect(reportListed, [reportListed]);
 
   return (
     <>
