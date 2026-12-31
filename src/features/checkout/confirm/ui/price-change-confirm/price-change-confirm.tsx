@@ -45,6 +45,8 @@ const FIX_CART_LABEL = "カートを修正する";
  * 金額の変わった印が消え、確かめたことの根拠が残らないためです。ほかの失敗は確かめの中に出し、閉じて
  * あれば背後の画面に出します。
  *
+ * **開いている間に買う中身が変わったら、何がきっかけでも閉じます。** 確かめたのは、開いたときの中身だけです。
+ *
  * 鍵も送信の状態も `../place-order-state` が 1 つだけ持ちます。確かめは閉じると木ごと外れるため、
  * ここでは持ちません。
  *
@@ -66,6 +68,7 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
   const [open, setOpen] = useState(false);
   const [stoppedBy, setStoppedBy] = useState<object | null>(stop);
   const [closedByStop, setClosedByStop] = useState(false);
+  const [checkedLines, setCheckedLines] = useState(shownLines);
   const opener = useRef<HTMLButtonElement>(null);
   const latestStop = useRef(stop);
   const stopAtClose = useRef(stop);
@@ -105,6 +108,11 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
       setOpen(false);
       setClosedByStop(true);
     }
+  }
+
+  if (checkedLines !== shownLines) {
+    setCheckedLines(shownLines);
+    setOpen(false);
   }
 
   return (

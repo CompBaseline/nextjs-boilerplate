@@ -60,7 +60,9 @@ function treeOf(cart: Cart, coupons: readonly CartCoupon[] = CART_COUPONS) {
     <OrderStage>
       <PlaceOrderStateProvider coupons={coupons} lines={cart.lines}>
         <CouponChoices title="クーポン">
-          <CouponChoice couponId={COUPON_ID}>選ぶクーポン</CouponChoice>
+          {coupons.some(({ id }) => id === COUPON_ID) ? (
+            <CouponChoice couponId={COUPON_ID}>選ぶクーポン</CouponChoice>
+          ) : null}
         </CouponChoices>
         <OrderSummary cart={cart} reference={null} />
       </PlaceOrderStateProvider>
@@ -204,6 +206,7 @@ describe("OrderSummary", () => {
 
     expect(await screen.findByText("クーポンを使えませんでした。")).toBeVisible();
     expect(screen.getByText("選び直してください。")).toBeVisible();
+    expect(screen.queryByRole("radio", { name: "選ぶクーポン" })).not.toBeInTheDocument();
     expect(screen.queryByText("選んでいたクーポンは外れました。")).not.toBeInTheDocument();
   });
 

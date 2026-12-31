@@ -121,6 +121,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  if (vi.isFakeTimers()) act(() => vi.runAllTimers());
   vi.useRealTimers();
   await act(async () => settle());
   settle = () => {};
@@ -361,6 +362,53 @@ describe("PriceChangeConfirm", () => {
     await userEvent.click(dialog.getByRole("button", { name: "確認へ戻る" }));
 
     expect(screen.getByText("選んでいたクーポンは外れました。")).toBeVisible();
+  });
+
+  it("確かめを開いている間に買う中身が変わったら、閉じて、開いた操作へ focus を返す", async () => {
+    const { rerender } = render(treeOf());
+
+    await open();
+    rerender(treeOf({ lines: REPRICED }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "注文を確定する" })).toHaveFocus(),
+    );
+    expect(placeOrderAnswer).not.toHaveBeenCalled();
+  });
+
+  it("確かめを開いている間に取り直しても、買う中身が同じなら閉じない", async () => {
+    const { rerender } = render(treeOf());
+
+    await open();
+    rerender(treeOf({ lines: PARTIALLY_ORDERABLE_CART.lines.map((line) => ({ ...line })) }));
+
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+  });
+
+  it.each([
+    ["拒否と同時に", true],
+    ["拒否より先に", false],
+  ])("確定が拒まれ、変わった中身が%s届いても、focus を理由に置く", async (_, isTogether) => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAnswer.mockReturnValue(response.promise);
+    settle = () => response.resolve(idleActionState());
+    const { rerender } = render(treeOf());
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    // focus の自動の復帰は、確かめが外れた後のタイマーで走る。
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    if (!isTogether) rerender(treeOf({ lines: REPRICED }));
+    await act(async () => {
+      response.resolve(refusedByChanges());
+      await response.promise;
+      if (isTogether) rerender(treeOf({ lines: REPRICED }));
+    });
+    act(() => vi.runAllTimers());
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus();
   });
 
   it("送信の記録で止まったら、確かめを閉じて、止めた理由を画面に出す", async () => {
