@@ -49,7 +49,7 @@ describe("ProductLoadMoreList", () => {
   it("総数が分かれば全体の何件中かを示す", () => {
     render(<ProductLoadMoreList items={ITEMS} loadMore={IDLE} total={10} />);
 
-    expect(screen.getByText("全 10 件中 3 件を表示中")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("全 10 件中 3 件を表示中");
   });
 
   it("総数が分からなければ読み込み済みの件数だけを示す", () => {
@@ -68,7 +68,9 @@ describe("ProductLoadMoreList", () => {
   it("続きがあっても取得中でなければ進行を伝えない", () => {
     render(<ProductLoadMoreList items={ITEMS} loadMore={IDLE} />);
 
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("status", { name: "続きを読み込んでいます" }),
+    ).not.toBeInTheDocument();
   });
 
   it("取得中は進行を伝える", () => {

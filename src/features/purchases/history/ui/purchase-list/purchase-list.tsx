@@ -30,7 +30,7 @@ export type PurchaseLoadMoreListProps = {
  * 取得を持ちません。読み込み済みの件数と並びだけを描き、続きの読み込みの見え方は
  * [`LoadMore`](../../../../../components/app-starter/load-more/README.md) が持ちます。
  *
- * 総数は出さない（契約が返さない）。`aria-live` で件数を伝え、読み込み中の報告は同じ文へ含めない
+ * 総数は出さない（契約が返さない）。`role="status"` で件数を伝え、読み込み中の報告は同じ文へ含めない
  * （読み込みのたびに件数が読み直される。
  * [画面要件](../../../../../../docs/spec/route/shop/purchases/page.screen.md#loading-more)）。
  *
@@ -41,7 +41,7 @@ export const PurchaseLoadMoreList = withPartSpan(
   ({ entries, loadMore, sentinelRef }: PurchaseLoadMoreListProps) => {
     return (
       <div className="flex flex-col gap-4">
-        <p aria-live="polite" className="text-muted-foreground text-sm">
+        <p className="text-muted-foreground text-sm" role="status">
           {`${entries.length} 件を表示中`}
         </p>
         <ul className="divide-y rounded-lg border">

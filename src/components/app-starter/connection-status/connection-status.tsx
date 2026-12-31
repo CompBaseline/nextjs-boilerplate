@@ -35,8 +35,8 @@ export type ConnectionStatusProps = Omit<ComponentProps<typeof Badge>, "children
  * 通信そのものを持たない表示専用の Server Component である。接続も再接続も状態の判定も持たず、
  * 渡された状態に対応する文言を出すだけである。**どの状態をいつ渡すかは呼び出し元が決める。**
  *
- * `status` の意味論は支援技術へ `role="status"` として伝わる。割り込まずに変化だけを伝えるため
- * `aria-live` は `polite` であり、読み落とされては困る通知には `Alert` を使う。
+ * `status` の意味論は支援技術へ `role="status"` として伝わる。割り込まずに変化だけを伝えるので、
+ * 読み落とされては困る通知には `Alert` を使う。
  *
  * **出したままにする前提の部品である。** 切れている間だけ出す使い方もできるが、その場合は
  * 「出ていない」が「繋がっている」と「そもそも受信していない」のどちらなのかを画面が別に示す
@@ -51,7 +51,6 @@ export function ConnectionStatus({ status, ...props }: ConnectionStatusProps) {
 
   return (
     <Badge
-      aria-live="polite"
       data-slot="connection-status"
       data-status={status}
       role="status"

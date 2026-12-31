@@ -71,19 +71,21 @@ export function CopyButton({
   }, [value]);
 
   return (
-    <Button
-      aria-label={label}
-      data-slot="copy-button"
-      onClick={copy}
-      size={size}
-      type="button"
-      variant={variant}
-      {...props}
-    >
-      {isCopied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
-      <span aria-live="polite" className="sr-only">
+    <>
+      <Button
+        aria-label={label}
+        data-slot="copy-button"
+        onClick={copy}
+        size={size}
+        type="button"
+        variant={variant}
+        {...props}
+      >
+        {isCopied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+      </Button>
+      <span className="sr-only" role="status">
         {isCopied ? copiedLabel : ""}
       </span>
-    </Button>
+    </>
   );
 }
