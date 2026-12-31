@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { act, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import {
   AppRouterContext,
   type AppRouterInstance,
@@ -47,6 +46,19 @@ function tree() {
       </Suspense>
     </AppRouterContext>
   );
+}
+
+/**
+ * ボタンに focus を置いて押し、描画が待ちに入る所まで進める。
+ *
+ * @remarks
+ * `userEvent` は押す操作を待たない `act` で包むため、途中で待ちに入った描画が続きから進まない。
+ */
+async function press(button: HTMLElement) {
+  await act(async () => {
+    button.focus();
+    button.click();
+  });
 }
 
 beforeEach(() => {
@@ -99,7 +111,7 @@ describe("ContentBoundary", () => {
     });
     render(tree());
 
-    await act(async () => screen.getByRole("button", { name: "再試行" }).click());
+    await press(screen.getByRole("button", { name: "再試行" }));
 
     expect(refresh).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "再試行中…" })).toHaveAttribute(
@@ -122,7 +134,7 @@ describe("ContentBoundary", () => {
     render(tree());
     const pressed = screen.getByRole("button", { name: "再試行" });
 
-    await userEvent.click(pressed);
+    await press(pressed);
     await act(async () => answer.resolve());
 
     const rebuilt = await screen.findByRole("button", { name: "再試行" });
@@ -147,7 +159,7 @@ describe("ContentBoundary", () => {
       </AppRouterContext>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+    await press(screen.getByRole("button", { name: "再試行" }));
 
     expect(await screen.findByText("読み込み中")).toBeVisible();
 
