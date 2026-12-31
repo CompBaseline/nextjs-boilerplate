@@ -23,8 +23,8 @@
 # **1 台の中で並べる指定ではない。**測っているのは CPU 律速の値なので、同じ機械で計測を並べた
 # 時点で互いの CPU を奪い合い、予算と照らす意味が消える。割るのは機械であって中ではない。
 #
-# 割るのは PR の待ち時間のためだけである。保護ブランチと日次と手元は割らない —— 台数を増やす
-# ほど固定費 (準備・依存の取得・ビルド) が重複するので、誰も待っていない実行で払う理由が無い。
+# 台数を増やすほど固定費 (準備・依存の取得・ビルド・床の計測) が重複するので、CI が割る数は待つ人が
+# 居るかで変える (.github/workflows/lighthouse.yaml)。手元は割らない。
 #
 # 既定は空で `export` するので、割らない実行にも空文字列が届く。受け側はそれを「指定なし」として
 # 扱う (scripts/lighthouse/index.ts)。
@@ -49,7 +49,7 @@ lighthouse: E2E_PORT := 3300
 # 手元へ留める線で、広げれば任意の役割の session を発行する口の露出面がそのぶん広がる。
 lighthouse: E2E_HOSTNAME := 127.0.0.1
 
-lighthouse: E2E_COMMAND = E2E_BASE_URL=http://$$hostname:$(E2E_PORT) pnpm exec tsx scripts/lighthouse
+lighthouse: E2E_COMMAND = E2E_BASE_URL=http://$$hostname:$(E2E_PORT) APP_ENV=$(E2E_APP_ENV) pnpm exec tsx scripts/lighthouse
 lighthouse: e2e-run
 
 lighthouse-report:

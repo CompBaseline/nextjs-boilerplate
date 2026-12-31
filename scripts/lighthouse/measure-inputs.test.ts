@@ -21,6 +21,9 @@ function placeInputs(): void {
   place("mocks/handlers.ts", "handlers");
   place("e2e/lib/screens.ts", "screens");
   place("scripts/lighthouse/index.ts", "entry");
+  place(".github/workflows/lighthouse.yaml", "workflow");
+  place(".makefiles/testing/e2e.mk", "boot");
+  place(".makefiles/testing/lighthouse.mk", "measure");
   place("performance-budget.yaml", "budget");
   place("next.config.ts", "next");
   place("postcss.config.mjs", "postcss");
@@ -46,6 +49,9 @@ describe("collectMeasureInputs", () => {
   // ----- 正常系 -----
   it("測る対象・測り方・照らす上限・build の設定を列挙する", () => {
     expect(collectMeasureInputs(root)).toEqual([
+      ".github/workflows/lighthouse.yaml",
+      ".makefiles/testing/e2e.mk",
+      ".makefiles/testing/lighthouse.mk",
       "e2e/lib/screens.ts",
       "env/.env.ci",
       "mise.toml",
@@ -106,6 +112,17 @@ describe("measureInputsHash", () => {
   it("照らす上限が変われば値が変わる", () => {
     const before = hashOf();
     place("performance-budget.yaml", "changed");
+
+    expect(hashOf()).not.toBe(before);
+  });
+
+  it.each([
+    ".github/workflows/lighthouse.yaml",
+    ".makefiles/testing/e2e.mk",
+    ".makefiles/testing/lighthouse.mk",
+  ])("計測を起動する %s が変われば値が変わる", (file) => {
+    const before = hashOf();
+    place(file, "changed");
 
     expect(hashOf()).not.toBe(before);
   });
