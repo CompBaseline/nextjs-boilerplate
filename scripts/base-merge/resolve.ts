@@ -1,5 +1,6 @@
 // ベースの取り込みを実行してよいかの判定と、引数・git 出力の読み取り。git の呼び出しは
 // 入口([index.ts](index.ts))が持ち、ここは渡された文字列だけから答えを出す。
+import { readStorePointer } from "../baseline-store/plan.js";
 
 /** 直接の取り込み先にしないブランチ。一覧の出どころは [README](README.md)。 */
 const PROTECTED_BRANCHES: ReadonlySet<string> = new Set(["production", "staging", "develop"]);
@@ -236,4 +237,21 @@ export function judgeMergeEnd(state: MergeState): MergeEnd {
       inProgress ? "作業ツリーは MERGING のまま" : "マージの途中ではない"
     }）`,
   };
+}
+
+/** 取り込んだ後に、手元の基準画像を合わせるよう案内する文。 */
+export const STALE_BASELINE_MESSAGE =
+  "手元の基準画像が、いまの指し先と違います。make baseline-sync で合わせてください。";
+
+/**
+ * 取り込んだ後の手元の基準画像が、指し先とずれているかを答える。
+ *
+ * @param stagedEntries - `git ls-files --stage -- baseline/images` の出力
+ * @param head - 手元の基準画像の版。取り込んでいないか、調べられなければ null
+ * @returns ずれていれば true。指し先が衝突していて決まらなければ false
+ */
+export function isBaselineStale(stagedEntries: string, head: string | null): boolean {
+  const pointer = readStorePointer(stagedEntries);
+
+  return head !== null && pointer.kind === "single" && pointer.sha !== head;
 }
