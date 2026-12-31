@@ -285,9 +285,10 @@ describe("ViewerWatcher", () => {
     expect(reasons()).toEqual([]);
   });
 
-  it("見えている区画が増えても減っても、配らない", async () => {
+  it("見えている区画が増えても、同じ人だと分かっても、減っても、配らない", async () => {
     const { watcher, place, views } = watch();
     await place("r1");
+    await sent.current[0]?.answer("same");
     const gone = await place("r2");
     watcher.leave("r2");
     gone.remove();
@@ -448,6 +449,10 @@ describe("ViewerWatcher", () => {
       await settle();
 
       expect([...(views.at(-1)?.keys() ?? [])]).toEqual(["copy"]);
+
+      cookies.pair = "y";
+      window.dispatchEvent(new Event("focus"));
+      expect(view("new")).toBe("hidden");
     },
   );
 
@@ -471,6 +476,10 @@ describe("ViewerWatcher", () => {
       watcher.arrive("copy", { question: PERSON, pair: "x", origin: "r" }, document.body);
 
       expect(view("copy")).toBe("shown");
+
+      cookies.pair = "y";
+      window.dispatchEvent(new Event("focus"));
+      expect(view("copy")).toBe("hidden");
     },
   );
 
