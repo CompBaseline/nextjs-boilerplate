@@ -140,10 +140,10 @@ test("キャンペーンの停止: 応答を待つ間に越えたページ番号
   await confirmation(page).getByRole("button", { name: "停止する" }).click();
   await held.arrived;
   await push(page, "/admin/campaigns?page=3");
-  await expect(page).toHaveURL("/admin/campaigns?page=2");
-  await expect(visibleButton(page, "WELCOME の操作")).toBeVisible();
   await held.release();
 
+  await expect(page).toHaveURL("/admin/campaigns?page=2");
+  await expect(visibleButton(page, "WELCOME の操作")).toBeVisible();
   await expect(failure).toBeVisible();
 
   await page.goBack();
