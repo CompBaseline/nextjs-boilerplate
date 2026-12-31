@@ -13,7 +13,7 @@ type Sent = {
 };
 
 const cookies = vi.hoisted(() => ({ pair: "x" }));
-const sent = vi.hoisted(() => ({ current: [] as Sent[] }));
+const sent = vi.hoisted<{ current: Sent[] }>(() => ({ current: [] }));
 
 vi.mock("@/capabilities/use-viewer-pair", () => ({ readViewerPair: () => cookies.pair }));
 vi.mock("@/adapters/client/http/viewer-check", () => ({

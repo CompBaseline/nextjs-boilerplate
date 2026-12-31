@@ -289,6 +289,19 @@ function keyOf({ viewer, viewedAs, attempt }: ViewerQuestion): string {
   return JSON.stringify([viewer, viewedAs, attempt]);
 }
 
+/**
+ * 中身が開いた層の描き先を作る。
+ *
+ * @returns まだどこにも置いていない要素。サーバーで描くときは null
+ */
+function createLayer(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const layer = document.createElement("div");
+  layer.className = HIDING_CLASS;
+
+  return layer;
+}
+
 type PersonalRegionProps = PersonalContentProps & Pick<PersonalDrawing, "origin">;
 
 /** 1 つの問いに答える区画。問いが替わったら作り直す。 */
@@ -306,9 +319,7 @@ function PersonalRegion({
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const outer = useContext(PersonalLayer);
-  const [layer] = useState(() =>
-    typeof document === "undefined" ? null : document.createElement("div"),
-  );
+  const [layer] = useState(createLayer);
   const watcher = useContext(WatcherContext);
   const personalViews = useContext(ViewsContext);
   const view = personalViews.views.get(id) ?? SHOWN;
@@ -364,7 +375,6 @@ function PersonalRegion({
 
   useLayoutEffect(() => {
     if (layer === null) return;
-    layer.className = HIDING_CLASS;
     (outer ?? document.body).append(layer);
 
     return () => layer.remove();

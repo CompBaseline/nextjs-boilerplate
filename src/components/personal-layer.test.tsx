@@ -2,6 +2,7 @@
 
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -204,6 +205,31 @@ function renderInLayer(content: ReactNode): HTMLElement {
 
   return layer;
 }
+
+/** 配られた描き先へ、中身を描く。 */
+function Drawn({ children }: { readonly children: ReactNode }) {
+  const layer = usePersonalLayer();
+
+  return layer === undefined ? null : createPortal(children, layer);
+}
+
+describe("PersonalLayer", () => {
+  it("内側で配り直したら、その中の物だけを、内側の要素に描く", () => {
+    const outer = document.body.appendChild(document.createElement("div"));
+    const inner = document.body.appendChild(document.createElement("div"));
+    render(
+      <PersonalLayer value={outer}>
+        <Drawn>外の中身</Drawn>
+        <PersonalLayer value={inner}>
+          <Drawn>内の中身</Drawn>
+        </PersonalLayer>
+      </PersonalLayer>,
+    );
+
+    expect(outer).toHaveTextContent(/^外の中身$/);
+    expect(inner).toHaveTextContent(/^内の中身$/);
+  });
+});
 
 describe("usePersonalLayer", () => {
   it("囲まれていれば、配られた要素を返す", () => {

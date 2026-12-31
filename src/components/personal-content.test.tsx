@@ -178,6 +178,45 @@ function Hearer({ hearing }: { readonly hearing: ViewerHearing }) {
 const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
 const hiddenCount = () => document.querySelectorAll('[data-personal="hidden"]').length;
 
+describe("PersonalWatch", () => {
+  it("中の区画だけを見張る側とつなぎ、知らせた見え方を、その区画だけに当てる", () => {
+    const arrive = vi.fn<(id: string, drawing: unknown, element: Element) => void>();
+    const watcher = {
+      arrive,
+      leave: vi.fn(),
+      isShown: () => true,
+      reveal: () => true,
+      isConfirmed: () => true,
+      hear: vi.fn(),
+    };
+    const region = (name: string) => (
+      <PersonalContent {...PERSON} pair="x">
+        <input aria-label={name} />
+      </PersonalContent>
+    );
+    const draw = (views: ReadonlyMap<string, PersonalView>) => (
+      <>
+        {region("外の欄")}
+        <PersonalWatch views={{ views, reasons: new Set() }} watcher={watcher}>
+          {region("隠す欄")}
+          {region("残す欄")}
+        </PersonalWatch>
+      </>
+    );
+    const { rerender } = render(draw(new Map()));
+    const arrived = arrive.mock.calls.map(([id, , element]) => ({ id, element }));
+    const target = arrived.find(({ element }) => element.contains(field("隠す欄")));
+
+    expect(arrived).toHaveLength(2);
+    expect(arrived.some(({ element }) => element.contains(field("外の欄")))).toBe(false);
+
+    rerender(draw(new Map([[target?.id ?? "", HIDDEN]])));
+
+    const isHidden = (name: string) => field(name).closest('[data-personal="hidden"]') !== null;
+    expect(["外の欄", "隠す欄", "残す欄"].map(isHidden)).toEqual([false, true, false]);
+  });
+});
+
 describe("useDiscardReasons", () => {
   it("見張りの中では配られた理由を、外では空を返す", () => {
     const reasons = new Set(["changed"] as const);
