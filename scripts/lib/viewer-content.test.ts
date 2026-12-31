@@ -689,6 +689,10 @@ describe("checkReceiver", () => {
   it.each([
     ["受けた結果を hook に渡す", joined(RECEIVE, RECHECK, RECEIVE_WRAPPED)],
     ["送る操作を hook で包む", RECEIVE_WRAPPED],
+    [
+      "包んだ操作を変数に置いてから使う",
+      "const send = useRecheckOnRefusal(save);\nuseActionState(async (state, data) => send(state, data), idle);",
+    ],
   ])("%sファイルは、一覧に無くてもよい", (_, content) => {
     expect(check(joined(IMPORT_STATE, IMPORT_RECHECK, content))).toEqual([]);
   });
@@ -700,6 +704,18 @@ describe("checkReceiver", () => {
       joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, RECEIVE_OTHER, RECHECK),
     ],
     ["同じ名前の別の関数に渡した", joined(IMPORT_STATE, RECEIVE, RECHECK)],
+    [
+      "同じ名前の、物から引いた関数に渡した",
+      joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, "other.useRefusedResultRecheck(state);"),
+    ],
+    [
+      "包んだ操作を捨てた",
+      joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, "useRecheckOnRefusal(save);"),
+    ],
+    [
+      "包んだ操作を変数に置いただけの",
+      joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, "const send = useRecheckOnRefusal(save);"),
+    ],
     [
       "Server Action を直に呼ぶ",
       joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, RECHECK, "await saveAction(formData);"),
@@ -741,6 +757,12 @@ describe("checkReceiver", () => {
       joined(IMPORT_RECHECK, RECHECK),
       "を使っていません",
     ],
+    [
+      "確かめる側と同じ名前の、物から引いた関数を呼ぶだけ",
+      joined(IMPORT_STATE, IMPORT_CHECKER, RECEIVE, "other.useForm(state);"),
+      joined(IMPORT_RECHECK, RECHECK),
+      "を使っていません",
+    ],
     ["確かめる側が確かめていない", DELEGATING, IMPORT_RECHECK, "確かめていません"],
   ])("ほかのファイルが確かめる分類で、%sなら落とす", (_, content, checker, problem) => {
     expect(check(content, DELEGATED, checker)).toEqual([expect.stringContaining(problem)]);
@@ -748,7 +770,9 @@ describe("checkReceiver", () => {
 
   it.each([
     ["呼んで", "if (refused) recheck();"],
-    ["ほかへ渡して", "open({ recheck });"],
+    ["オブジェクトに入れて渡して", "open({ recheck });"],
+    ["名前を替えて渡して", "open({ onRefused: recheck });"],
+    ["部品へ渡して", "const drawn = <Card onRefused={recheck} />;"],
   ])("自分で確かめる分類は、読んだ関数を%sいればよい", (_, use) => {
     expect(check(joined(IMPORT_RECHECK, READ_RECHECK, use), CHECKED)).toEqual([]);
   });
@@ -757,6 +781,8 @@ describe("checkReceiver", () => {
     ["関数を読んでいない", ""],
     ["読んだ関数を捨てている", "useViewerRecheck();"],
     ["読んだだけの", READ_RECHECK],
+    ["同じ名前の鍵があるだけの", joined(READ_RECHECK, "open({ recheck: null });")],
+    ["読んだ関数を名指しして捨てている", joined(READ_RECHECK, "void recheck;")],
     ["読んだ関数を hook の依存に並べただけの", joined(READ_RECHECK, "useEffect(run, [recheck]);")],
   ])("自分で確かめる分類で、%sファイルは落とす", (_, content) => {
     expect(check(joined(IMPORT_RECHECK, content), CHECKED)).toEqual([

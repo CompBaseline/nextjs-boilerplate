@@ -925,8 +925,10 @@ export type ReceiverRule = {
 );
 
 const PERSONAL_CONTENT_MODULE = "src/components/personal-content";
-/** 受けた結果か、結果を返す操作を渡すと、断られたときに確かめさせる hook。 */
-const RESULT_RECHECKS: readonly string[] = ["useRefusedResultRecheck", "useRecheckOnRefusal"];
+/** 受けた結果を渡すと、断られたときに確かめさせる hook。 */
+const RESULT_RECHECK = "useRefusedResultRecheck";
+/** 結果を返す操作を、断られたときに確かめさせる形に包む hook。 */
+const ACTION_RECHECK = "useRecheckOnRefusal";
 /** 確かめさせる関数を返す hook。 */
 const VIEWER_RECHECKS: readonly string[] = ["useViewerRecheck", "useScreenRecheck"];
 const RECEIVER_FILE = /^src\/.+\.tsx?$/;
@@ -958,6 +960,19 @@ function countNodes(root: ts.Node, matches: (node: ts.Node) => boolean): number 
 }
 
 /**
+ * 名前だけで呼んでいる関数の名前を読む。
+ *
+ * @param node - 調べるノード
+ * @returns 名前。呼び出しでないか、`props.save(…)` のように物から引いて呼んでいれば `null`
+ */
+function calledLocalOf(node: ts.Node): string | null {
+  if (!ts.isCallExpression(node)) return null;
+  const called = unwrap(node.expression);
+
+  return ts.isIdentifier(called) ? called.text : null;
+}
+
+/**
  * 呼んでいる関数の名前を読む。`props.save(…)` のような呼び方では、最後の名前を返す。
  *
  * @param node - 調べるノード
@@ -966,13 +981,12 @@ function countNodes(root: ts.Node, matches: (node: ts.Node) => boolean): number 
 function calledNameOf(node: ts.Node): string | null {
   if (!ts.isCallExpression(node)) return null;
   const called = unwrap(node.expression);
-  if (ts.isPropertyAccessExpression(called)) return called.name.text;
 
-  return ts.isIdentifier(called) ? called.text : null;
+  return ts.isPropertyAccessExpression(called) ? called.name.text : calledLocalOf(node);
 }
 
 /**
- * 確かめさせる区画の部品から import した hook の、使う側の名前を並べる。
+ * 区画の部品から import した hook の、使う側の名前を並べる。
  *
  * @param source - 読むファイル
  * @param hooks - hook の元の名前
@@ -987,46 +1001,71 @@ function localNamesOf(source: ts.SourceFile, hooks: readonly string[]): Readonly
 }
 
 /**
- * 区画の部品から import した hook を呼んでいる所を数える。
+ * 値を呼んでいるか、関数、部品、オブジェクトへ渡している所か。
+ *
+ * @param node - 調べる式
+ * @returns 呼ぶか渡していれば true。捨てている所と、hook の依存の配列に並べた所は false
+ */
+function isHandedOver(node: ts.Node): boolean {
+  const { parent } = node;
+
+  return (
+    ts.isCallExpression(parent) ||
+    (ts.isPropertyAssignment(parent) && parent.initializer === node) ||
+    ts.isShorthandPropertyAssignment(parent) ||
+    ts.isJsxExpression(parent)
+  );
+}
+
+/**
+ * hook が返した関数を使っているか。
  *
  * @param source - 読むファイル
- * @param hooks - hook の元の名前
- * @returns 呼んでいる数
+ * @param call - hook の呼び出し
+ * @returns 返した関数を、その場か、変数に置いてから、呼ぶか渡していれば true
  */
-function countRechecks(source: ts.SourceFile, hooks: readonly string[]): number {
-  const names = localNamesOf(source, hooks);
+function usesReturned(source: ts.SourceFile, call: ts.Node): boolean {
+  if (!ts.isVariableDeclaration(call.parent)) return isHandedOver(call);
+  const name = call.parent.name.getText();
 
-  return countNodes(source, (node) => names.has(calledNameOf(node) ?? ""));
+  return (
+    countNodes(
+      source,
+      (node) => ts.isIdentifier(node) && node.text === name && isHandedOver(node),
+    ) > 0
+  );
+}
+
+/**
+ * 結果を渡す hook の呼び出しと、使っている包んだ操作を数える。
+ *
+ * @param source - 読むファイル
+ * @returns 確かめさせている結果の数
+ */
+function countRechecks(source: ts.SourceFile): number {
+  const receiving = localNamesOf(source, [RESULT_RECHECK]);
+  const wrapping = localNamesOf(source, [ACTION_RECHECK]);
+
+  return countNodes(source, (node) => {
+    const name = calledLocalOf(node) ?? "";
+
+    return receiving.has(name) || (wrapping.has(name) && usesReturned(source, node));
+  });
 }
 
 /**
  * 確かめさせる関数を読み、それを使っているか。
- *
- * @remarks
- * hook の依存の配列に名前があるだけでは、使っているとみなしません。
  *
  * @param source - 読むファイル
  * @returns 読んだ関数を呼ぶか、ほかへ渡していれば true
  */
 function usesViewerRecheck(source: ts.SourceFile): boolean {
   const hooks = localNamesOf(source, VIEWER_RECHECKS);
-  const functions = new Set<string>();
-  countNodes(source, (node) => {
-    if (!ts.isVariableDeclaration(node) || node.initializer === undefined) return false;
-    if (!hooks.has(calledNameOf(node.initializer) ?? "")) return false;
-    functions.add(node.name.getText());
-
-    return true;
-  });
 
   return (
     countNodes(
       source,
-      (node) =>
-        ts.isIdentifier(node) &&
-        functions.has(node.text) &&
-        !ts.isVariableDeclaration(node.parent) &&
-        !ts.isArrayLiteralExpression(node.parent),
+      (node) => hooks.has(calledLocalOf(node) ?? "") && usesReturned(source, node),
     ) > 0
   );
 }
@@ -1045,7 +1084,7 @@ function usesFile(source: ts.SourceFile, file: string): boolean {
       .map(([local]) => local),
   );
 
-  return countNodes(source, (node) => names.has(calledNameOf(node) ?? tagNameOf(node) ?? "")) > 0;
+  return countNodes(source, (node) => names.has(calledLocalOf(node) ?? tagNameOf(node) ?? "")) > 0;
 }
 
 /**
@@ -1111,7 +1150,8 @@ export function receivesActionResult(path: string, content: string): boolean {
  *
  * @remarks
  * 見るのは構文の形だけです。hook に渡した値が受けた結果そのものか、確かめさせる関数を呼ぶ条件が
- * 正しいかは分かりません。
+ * 正しいかは分かりません。hook が返した関数は名前で追うので、同じ名前の別の変数を使っていても、
+ * 使っているとみなします。
  *
  * @param path - 受けるファイルのパス
  * @param rule - 分類。一覧に無ければ undefined
@@ -1130,12 +1170,12 @@ export function checkReceiver(
   const { states, direct } = countReceipts(source);
   const receipts = states + direct;
   if (rule === undefined) {
-    const passed = countRechecks(source, RESULT_RECHECKS);
+    const passed = countRechecks(source);
 
     return direct === 0 && passed >= states
       ? []
       : [
-          `送信の結果を ${receipts} か所で受けていますが、${RESULT_RECHECKS.join(" か ")} に渡すのは ${passed} か所です`,
+          `送信の結果を ${receipts} か所で受けていますが、${RESULT_RECHECK} か ${ACTION_RECHECK} に渡すのは ${passed} か所です`,
         ];
   }
   if (receipts !== rule.receipts) {
@@ -1171,7 +1211,7 @@ function checkDelegation(source: ts.SourceFile, to: string, read: ReadSource): s
 
   const checker = parse(to, target);
 
-  return countRechecks(checker, RESULT_RECHECKS) > 0 || usesViewerRecheck(checker)
+  return countRechecks(checker) > 0 || usesViewerRecheck(checker)
     ? []
     : [`確かめる側の ${to} が、いまの人を確かめていません`];
 }
