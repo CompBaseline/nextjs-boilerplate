@@ -770,6 +770,30 @@ describe("AdminUserCouponNewView", () => {
     expect(keyOf(action, 1)).not.toBe(keyOf(action, 0));
   });
 
+  it("対象のカテゴリへ返った文言は、カテゴリを選び直すと下げる", async () => {
+    renderView(sending(CATEGORY_LOST));
+
+    await fillAndSend();
+    await waitFor(() =>
+      expect(categoryField()).toHaveAccessibleDescription(
+        expect.stringContaining(ISSUE_SCOPE_CATEGORY_LOST_MESSAGE),
+      ),
+    );
+    await userEvent.selectOptions(categoryField(), "雑貨");
+
+    expect(screen.queryByText(ISSUE_SCOPE_CATEGORY_LOST_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("返った文言は、値引き額を打ち直しても下げる", async () => {
+    renderView(sending(EXPIRY_INVALID));
+
+    await fillAndSend();
+    await screen.findByText(EXPIRY_REJECTED);
+    await userEvent.type(screen.getByRole("textbox", { name: "値引き額（ドル）" }), "0");
+
+    expect(screen.queryByText(EXPIRY_REJECTED)).not.toBeInTheDocument();
+  });
+
   it("対象のカテゴリを失った状態で a11y 検査を通る", async () => {
     const { container } = renderView(sending(CATEGORY_LOST));
 
