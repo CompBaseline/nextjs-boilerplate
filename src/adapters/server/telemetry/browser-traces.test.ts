@@ -50,6 +50,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -295,6 +296,31 @@ describe("forwardTraceExport", () => {
       "exception.type": "TypeError",
       "exception.message": "TypeError: fetch failed",
     });
+  });
+
+  it("collector が 3 秒のうちに応答しなければ、送信を打ち切って記録し、呼び出し元へ投げ直さない", async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    const fetchImpl = vi.fn<typeof fetch>(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+            once: true,
+          });
+        }),
+    );
+    vi.stubGlobal("fetch", fetchImpl);
+
+    const forwarded = forwardTraceExport(JSON.parse(exportOf()));
+    deadline.abort(new DOMException("期限", "TimeoutError"));
+
+    await expect(forwarded).resolves.toBeUndefined();
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(3_000);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
+      "ブラウザの span を collector へ渡せませんでした",
+      { "exception.type": "TimeoutError", "exception.message": "TimeoutError: 期限" },
+    );
   });
 
   it("Error ではない値が投げられても投げ直さない", async () => {
