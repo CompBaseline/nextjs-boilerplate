@@ -580,18 +580,42 @@ describe("useStream", () => {
   });
 
   it.each(["unauthenticated", "permission-denied", "viewer-changed"] as const)(
-    "%s で打ち切られたら、届いた物が無くても、いまの人を 1 度だけ訊く。張り直さない",
+    "%s で打ち切られたら、届いた物が無くても、いまの人を 1 度だけ訊き、本人と分かっても張り直さない",
     (reason) => {
-      const { ask, shown } = heldGate();
+      const { ask, hearings, shown } = heldGate();
       render(<Probe gate={shown} />);
 
       act(() => opened?.onState({ kind: "stopped", reason }));
+      hearings[0]?.onAsked(1);
+      act(() => hearings[0]?.onConfirmed(1));
 
       expect(ask).toHaveBeenCalledOnce();
+      expect(resume).not.toHaveBeenCalled();
       expect(screen.getByRole("button")).toHaveTextContent("stopped");
       expect(openStream).toHaveBeenCalledOnce();
     },
   );
+
+  it("打ち切られた後に、ためきれなかった分を埋めるつなぎ直しは、また打ち切られても繰り返さない", () => {
+    const { ask, hearings, shown } = heldGate();
+    render(<Probe gate={shown} />);
+    act(() => opened?.onEvents(MANY, toStreamCursor(203)));
+    act(() => opened?.onEvents([EVENT], toStreamCursor(204)));
+    ask.mockClear();
+
+    act(() => opened?.onState({ kind: "stopped", reason: "viewer-changed" }));
+    hearings[0]?.onAsked(1);
+    act(() => hearings[0]?.onConfirmed(1));
+    expect(resume).toHaveBeenCalledExactlyOnceWith("203");
+
+    act(() => opened?.onState({ kind: "stopped", reason: "viewer-changed" }));
+    hearings[0]?.onAsked(2);
+    act(() => hearings[0]?.onConfirmed(2));
+
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(resume).toHaveBeenCalledOnce();
+    expect(openStream).toHaveBeenCalledOnce();
+  });
 
   it.each<{ title: string; state: StreamState }>([
     { title: "つなぎにいっている間", state: { kind: "connecting" } },
