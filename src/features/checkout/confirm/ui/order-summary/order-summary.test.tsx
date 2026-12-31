@@ -85,6 +85,15 @@ describe("OrderSummary", () => {
     expect(screen.getByText("買えない明細は今回の購入から外れます。")).toBeVisible();
   });
 
+  // ----- 確定できる明細が 1 件だけのとき -----
+  it("確定できる明細が 1 件だけでも押せる", () => {
+    const cart = { lines: ORDERABLE_CART.lines.slice(0, 1), subtotalAmount: 5997 };
+
+    renderSummary(<OrderSummary cart={cart} reference={null} />);
+
+    expect(screen.getByRole("button", { name: "注文を確定する" })).toBeEnabled();
+  });
+
   // ----- 確定できる明細が無いとき -----
   it("確定できる明細が無ければ押せない", () => {
     renderSummary(<OrderSummary cart={BLOCKED_CART} reference={null} />);

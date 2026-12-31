@@ -38,10 +38,11 @@ describe("RankingList", () => {
   it("順位を本文として示す", () => {
     render(<RankingList entries={ENTRIES} />);
 
-    const [first, second] = within(screen.getByRole("list")).getAllByRole("listitem");
+    const items = within(screen.getByRole("list")).getAllByRole("listitem");
 
-    expect(first?.textContent).toContain("1");
-    expect(second?.textContent).toContain("2");
+    for (const [index, item] of items.entries()) {
+      expect(within(item).getByText(String(index + 1))).toBeVisible();
+    }
   });
 
   it("販売数量と価格を示す", () => {

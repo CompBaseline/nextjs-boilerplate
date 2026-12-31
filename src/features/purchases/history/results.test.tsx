@@ -73,6 +73,19 @@ describe("PurchaseHistoryResults", () => {
     );
   });
 
+  it("取り直した先頭ページの中身が変わったら、前の並びを捨てて置き換える", async () => {
+    const [first, ...rest] = HISTORY_ENTRIES;
+    const { rerender } = render(await PurchaseHistoryResults({ period: { kind: "all" } }));
+
+    getMyPurchases.mockResolvedValue({ items: rest, nextCursor: null });
+    rerender(await PurchaseHistoryResults({ period: { kind: "all" } }));
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(rest.length);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).not.toContain(
+      `/purchases/${first?.code}`,
+    );
+  });
+
   it("全期間に購入が 1 件も無ければ、空であることを表示する", async () => {
     getMyPurchases.mockResolvedValue({ items: [], nextCursor: null });
 

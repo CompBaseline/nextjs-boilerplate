@@ -19,10 +19,12 @@ describe("toStatusEmphasis", () => {
     expect(toStatusEmphasis(PURCHASE_STATUS.CANCELED)).toBe(BADGE_VARIANT.DESTRUCTIVE);
   });
 
-  it("進行中の状態は secondary で示す", () => {
-    expect(toStatusEmphasis(PURCHASE_STATUS.SHIPPED)).toBe(BADGE_VARIANT.SECONDARY);
-    expect(toStatusEmphasis(PURCHASE_STATUS.PAID)).toBe(BADGE_VARIANT.SECONDARY);
-  });
+  it.each(["UNPROCESSED", "ACCEPTED", "CONFIRMING", "PROCESSING", "PAID", "SHIPPED"] as const)(
+    "進行中の %s は secondary で示す",
+    (status) => {
+      expect(toStatusEmphasis(PURCHASE_STATUS[status])).toBe(BADGE_VARIANT.SECONDARY);
+    },
+  );
 
   // ----- 異常系 -----
   it("マスタに増えた業務キーは、どの区分にも寄せず装飾を持たない姿にする", () => {

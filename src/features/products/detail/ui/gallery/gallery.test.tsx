@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -24,6 +25,22 @@ class IntersectionObserverStub {
   }
 }
 
+/**
+ * 幅 300 の slide が横に並んだ矩形を全要素へ与え、寄せた量を記録する。
+ *
+ * @returns 寄せる操作の記録
+ */
+function watchFromMount() {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const isSlide = this.matches('[data-slot="carousel-item"]');
+    const position = isSlide ? [...(this.parentElement?.children ?? [])].indexOf(this) : 0;
+
+    return new DOMRect(position * 300, 0, 300, 300);
+  });
+
+  return vi.spyOn(Element.prototype, "scrollBy").mockImplementation(() => {});
+}
+
 describe("ProductGallery", () => {
   beforeEach(() => {
     vi.stubGlobal("IntersectionObserver", IntersectionObserverStub);
@@ -31,6 +48,7 @@ describe("ProductGallery", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("渡された URL で画像を出す", () => {
@@ -88,6 +106,43 @@ describe("ProductGallery", () => {
     expect(within(last).getByRole("link", { name: "前へ" })).toBeVisible();
     expect(within(last).queryByRole("link", { name: "次へ" })).not.toBeInTheDocument();
   });
+
+  it("前へと次へは、隣の画像を指す", () => {
+    render(<ProductGallery imageUrls={THREE_IMAGE_URLS} productName={PRODUCT_NAME} />);
+    const hrefIn = (slide: string, name: string) =>
+      within(screen.getByRole("group", { name: slide }))
+        .getByRole("link", { name })
+        .getAttribute("href");
+
+    expect(hrefIn("1 / 3", "次へ")).toBe("#product-image-2");
+    expect(hrefIn("2 / 3", "前へ")).toBe("#product-image-1");
+    expect(hrefIn("2 / 3", "次へ")).toBe("#product-image-3");
+    expect(hrefIn("3 / 3", "前へ")).toBe("#product-image-2");
+  });
+
+  it.each([
+    { left: 0, position: 1 },
+    { left: 300, position: 2 },
+    { left: 600, position: 3 },
+  ])(
+    "$position 枚目を拡大すると、拡大版も $position 枚目から始まる",
+    async ({ left, position }) => {
+      render(<ProductGallery imageUrls={THREE_IMAGE_URLS} productName={PRODUCT_NAME} />);
+
+      const trigger = within(screen.getByRole("group", { name: `${position} / 3` })).getByRole(
+        "button",
+        { name: `${PRODUCT_NAME}を拡大する` },
+      );
+      const scrollBy = watchFromMount();
+
+      await userEvent.click(trigger);
+
+      const viewer = screen.getByRole("dialog").querySelector('[data-slot="carousel-content"]');
+
+      expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ left });
+      expect(scrollBy.mock.contexts[0]).toBe(viewer);
+    },
+  );
 
   it("画像が 1 枚なら前へも次へも出さない", () => {
     render(<ProductGallery imageUrls={IMAGE_URLS} productName={PRODUCT_NAME} />);
