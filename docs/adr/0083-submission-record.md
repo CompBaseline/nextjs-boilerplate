@@ -25,7 +25,7 @@ An operation that sends an absolute value, or one whose second submission the re
 
 ### 2. Record first, then send
 
-A submission takes two steps. The first writes a record into a sealed cookie: the key, the content, a value that matches the person, and the time. The second sends to the receiver, and only when the record written by that first step has come back from the browser. When content is large and can be rebuilt from its source, the record holds a digest of it instead; a resend rebuilds the content and stops if the digest differs.
+A submission takes two steps. The first writes a record into a sealed cookie: the key, the content, a value that matches the person, and the time. The second sends to the receiver, and only when the record written by that first step has come back from the browser. When content is large and can be rebuilt from its source, the record holds a digest of it instead; a resend rebuilds the content and stops if the digest differs. Words that the person saw when sending, such as a name, can be kept to show the content again. They go into a cookie of their own, written once, used only while that record is there, and expiring with it. They are never sent to the receiver. When space runs out they are dropped before anything else, and whether to send is decided without them.
 
 ### 3. Records are added, never rewritten
 
@@ -35,7 +35,7 @@ While a person has an operation that was sent or went through and has not been s
 
 ### 4. An open outcome is settled under the same key and content
 
-The resend happens only when the person asks for it, for the record that the screen shows to that person. When the record or the person has changed since, nothing is sent. It may make the operation go through now, and the screen says so. From 23 hours after the record was first made, 23 hours included, nothing is sent under the old key: the receiver promises to remember a key for 24 hours, and the resend has to arrive within that. The person can also end the record after checking elsewhere.
+The resend happens only when the person asks for it, for the record that the screen shows to that person. When the record or the person has changed since, nothing is sent. It may make the operation go through now, and the screen says so. Where going through reaches every user the operation covers, the screen also shows the recorded content before the resend, and when that content cannot be read, the resend is neither offered nor sent. From 23 hours after the record was first made, 23 hours included, nothing is sent under the old key: the receiver promises to remember a key for 24 hours, and the resend has to arrive within that. The person can also end the record after checking elsewhere.
 
 ### 5. A success is cleared after the screen has shown it
 
@@ -43,11 +43,11 @@ The response that reports success adds "went through". The screen that showed th
 
 ### 6. An operation can also stop an outdated screen
 
-Decision 3 ends when the success has been shown. Where a second success reaches every user, or takes the person's money, a screen opened before that success is stopped as well. "Shown" leaves a mark for each success. A screen sends the marks that were present when it was rendered, together with those of the operations its own tab has shown or is sending at that moment. An operation whose submission ended without a success being shown is not among them, because another tab may settle it later. When the browser holds a mark that is not among them, nothing is sent, and the screen asks whether to go on. Going on is accepted for the marks known at that moment; another success stops the screen again. A mark carries neither the content nor the outcome. When the browser holds no mark, or only marks of another person, the screen is not stopped.
+Decision 3 ends when the success has been shown. Where a second success reaches every user, or takes the person's money, a screen opened before that success is stopped as well. "Shown" leaves a mark for each success. A screen sends the marks that were present when it was rendered, together with those of the operations its own tab has shown or is sending at that moment. An operation whose submission ended without a success being shown is not among them, because another tab may settle it later. When the browser holds a mark that is not among them, nothing is sent, and the screen asks whether to go on. Going on is accepted for the marks the screen knew and those the stopping reply showed, for both steps of the submission; another success stops the screen again. A mark carries neither the content nor the outcome. When the browser holds no mark, or only marks of another person, the screen is not stopped.
 
 ### 7. Only the person who sent it sees it
 
-A person is identified by the issuer and the subject verified at sign-in. When they cannot be determined for a signed-in person, nothing is sent. A record or a mark of someone else is treated as absent, and no reply or screen tells that it exists. When another person sends the same operation, or needs the space for the record of another one, the earlier person's records are removed, and the marks are replaced once that person has seen a success. Signing out removes none of them. "Sent", "went through" and "ended" expire 30 days after the submission was first recorded, and resending does not extend that. A mark expires 30 days after the success was shown. 30 days is a chosen value with no technical ground.
+A person is identified by the issuer and the subject verified at sign-in. When they cannot be determined for a signed-in person, nothing is sent. A record or a mark of someone else is treated as absent, and no reply or screen tells that it exists. The reply to that person carries the recorded content only while the operation is "sent", and only for an operation whose screen shows it. When another person sends the same operation, or needs the space for the record of another one, the earlier person's records are removed, and the marks are replaced once that person has seen a success. Signing out removes none of them. "Sent", "went through" and "ended" expire 30 days after the submission was first recorded, and resending does not extend that. A mark expires 30 days after the success was shown. 30 days is a chosen value with no technical ground.
 
 ## Consequences
 
