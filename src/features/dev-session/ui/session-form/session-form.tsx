@@ -242,6 +242,7 @@ function HeldRadioGroup({
  * @remarks
  * 「API 接続モード」が入っているときはトークンを取りに行き、貼る欄の代わりに接続先を出します。
  * 両方を同時に出さないでください（[画面要件](../../../../../docs/spec/route/dev/session/page.screen.md)）。
+ * 使わない方の欄は、外さずに隠します。外すと、切り替えて戻したときに打った値が消えます。
  *
  * 認可の往復の途中は素の form 送信になり、送信中の表示と項目ごとの理由は出ません
  * （[機能要件](../../../../../docs/spec/route/dev/session/page.function.md)）。
@@ -354,7 +355,7 @@ export function DevSessionForm({
         </p>
       </div>
 
-      {issuesToken ? (
+      <div hidden={!issuesToken}>
         <FormField
           controlId={issuerId}
           description={ISSUER_DESCRIPTION}
@@ -366,15 +367,16 @@ export function DevSessionForm({
             <HeldInput
               {...control}
               className="font-mono text-xs"
+              disabled={!issuesToken}
               initialValue={defaultIssuer}
               inputMode="url"
               name="issuerUrl"
             />
           )}
         </FormField>
-      ) : null}
+      </div>
 
-      {issuesToken ? null : (
+      <div hidden={issuesToken}>
         <FormField
           controlId={tokenId}
           description={TOKEN_DESCRIPTION}
@@ -383,10 +385,16 @@ export function DevSessionForm({
           required={false}
         >
           {(control) => (
-            <HeldTextarea {...control} className="font-mono text-xs" name="accessToken" rows={4} />
+            <HeldTextarea
+              {...control}
+              className="font-mono text-xs"
+              disabled={issuesToken}
+              name="accessToken"
+              rows={4}
+            />
           )}
         </FormField>
-      )}
+      </div>
 
       <div className="flex flex-col gap-2">
         <IssueSubmit />

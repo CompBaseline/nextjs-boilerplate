@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -122,6 +122,22 @@ describe("DevSessionForm", () => {
     expect(screen.getByLabelText("誰として入るか")).toHaveValue("dev-user");
     expect(screen.getByLabelText("失効までの秒数")).toHaveValue("3600");
     expect(screen.getByLabelText("Access Token（任意）")).toHaveValue("");
+  });
+
+  it("役割は、管理者、一般利用者の順に並べる", () => {
+    render(
+      <DevSessionForm
+        action={issue}
+        authorization={null}
+        connectsLiveApi={false}
+        defaultIssuer="https://idp.example.test"
+        returnUrl="/"
+      />,
+    );
+
+    const roles = within(screen.getByRole("group", { name: "役割" })).getAllByRole("radio");
+
+    expect(roles.map((role) => role.getAttribute("value"))).toEqual(["admin", "user"]);
   });
 
   it("役割は一般利用者を既定にする", () => {
@@ -463,7 +479,8 @@ describe("DevSessionForm", () => {
       />,
     );
 
-    expect(screen.queryByLabelText("Access Token（任意）")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Access Token（任意）")).not.toBeVisible();
+    expect(screen.getByLabelText("IdP の接続先")).toBeVisible();
   });
 
   it("取りに行くのをやめると、貼る欄が戻る", async () => {
@@ -482,6 +499,58 @@ describe("DevSessionForm", () => {
 
     expect(screen.getByLabelText("Access Token（任意）")).toBeVisible();
   });
+
+  it.each([
+    {
+      startsLive: true,
+      label: "IdP の接続先",
+      typed: "https://other.example.test",
+      field: "issuerUrl",
+      unused: "accessToken",
+    },
+    {
+      startsLive: false,
+      label: "Access Token（任意）",
+      typed: "pasted-token",
+      field: "accessToken",
+      unused: "issuerUrl",
+    },
+  ])(
+    "API 接続モードを往復しても「$label」に打った値が残り、使わない方の欄は送らない",
+    async ({ startsLive, label, typed, field, unused }) => {
+      const user = userEvent.setup();
+      const sent: FormData[] = [];
+      const recordingIssue: IssueDevSessionAction = async (_state, formData) => {
+        sent.push(formData);
+
+        return idleActionState();
+      };
+
+      render(
+        <DevSessionForm
+          action={recordingIssue}
+          authorization={null}
+          connectsLiveApi={startsLive}
+          defaultIssuer="https://idp.example.test"
+          returnUrl="/"
+        />,
+      );
+      await user.clear(screen.getByLabelText(label));
+      await user.type(screen.getByLabelText(label), typed);
+      await user.click(screen.getByLabelText("API 接続モード"));
+      await user.click(screen.getByRole("button", { name: "この内容で入る" }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      await user.click(screen.getByLabelText("API 接続モード"));
+      await user.click(screen.getByRole("button", { name: "この内容で入る" }));
+      await waitFor(() => expect(sent).toHaveLength(2));
+
+      expect(sent[0]?.has(field)).toBe(false);
+      expect(sent[0]?.has(unused)).toBe(true);
+      expect(screen.getByLabelText(label)).toHaveValue(typed);
+      expect(sent[1]?.get(field)).toBe(typed);
+      expect(sent[1]?.has(unused)).toBe(false);
+    },
+  );
 
   it("a11y 自動検査に違反しない", async () => {
     const { container } = render(
