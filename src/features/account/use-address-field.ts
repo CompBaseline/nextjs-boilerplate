@@ -62,7 +62,8 @@ export type AddressField = {
  * ここが持つのは**フォームへの当て方**だけです。
  *
  * 検証と補完の両方を blur で走らせます。`register` が返す `onBlur` は検証しか持たないので、
- * 差し替えずに包みます。落とすと、この項目だけ検証されなくなります。
+ * 差し替えずに包みます。落とすと、この項目だけ検証されなくなります。補完は検証の終わりを待たずに
+ * 始めます。待つと、そのあいだの編集や送信が、まだ始まっていない取得を打ち切れません。
  *
  * 欄の検証を通らない値では引かず、欄の誤りだけを見せます。取得中に値が変わったら打ち切ります。
  * 前の郵便番号の住所を、直している途中の欄へ入れないためです。
@@ -120,13 +121,13 @@ export function useAddressField({ fieldOf, getValues, setValue }: ProfileFields)
       },
       onBlur: async (event) => {
         const postalCode = String(event.target.value);
+        const validated = validatingRegistration.onBlur(event);
 
-        await validatingRegistration.onBlur(event);
-
-        // 検証を待つあいだに直されていれば引かない。直した値は、次に焦点が外れたときに引く。
-        if (isLookable(postalCode) && getValues("postalCode") === postalCode) {
-          await complete(postalCode);
+        if (isLookable(postalCode)) {
+          void complete(postalCode);
         }
+
+        await validated;
       },
     },
     onSearch,

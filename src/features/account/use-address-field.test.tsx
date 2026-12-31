@@ -255,7 +255,7 @@ describe("useAddressField", () => {
     expect(screen.getByRole("button", { name: "住所を検索" })).toBeEnabled();
   });
 
-  it("焦点が外れた後の検証を待つあいだに直したら、引かない", async () => {
+  it("焦点が外れた直後に直したら、始めた取得を打ち切り、前の住所を入れない", async () => {
     renderProbe();
     const input = screen.getByLabelText("郵便番号");
 
@@ -264,22 +264,23 @@ describe("useAddressField", () => {
       fireEvent.change(input, { target: { value: "150-0002" } });
     });
 
-    expect(fetchAddresses).not.toHaveBeenCalled();
+    expect(fetchAddresses).toHaveBeenCalledExactlyOnceWith("150-0001", expect.any(AbortSignal));
+    expect(fetchAddresses.mock.calls[0]?.[1].aborted).toBe(true);
     expect(screen.getByLabelText("city")).toHaveValue("");
+    expect(screen.getByTestId("message")).toBeEmptyDOMElement();
   });
 
-  it("欄から検索の操作を直接押しても、打ち切られずに住所が入る", async () => {
+  it("引いた郵便番号のまま焦点が外れ直しても、2 度は引かない", async () => {
     const user = userEvent.setup();
 
-    renderProbe({ postalCode: "" });
-    await user.type(screen.getByLabelText("郵便番号"), "150-0001");
-    await user.click(screen.getByRole("button", { name: "住所を検索" }));
+    renderProbe();
+    await user.click(screen.getByLabelText("郵便番号"));
+    await user.tab();
+    await waitFor(() => expect(screen.getByTestId("message")).not.toBeEmptyDOMElement());
+    await user.click(screen.getByLabelText("郵便番号"));
+    await user.tab();
 
-    await waitFor(() => expect(screen.getByLabelText("city")).toHaveValue("渋谷区"));
-    expect(screen.getByRole("button", { name: "住所を検索" })).toBeEnabled();
-    for (const [postalCode] of fetchAddresses.mock.calls) {
-      expect(postalCode).toBe("150-0001");
-    }
+    expect(fetchAddresses).toHaveBeenCalledOnce();
   });
 
   it("補完の機構が使えないことは、形式の合わない値へ直しても伝え続ける", async () => {

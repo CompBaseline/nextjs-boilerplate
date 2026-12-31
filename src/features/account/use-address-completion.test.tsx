@@ -246,6 +246,33 @@ describe("useAddressCompletion", () => {
     expect(screen.getByTestId("result")).toHaveTextContent("filled");
   });
 
+  it("打ち切られた前の取得が先に返っても、後の取得を打ち切れる", async () => {
+    const user = userEvent.setup();
+    const onCompleted = vi.fn();
+    const requests: { readonly signal: AbortSignal; readonly settle: () => void }[] = [];
+
+    fetchAddresses.mockImplementation(
+      (_code: string, signal: AbortSignal) =>
+        new Promise((resolve) => {
+          requests.push({ signal, settle: () => resolve(ADDRESS_LOOKUP) });
+        }),
+    );
+
+    render(<Probe onCompleted={onCompleted} />);
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+    await user.click(screen.getByRole("button", { name: "操作で引く" }));
+    await act(async () => requests[0]?.settle());
+
+    expect(screen.getByTestId("loading")).toHaveTextContent("取得中");
+
+    await user.click(screen.getByRole("button", { name: "打ち切る" }));
+    await act(async () => requests[1]?.settle());
+
+    expect(requests.map(({ signal }) => signal.aborted)).toEqual([true, true]);
+    expect(onCompleted).not.toHaveBeenCalled();
+    expect(screen.getByTestId("result")).toHaveTextContent("idle");
+  });
+
   it("打ち切られた取得の応答では結果を書き換えない", async () => {
     const user = userEvent.setup();
     const onCompleted = vi.fn();
