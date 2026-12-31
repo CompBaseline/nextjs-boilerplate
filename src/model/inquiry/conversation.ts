@@ -175,6 +175,22 @@ export function toConversationDays(
 }
 
 /**
+ * 日付の区切りを保って、当てはまるメッセージだけを残す。1 通も残らない日は落とす。
+ *
+ * @param days - 日付で区切った並び
+ * @param isPicked - 残すか
+ * @returns 残ったメッセージの並び
+ */
+function pickMessages(
+  days: readonly ConversationDay[],
+  isPicked: (message: InquiryMessage) => boolean,
+): readonly ConversationDay[] {
+  return days
+    .map(({ day, messages }) => ({ day, messages: messages.filter(isPicked) }))
+    .filter(({ messages }) => messages.length > 0);
+}
+
+/**
  * 日付で区切った並びを、新着として伝える位置で分ける。
  *
  * @param days - 日付で区切った並び
@@ -185,13 +201,8 @@ export function splitAnnounced(
   days: readonly ConversationDay[],
   announcedFrom: number,
 ): AnnouncedConversation {
-  const pick = (isPicked: (message: InquiryMessage) => boolean) =>
-    days
-      .map(({ day, messages }) => ({ day, messages: messages.filter(isPicked) }))
-      .filter(({ messages }) => messages.length > 0);
-
-  const settled = pick(({ sequence }) => sequence < announcedFrom);
-  const arrived = pick(({ sequence }) => sequence >= announcedFrom);
+  const settled = pickMessages(days, ({ sequence }) => sequence < announcedFrom);
+  const arrived = pickMessages(days, ({ sequence }) => sequence >= announcedFrom);
 
   return {
     settled,
