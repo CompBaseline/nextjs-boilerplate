@@ -19,22 +19,22 @@ const EXHAUSTED: LoadMoreState = { status: "exhausted" };
 
 type FixtureProps = { readonly state: LoadMoreState; readonly count?: number };
 
-function Fixture({ state, count = 2 }: FixtureProps) {
+function Fixture({ state: given, count = 2 }: FixtureProps) {
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const focus = useLoadMoreFocus({ state, count, sentinelRef });
+  const { state, listRef, countRef } = useLoadMoreFocus({ state: given, count, sentinelRef });
 
   return (
     <>
       <button type="button">ほか</button>
-      <p ref={focus.countRef} tabIndex={-1}>{`${count} 件`}</p>
-      <ul ref={focus.listRef}>
+      <p ref={countRef} tabIndex={-1}>{`${count} 件`}</p>
+      <ul ref={listRef}>
         {Array.from({ length: count }, (_, index) => `項目${index + 1}`).map((name) => (
           <li key={name}>
             <a href={`#${name}`}>{name}</a>
           </li>
         ))}
       </ul>
-      <LoadMore sentinelRef={sentinelRef} state={focus.state} />
+      <LoadMore sentinelRef={sentinelRef} state={state} />
     </>
   );
 }
