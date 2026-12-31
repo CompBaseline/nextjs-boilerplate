@@ -263,6 +263,26 @@ describe("ProfileForm", () => {
     expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
   });
 
+  it("作り直したフォームに、前の取得の応答を入れない", async () => {
+    const answerAddress = holdAddress(OTHER_ADDRESS);
+    const draw = (key: string) => (
+      <ToastProvider>
+        <ProfileForm key={key} prefectures={PREFECTURES} profile={PROFILE} />
+      </ToastProvider>
+    );
+    const { rerender } = render(draw("前"), { wrapper: ScreenPersonBoundary });
+    await userEvent.click(screen.getByRole("button", { name: "住所を検索" }));
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+
+    rerender(draw("後"));
+    await act(async () => answerAddress());
+
+    expect(screen.getByLabelText("都道府県")).toHaveValue(PROFILE.prefecture);
+    expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
+    expect(screen.queryByText(/郵便番号から住所を補完しました。/)).not.toBeInTheDocument();
+  });
+
   it("郵便番号の欄から検索を直接押しても、欄を離れたときの 1 回だけで住所が入る", async () => {
     const user = userEvent.setup();
     const answerAddress = holdAddress(OTHER_ADDRESS);
