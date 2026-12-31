@@ -25,6 +25,19 @@ function mountInvoker() {
   return { invoker, region };
 }
 
+/** `inner` を、focus を受けられる枠で包む。 */
+function mountOuter(inner: HTMLElement) {
+  const outer = document.createElement("section");
+  const focused = document.activeElement;
+
+  outer.tabIndex = -1;
+  inner.replaceWith(outer);
+  outer.append(inner);
+  if (focused instanceof HTMLElement) focused.focus();
+
+  return outer;
+}
+
 describe("useFocusReturn", () => {
   // ----- 正常系 -----
   it("閉じるとき、開いたときに focus があった要素へ戻し、既定の戻し先を止める", () => {
@@ -134,6 +147,90 @@ describe("useFocusReturn", () => {
     result.current.onCloseAutoFocus(closing);
 
     expect(closing.defaultPrevented).toBe(false);
+  });
+
+  it("開いたときの要素と最も近い祖先が一緒に消えたら、残っている外側の祖先へ戻す", () => {
+    const { region } = mountInvoker();
+    const outer = mountOuter(region);
+    const { result } = renderHook(() => useFocusReturn({}));
+    const closing = autoFocusEvent();
+
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    region.remove();
+    result.current.onCloseAutoFocus(closing);
+
+    expect(outer).toHaveFocus();
+    expect(closing.defaultPrevented).toBe(true);
+  });
+
+  it("最も近い祖先だけが受けられなければ、残っている祖先のうち近いほうへ戻す", () => {
+    const { invoker, region } = mountInvoker();
+    const middle = mountOuter(region);
+    mountOuter(middle);
+    const { result } = renderHook(() => useFocusReturn({}));
+
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    invoker.remove();
+    region.removeAttribute("tabindex");
+    result.current.onCloseAutoFocus(autoFocusEvent());
+
+    expect(middle).toHaveFocus();
+  });
+
+  it("内側の 2 つの祖先が消えたら、その外側の祖先へ戻す", () => {
+    const { region } = mountInvoker();
+    const middle = mountOuter(region);
+    const outer = mountOuter(middle);
+    const { result } = renderHook(() => useFocusReturn({}));
+
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    middle.remove();
+    result.current.onCloseAutoFocus(autoFocusEvent());
+
+    expect(outer).toHaveFocus();
+  });
+
+  it("開いたときの要素だけが消えたら、focus がほかの要素にあっても、最も近い祖先へ戻す", () => {
+    const { invoker, region } = mountInvoker();
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    const { result } = renderHook(() => useFocusReturn({}));
+    const closing = autoFocusEvent();
+
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    invoker.remove();
+    elsewhere.focus();
+    result.current.onCloseAutoFocus(closing);
+
+    expect(region).toHaveFocus();
+    expect(closing.defaultPrevented).toBe(true);
+  });
+
+  it("最も近い祖先が残っていれば、外側にも祖先があっても、最も近い祖先へ戻す", () => {
+    const { invoker, region } = mountInvoker();
+    mountOuter(region);
+    const { result } = renderHook(() => useFocusReturn({}));
+
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    invoker.remove();
+    result.current.onCloseAutoFocus(autoFocusEvent());
+
+    expect(region).toHaveFocus();
+  });
+
+  it("最も近い祖先まで消え、focus がほかの要素へ移っていたら、外側の祖先へ動かさない", () => {
+    const { region } = mountInvoker();
+    mountOuter(region);
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    const { result } = renderHook(() => useFocusReturn({}));
+
+    result.current.onOpenAutoFocus(autoFocusEvent());
+    region.remove();
+    elsewhere.focus();
+    result.current.onCloseAutoFocus(autoFocusEvent());
+
+    expect(elsewhere).toHaveFocus();
   });
 
   it("開いたときの要素が消え、focus を受けられる祖先も無かったら、既定の戻し先に任せる", () => {

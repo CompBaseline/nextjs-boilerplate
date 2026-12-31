@@ -14,9 +14,21 @@ export type FocusReturnHandlers = {
 type FocusReturn = {
   /** 開いたときに focus があった要素。 */
   readonly invoker: HTMLElement;
-  /** `invoker` が focus を受けられないときに戻す、focus を受けられる最も近い祖先。 */
-  readonly fallback: HTMLElement | null;
+  /** `invoker` が focus を受けられないときに戻す、focus を受けられる祖先。近い順。 */
+  readonly ancestors: readonly HTMLElement[];
 };
+
+/**
+ * focus を受けられる祖先を、近い順に集める。
+ *
+ * @param element - 起点の要素
+ * @returns `tabindex` を持つ祖先
+ */
+function focusableAncestorsOf(element: HTMLElement): readonly HTMLElement[] {
+  const nearest = element.parentElement?.closest<HTMLElement>("[tabindex]") ?? null;
+
+  return nearest === null ? [] : [nearest, ...focusableAncestorsOf(nearest)];
+}
 
 /**
  * 開いたときに focus があった要素から、閉じたときの戻し先を記録する。
@@ -30,21 +42,25 @@ type FocusReturn = {
 function focusReturnFrom(element: Element | null): FocusReturn | null {
   if (!(element instanceof HTMLElement) || element === element.ownerDocument.body) return null;
 
-  return {
-    invoker: element,
-    fallback: element.parentElement?.closest<HTMLElement>("[tabindex]") ?? null,
-  };
+  return { invoker: element, ancestors: focusableAncestorsOf(element) };
 }
 
 /**
  * 記録した戻し先のうち、focus を受けられる最初のものへ focus を移す。
  *
+ * @remarks
+ * 最も近い祖先も受けられないときは、focus がほかの要素に無い場合だけ、その外側の祖先へ移す。
+ *
  * @param focusReturn - 開いたときに記録した戻し先
  * @returns focus を移せたか。受けた要素が別の要素へ渡した場合も、移せたとみなす
  */
 function moveFocusBack(focusReturn: FocusReturn): boolean {
-  return [focusReturn.invoker, focusReturn.fallback].some((candidate) => {
+  const [nearest, ...outer] = focusReturn.ancestors;
+
+  return [focusReturn.invoker, nearest, ...outer].some((candidate, index) => {
     const before = document.activeElement;
+
+    if (index > 1 && before !== document.body) return false;
 
     candidate?.focus();
 

@@ -2,12 +2,15 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { Component, type ReactNode } from "react";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { MANAGED_USER_PAGE_MAX } from "@/adapters/server/api/users";
 import { failedActionState } from "@/model/action-state";
 import type { RawSearchParams } from "@/model/search-params";
+
+const { fetching } = vi.hoisted(() => ({ fetching: { failed: false } }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -17,6 +20,8 @@ vi.mock("./results", async () => {
 
   return {
     AdminUserResults: (props: { location: { scope: string; page: number }; perPage: number }) => {
+      if (fetching.failed) throw new Error("取得に失敗しました");
+
       const { formAction, reportListed } = useUserWithdrawal();
       useLayoutEffect(reportListed, [reportListed]);
 
@@ -30,18 +35,54 @@ vi.mock("./results", async () => {
   };
 });
 
-import type { WithdrawUserState } from "./form-state";
+import type { WithdrawUserAction, WithdrawUserState } from "./form-state";
 import { AdminUserListPageContent } from "./page-content";
 import { ADMIN_USER_PAGE_SIZE } from "./page-size";
 import { USER_SCOPE } from "./query";
 
 const withdrawAction = () => Promise.resolve({ status: "idle" } as const);
 
-function renderContent(searchParams: Record<string, string | string[] | undefined>) {
-  return render(
-    <AdminUserListPageContent searchParams={searchParams} withdrawAction={withdrawAction} />,
+/** route が渡す境界の代わり。作り直されるまで、受けた失敗を出し続ける。 */
+class ListBoundary extends Component<
+  { title: string; children: ReactNode },
+  { readonly failed: boolean }
+> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override render() {
+    return this.state.failed ? <p>{this.props.title}</p> : this.props.children;
+  }
+}
+
+const LIST_FAILURE = "利用者の一覧を表示できませんでした";
+
+function contentOf(searchParams: RawSearchParams, action: WithdrawUserAction = withdrawAction) {
+  return (
+    <AdminUserListPageContent
+      ListBoundary={ListBoundary}
+      searchParams={searchParams}
+      withdrawAction={action}
+    />
   );
 }
+
+function renderContent(searchParams: RawSearchParams) {
+  return render(contentOf(searchParams));
+}
+
+function failFetching() {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  onTestFinished(() => vi.restoreAllMocks());
+  fetching.failed = true;
+}
+
+beforeEach(() => {
+  fetching.failed = false;
+});
 
 describe("AdminUserListPageContent", () => {
   it("URL の条件を読んで、取り直す範囲へ渡す", async () => {
@@ -79,20 +120,57 @@ describe("AdminUserListPageContent", () => {
     const { promise, resolve } = Promise.withResolvers<WithdrawUserState>();
     onTestFinished(() => resolve({ status: "idle" }));
     const withdrawLater = () => promise;
-    const contentOf = (searchParams: RawSearchParams) => (
-      <AdminUserListPageContent searchParams={searchParams} withdrawAction={withdrawLater} />
-    );
-    const { rerender } = render(contentOf({}));
+    const { rerender } = render(contentOf({}, withdrawLater));
 
     await userEvent.click(await screen.findByRole("button", { name: "退会させる" }));
-    rerender(contentOf(moved));
+    rerender(contentOf(moved, withdrawLater));
     await act(async () => resolve(failedActionState({ formError: "応答がありません" })));
 
     expect(screen.getByRole("alert")).toHaveTextContent("応答がありません");
 
-    rerender(contentOf({}));
+    rerender(contentOf({}, withdrawLater));
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // ----- 取得が失敗したとき -----
+  it("一覧の場所だけを失敗に替え、絞り込みは残す", () => {
+    failFetching();
+
+    renderContent({ scope: "active" });
+
+    expect(screen.getByText(LIST_FAILURE)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "状態" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "退会させる" })).not.toBeInTheDocument();
+  });
+
+  it("退会の結果が出た後に一覧の取得が失敗しても、結果を残す", async () => {
+    const reject = () => Promise.resolve(failedActionState({ formError: "応答がありません" }));
+    const { rerender } = render(contentOf({}, reject));
+
+    await userEvent.click(await screen.findByRole("button", { name: "退会させる" }));
+    await screen.findByText("応答がありません");
+    failFetching();
+    rerender(contentOf({}, reject));
+
+    expect(screen.getByText(LIST_FAILURE)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("応答がありません");
+  });
+
+  it.each<{ name: string; moved: RawSearchParams; shown: string }>([
+    { name: "ページ", moved: { page: "2" }, shown: `all:2:${ADMIN_USER_PAGE_SIZE}` },
+    { name: "範囲", moved: { scope: "active" }, shown: `active:1:${ADMIN_USER_PAGE_SIZE}` },
+  ])("失敗した後に$nameを移ったら、失敗を下げて移った先の一覧を出す", async ({ moved, shown }) => {
+    failFetching();
+    const { rerender } = renderContent({});
+
+    expect(screen.getByText(LIST_FAILURE)).toBeInTheDocument();
+
+    fetching.failed = false;
+    rerender(contentOf(moved));
+
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+    expect(screen.queryByText(LIST_FAILURE)).not.toBeInTheDocument();
   });
 
   it("a11y 検査を通る", async () => {

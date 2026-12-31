@@ -28,10 +28,10 @@ export const SUSPEND_TARGET_LOST_MESSAGE =
 
 /** 結果が分からないまま送り直して 409 で断られたときの文言。どちらの理由かは見分けられない。コードの後ろに続ける。 */
 export const SUSPEND_RESEND_CONFLICT_MESSAGE =
-  "の前回の停止がまだ処理中か、すでに停止されています。一覧を最新の状態に更新しました。";
+  "の前回の停止がまだ処理中か、すでに停止されています。";
 
 /** 既に停止されていて拒まれたときの文言。コードの後ろに続ける。 */
-export const SUSPEND_CONFLICT_MESSAGE = "すでに停止されています。一覧を最新の状態に更新しました。";
+export const SUSPEND_CONFLICT_MESSAGE = "すでに停止されています。";
 
 /** 停止の 409 の読み方。停止済みと、同じキーの停止が処理中であることの両方に充てられる。 */
 export const SUSPEND_CONFLICT: ConflictMeaning = "in-progress-on-resend";

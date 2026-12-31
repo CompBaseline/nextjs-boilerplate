@@ -2,6 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Component, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -66,11 +67,38 @@ function contentOf(
 ) {
   return (
     <AdminCampaignListPageContent
+      ListBoundary={ListBoundary}
       now={NOW}
       searchParams={searchParams}
       suspendAction={suspendAction}
     />
   );
+}
+
+/** route が渡す境界の代わり。作り直されるまで、受けた失敗を出し続ける。 */
+class ListBoundary extends Component<
+  { title: string; children: ReactNode },
+  { readonly failed: boolean }
+> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override render() {
+    return this.state.failed ? <p>{this.props.title}</p> : this.props.children;
+  }
+}
+
+const LIST_FAILURE = "キャンペーンの一覧を表示できませんでした";
+
+function failFetching() {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  onTestFinished(() => vi.restoreAllMocks());
+  results.mockImplementation(() => {
+    throw new Error("取得に失敗しました");
+  });
 }
 
 function skeleton() {
@@ -198,11 +226,60 @@ describe("AdminCampaignListPageContent", () => {
   });
 
   // ----- 取得が失敗したとき -----
-  it("取得の失敗を握りつぶさず、外側の境界へ渡す", () => {
-    results.mockImplementation(() => {
-      throw new Error("取得に失敗しました");
-    });
+  it("一覧の場所だけを失敗に替え、配布期間の補足は残す", () => {
+    failFetching();
 
-    expect(() => render(contentOf({}))).toThrow("取得に失敗しました");
+    render(contentOf({}));
+
+    expect(screen.getByText(LIST_FAILURE)).toBeInTheDocument();
+    expect(screen.getByText(/配布期間は/)).toBeInTheDocument();
+    expect(screen.queryByText("1 ページ目の行")).not.toBeInTheDocument();
+  });
+
+  it("停止の結果が出た後に一覧の取得が失敗しても、結果を残す", async () => {
+    const reject = () => Promise.resolve(failedActionState({ formError: "応答がありません" }));
+    const { rerender } = render(contentOf({}, reject));
+
+    await userEvent.click(await screen.findByRole("button", { name: "停止する" }));
+    await screen.findByText("応答がありません");
+    failFetching();
+    rerender(contentOf({}, reject));
+
+    expect(screen.getByText(LIST_FAILURE)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("応答がありません");
+  });
+
+  it("失敗した後にページを移ったら、失敗を下げて移った先の一覧を出す", async () => {
+    failFetching();
+    const { rerender } = render(contentOf({ page: "1" }));
+
+    expect(screen.getByText(LIST_FAILURE)).toBeInTheDocument();
+
+    results.mockReset();
+    rerender(contentOf({ page: "2" }));
+
+    expect(await screen.findByText("2 ページ目の行")).toBeInTheDocument();
+    expect(screen.queryByText(LIST_FAILURE)).not.toBeInTheDocument();
+  });
+
+  it("一覧が失敗している間に届いた停止の結果は、次に出た一覧の上にも残す", async () => {
+    const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
+    onTestFinished(() => resolve({ status: "idle" }));
+    const suspendAction = () => promise;
+    const { rerender } = render(contentOf({ page: "1" }, suspendAction));
+
+    await userEvent.click(await screen.findByRole("button", { name: "停止する" }));
+    failFetching();
+    rerender(contentOf({ page: "2" }, suspendAction));
+    await act(async () => resolve(failedActionState({ formError: "応答がありません" })));
+
+    expect(screen.getByText(LIST_FAILURE)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("応答がありません");
+
+    results.mockReset();
+    rerender(contentOf({ page: "3" }, suspendAction));
+
+    expect(await screen.findByText("3 ページ目の行")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("応答がありません");
   });
 });

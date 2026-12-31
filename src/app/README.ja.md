@@ -23,7 +23,8 @@ App Router の driving adapter です。`page.tsx` と `layout.tsx` は feature 
   再試行の導線へ組む 1 か所で、バージョンが揃わない失敗（[docs/rules.ja.md](../../docs/rules.ja.md#forms)）
   の扱いをここだけが持つ。境界ごとに書くと、その扱いが 1 か所だけ古くなる。テストは `unit` として扱う
 - **中身の失敗を画面の中で受ける境界**（`content-boundary.tsx`）。送信の記録と案内のように、中身の外にあるものを残すときに
-  使う。`error.tsx` に任せると画面全体が差し替わる。テストは `component` として扱う
+  使う。`error.tsx` に任せると画面全体が差し替わる。境界が自分で失敗を解くのは、パスが変わったときだけである。検索条件で中身が
+  替わる所では、その条件を `key` に渡す。何を表示できなかったかを名指しするなら `title` を渡す。テストは `component` として扱う
 - **画面を開いた人の値**（`screen-viewer.tsx`）。書き込むフォームを中身に持つ page は、その中身を同じ `Suspense` の内側で `ScreenViewer` で包む。
   値と中身を同じレンダリングから取るためである。このレイヤーに置くのは、`adapters/server/auth` を引けるのが `app` と `adapters` だけ
   だからである。テストは `component` として扱う
