@@ -241,8 +241,13 @@ export async function openAnother(
  *
  * @param page - ページ
  * @param path - 開く画面
+ * @param open - 画面を開いた後に、続けて開く物。開くと訊き直すので、その答えも待つ
  */
-export async function openConfirmed(page: Page, path: string): Promise<void> {
+export async function openConfirmed(
+  page: Page,
+  path: string,
+  open?: (page: Page) => Promise<void>,
+): Promise<void> {
   let asked = 0;
   let answered = 0;
   const isCheck = (request: Request) => new URL(request.url()).pathname === WHO_PATH;
@@ -257,6 +262,7 @@ export async function openConfirmed(page: Page, path: string): Promise<void> {
   page.on("requestfailed", onAnswered);
 
   await page.goto(path);
+  await open?.(page);
   await expect(async () => {
     const answeredBefore = answered;
     expect(answeredBefore).toBeGreaterThan(0);
