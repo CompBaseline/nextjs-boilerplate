@@ -586,6 +586,19 @@ describe("ViewerWatcher", () => {
     expect(view("r")).toBe("shown");
   });
 
+  it("送る前に断られたら、断られた後の分と 1 つの通信にまとめ、後の分だけを確かめ終えたと知らせる", async () => {
+    const { watcher, place, view } = watch();
+    const placed = place("r");
+    const { hearing, heard } = hear();
+    watcher.hear("r", hearing).refuse();
+    await placed;
+    expect(sent.current).toHaveLength(1);
+    await sent.current[0]?.answer("same");
+
+    expect(heard).toEqual(["asked 2", "dropped 1", "confirmed 2"]);
+    expect(view("r")).toBe("shown");
+  });
+
   it("読み直す口は、印が替わっていなければ何もせず、替わっていればその場で見えなくする", async () => {
     const { watcher, place, view } = watch();
     await place("r");

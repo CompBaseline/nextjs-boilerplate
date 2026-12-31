@@ -299,6 +299,15 @@ describe("decideTurn", () => {
     expect([screen.view("r"), screen.view("new")]).toEqual(["changed", "changed"]);
   });
 
+  it("断られる前に送った照会に同じ人だと答えが届いても、さらに前の照会で別の人だと分かれば捨てる", () => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" }).answer(1, "same");
+    screen.on({ kind: "focused" }).on({ kind: "focused" }).on({ kind: "refused" });
+    screen.answer(4, "same");
+    expect(screen.view("r")).toBe("shown");
+
+    expect(screen.answer(3, "changed").view("r")).toBe("changed");
+  });
+
   it("最後に断られる前に送った照会の答えは、同じ人でも、確かめ終えたことにしない", () => {
     const screen = new Screen().arrive("r").on({ kind: "refused" });
 
@@ -1107,9 +1116,17 @@ describe("decideTurn", () => {
         const isConfirmed = isDecisive && answer === "same" && askId > refusedAt;
         expect(screen.confirmedId).toBe(isConfirmed ? askId : null);
         if (!isDecisive) expect(screen.state.regions.map(({ view }) => view)).toEqual(views);
+        if (isDecisive && answer === "changed" && ask !== undefined) {
+          const kept = screen.state.regions.filter(
+            ({ question, view }) =>
+              question.viewer === ask.question.viewer && view.kind !== "discarded",
+          );
+          expect(kept).toEqual([]);
+        }
+        const isEnding = isConfirmed || (isDecisive && answer !== "same");
         for (const [id, { question }] of live) {
           const isEnded =
-            isDecisive && id < askId && ask !== undefined && isSameQuestion(question, ask.question);
+            isEnding && id < askId && ask !== undefined && isSameQuestion(question, ask.question);
           if (id === askId || isEnded) live.delete(id);
         }
       };

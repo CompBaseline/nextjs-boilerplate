@@ -357,6 +357,9 @@ function follow(state: TurnState, { ask, answer, until, isConfirmed }: TakenAnsw
     };
   }
 
+  // 使えない「同じ人」で、別の人だと分かるかもしれない前の照会をやめない。
+  if (answer === "same" && !isConfirmed) return { ...state, waiting };
+
   const settled = {
     ...state,
     waiting: waiting.filter((other) => other.id > askId || !isSame(other)),
@@ -365,7 +368,7 @@ function follow(state: TurnState, { ask, answer, until, isConfirmed }: TakenAnsw
   return changeViews(settled, (region) => {
     if (askId <= region.heedsAfter) return region.view;
     if (answer === "same") {
-      return isConfirmed && isSame(region) && "remainingMs" in region.view
+      return isSame(region) && "remainingMs" in region.view
         ? { kind: "ready", until, remainingMs: region.view.remainingMs }
         : region.view;
     }
