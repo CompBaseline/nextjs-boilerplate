@@ -123,6 +123,7 @@ describe("ProductGallery", () => {
   });
 
   it.each([
+    { left: 0, position: 1, url: THREE_IMAGE_URLS[0] },
     { left: 300, position: 2, url: THREE_IMAGE_URLS[1] },
     { left: 600, position: 3, url: THREE_IMAGE_URLS[2] },
   ])("$position 枚目を拡大すると、拡大版もその画像から始まる", async ({ left, position, url }) => {
@@ -133,6 +134,11 @@ describe("ProductGallery", () => {
       { name: `${PRODUCT_NAME}を拡大する` },
     );
     const scrollBy = watchFromMount();
+
+    expect(within(trigger).getByRole("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining(encodeURIComponent(url)),
+    );
 
     await userEvent.click(trigger);
 

@@ -295,6 +295,7 @@ describe("reserveOrderAction", () => {
       contentChanged: true,
     });
     expect(refresh).toHaveBeenCalledOnce();
+    expect(revalidatePath).not.toHaveBeenCalled();
     expect(createPurchase).not.toHaveBeenCalled();
     expect(removeMyCartItem).not.toHaveBeenCalled();
   });
@@ -461,6 +462,7 @@ describe("sendOrderAction", () => {
     });
     expect(createPurchase).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalledOnce();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("記録した後にカートを読めなければ、送らずに記録を消し、理由を分類を付けずに返す", async () => {
@@ -539,6 +541,7 @@ describe("sendOrderAction", () => {
       kind: ErrorKind.CONFLICT,
     });
     expect(refresh).toHaveBeenCalledOnce();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("在庫や価格の衝突は、クーポンを名指ししていてもクーポンの拒否として扱わない", async () => {
@@ -563,6 +566,7 @@ describe("sendOrderAction", () => {
     await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
 
     expect(refresh).toHaveBeenCalledOnce();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("クーポンを名指しして拒まれたら、クーポンの欄とフォームの両方へ理由を返す", async () => {

@@ -17,6 +17,8 @@ vi.mock("./ui/infinite-list/infinite-list", async (importOriginal) => {
   return { ...actual, PurchaseInfiniteList: vi.fn(actual.PurchaseInfiniteList) };
 });
 
+import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
+
 import { HISTORY_ENTRIES } from "../purchases.fixture";
 import { PURCHASE_PAGE_SIZE } from "./query";
 import { PurchaseHistoryResults } from "./results";
@@ -86,6 +88,24 @@ describe("PurchaseHistoryResults", () => {
     expect(hrefs).toHaveLength(HISTORY_ENTRIES.length);
     expect(hrefs).toContain(`/purchases/${added.code}`);
     expect(hrefs).not.toContain(`/purchases/${first?.code}`);
+  });
+
+  it("取り直した先頭ページは、同じ購入の状態だけが変わっていても置き換える", async () => {
+    const [first, ...rest] = HISTORY_ENTRIES;
+    const paid = {
+      ...HISTORY_ENTRIES[0],
+      statusCode: PURCHASE_STATUS.PAID,
+      statusName: "支払い済み",
+    };
+    const { rerender } = render(await PurchaseHistoryResults({ period: { kind: "all" } }));
+
+    expect(screen.getByText(first?.statusName ?? "")).toBeVisible();
+
+    getMyPurchases.mockResolvedValue({ items: [paid, ...rest], nextCursor: null });
+    rerender(await PurchaseHistoryResults({ period: { kind: "all" } }));
+
+    expect(screen.getByText("支払い済み")).toBeVisible();
+    expect(screen.queryByText(first?.statusName ?? "")).not.toBeInTheDocument();
   });
 
   it("全期間に購入が 1 件も無ければ、空であることを表示する", async () => {
