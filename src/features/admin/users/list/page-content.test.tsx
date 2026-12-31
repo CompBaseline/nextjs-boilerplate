@@ -12,13 +12,13 @@ import type { RawSearchParams } from "@/model/search-params";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 vi.mock("./results", async () => {
-  const { useEffect } = await import("react");
+  const { useLayoutEffect } = await import("react");
   const { useUserWithdrawal } = await import("./ui/withdrawal/withdrawal");
 
   return {
     AdminUserResults: (props: { location: { scope: string; page: number }; perPage: number }) => {
       const { formAction, reportListed } = useUserWithdrawal();
-      useEffect(reportListed, [reportListed]);
+      useLayoutEffect(reportListed, [reportListed]);
 
       return (
         <form action={formAction}>

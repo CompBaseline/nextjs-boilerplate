@@ -2,7 +2,7 @@
 
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Fragment } from "react";
+import { Fragment, startTransition } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -257,9 +257,22 @@ describe("AdminCampaignResults", () => {
     await suspendActive();
     getCampaignPage.mockResolvedValue(page([ACTIVE], 25));
     const past = await renderResults({ page: 3 }, suspendAction);
+    const seen: { answered: boolean; listed: boolean }[] = [];
+    const observer = new MutationObserver(() =>
+      seen.push({
+        answered: document.querySelector('[role="alert"]') !== null,
+        listed: document.querySelector("table") !== null,
+      }),
+    );
+    onTestFinished(() => observer.disconnect());
+    observer.observe(document.body, { childList: true, subtree: true });
     await act(async () => {
-      rerender(past);
+      startTransition(() => rerender(past));
       settle();
+    });
+    expect(seen.find(({ answered, listed }) => answered || !listed)).toEqual({
+      answered: true,
+      listed: false,
     });
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(`${ADMIN_CAMPAIGN_LIST_PATH}?page=2`);
     rerender(await renderResults({ page: 2 }, suspendAction));

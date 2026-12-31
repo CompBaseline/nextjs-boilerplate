@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCallback, useEffect } from "react";
+import { Suspense, use, useCallback, useLayoutEffect } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ErrorKind } from "@/errors/error-kind";
@@ -48,7 +48,7 @@ function Reporter({ ids }: { ids: readonly CampaignId[] }) {
 /** 一覧が表示されたことを知らせる。 */
 function Listed() {
   const { reportListed } = useCampaignSuspension();
-  useEffect(reportListed, [reportListed]);
+  useLayoutEffect(reportListed, [reportListed]);
 
   return null;
 }
@@ -62,6 +62,31 @@ function pageOf(place: string, suspendAction: SuspendCampaignAction) {
         <Row {...SUMMER} />
         <Reporter ids={[SPRING.id]} />
       </div>
+    </CampaignSuspension>
+  );
+}
+
+/** 約束が済むまで、囲む待機の境界に一覧を隠させる。 */
+function Waiting({ until }: { until: Promise<void> | null }) {
+  if (until !== null) use(until);
+
+  return null;
+}
+
+/** 一覧を、待機の境界の中に置く。`until` を渡すと、同じ場所のまま一覧が隠れる。 */
+function suspendingPageOf(
+  place: string,
+  suspendAction: SuspendCampaignAction,
+  until: Promise<void> | null = null,
+) {
+  return (
+    <CampaignSuspension place={place} suspendAction={suspendAction}>
+      <Suspense fallback={<p>読み込み中</p>} key={place}>
+        <Listed />
+        <Row {...SPRING} />
+        <Row {...SUMMER} />
+        <Waiting until={until} />
+      </Suspense>
     </CampaignSuspension>
   );
 }
@@ -205,6 +230,33 @@ describe("CampaignSuspension", () => {
     rerender(pageOf("3", suspendAction));
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("同じ場所で一覧が隠れている間に届いた失敗は、次に出た一覧から離れるまで、すべて残す", async () => {
+    const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
+    const waiting = Promise.withResolvers<void>();
+    onTestFinished(() => {
+      resolve({ status: "idle" });
+      waiting.resolve();
+    });
+    const suspendAction = () => promise;
+    const { rerender } = render(suspendingPageOf("1", suspendAction));
+
+    await suspend(SPRING);
+    await suspend(SUMMER);
+    rerender(suspendingPageOf("1", suspendAction, waiting.promise));
+    expect(screen.getByText("読み込み中")).toBeInTheDocument();
+    await act(async () => resolve(unavailable()));
+    rerender(suspendingPageOf("2", suspendAction));
+
+    expect(titles()).toEqual([
+      expect.stringContaining("SUMMER2026"),
+      expect.stringContaining("SPRING2026"),
+    ]);
+
+    rerender(suspendingPageOf("3", suspendAction));
+
+    expect(titles()).toEqual([]);
   });
 });
 

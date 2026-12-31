@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { renderHook } from "@testing-library/react";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { describe, expect, it } from "vitest";
 
 import type { RowActionAnswer } from "./use-row-action-state";
@@ -30,9 +30,7 @@ function renderUnread(answers: Answers) {
     ({ listed = true, ...props }: { answers: Answers; listed?: boolean; place: string }) => {
       const [unread, reportListed] = useUnreadAnswers(props.answers, props.place);
 
-      useEffect(() => {
-        if (listed) reportListed();
-      }, [listed, reportListed]);
+      useLayoutEffect(() => (listed ? reportListed() : undefined), [listed, reportListed]);
 
       return unread;
     },
@@ -95,13 +93,25 @@ describe("useUnreadAnswers", () => {
     expect(result.current).toEqual([]);
   });
 
-  it("一覧が外れるのと同時に届いた結果だけを残し、前から見えていた結果は移ると下げる", () => {
+  it("一覧が外れてから場所が変わったら何も下げず、次の一覧から離れたときに下げる", () => {
     const { rerender, result } = renderUnread(NONE);
 
     rerender({ answers: FIRST, place: "1" });
     rerender({ answers: SECOND, listed: false, place: "1" });
     rerender({ answers: SECOND, place: "2" });
+    expect(result.current).toEqual(SECOND);
 
-    expect(result.current).toEqual([SECOND[0]]);
+    rerender({ answers: SECOND, place: "1" });
+    expect(result.current).toEqual([]);
+  });
+
+  it("移った先で一覧と一緒に見えた結果も、その一覧が外れて場所が変わったのなら下げない", () => {
+    const { rerender, result } = renderUnread(NONE);
+
+    rerender({ answers: FIRST, place: "3" });
+    rerender({ answers: FIRST, listed: false, place: "3" });
+    rerender({ answers: FIRST, place: "2" });
+
+    expect(result.current).toEqual(FIRST);
   });
 });

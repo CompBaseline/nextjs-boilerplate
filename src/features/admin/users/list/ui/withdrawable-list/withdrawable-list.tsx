@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useLayoutEffect } from "react";
 
 import { useConfirmationTarget } from "../../../../use-confirmation-target";
 import type { AdminUserRow } from "../../row";
@@ -34,7 +34,7 @@ export function WithdrawableUserList({ items, pagination }: WithdrawableUserList
     (current) => current.id === answer.row,
   );
 
-  useEffect(reportListed, [reportListed]);
+  useLayoutEffect(reportListed, [reportListed]);
 
   return (
     <>

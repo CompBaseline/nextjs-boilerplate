@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
@@ -32,7 +32,7 @@ function Row({ id, name }: { id: string; name: string }) {
 /** 一覧が表示されたことを知らせる。 */
 function Listed() {
   const { reportListed } = useUserWithdrawal();
-  useEffect(reportListed, [reportListed]);
+  useLayoutEffect(reportListed, [reportListed]);
 
   return null;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect } from "react";
 
 import { useConfirmationTarget } from "../../../../use-confirmation-target";
 import type { AdminCampaignRow } from "../../row";
@@ -48,7 +48,7 @@ export function SuspendableCampaignList({ items, pagination }: SuspendableCampai
     [keyFor, open],
   );
 
-  useEffect(reportListed, [reportListed]);
+  useLayoutEffect(reportListed, [reportListed]);
 
   useEffect(() => {
     reportSuspended(items.filter((item) => item.suspendedAt !== null).map((item) => item.id));

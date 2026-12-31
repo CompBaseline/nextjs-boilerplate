@@ -24,8 +24,8 @@ export type CampaignSuspensionControls = {
   readonly formAction: (formData: FormData) => void;
   /** 行の、いまの試みの冪等キーを返す。 */
   readonly keyFor: (id: CampaignId) => string;
-  /** いまの結果が一覧と一緒に表示されたことを知らせる。結果が届くたびに替わる。 */
-  readonly reportListed: () => void;
+  /** いまの結果が一覧と一緒に表示されたことを知らせ、外れたと知らせる関数を返す。結果が届くたびに替わる。 */
+  readonly reportListed: () => () => void;
   /** 一覧が停止済みとして並べている行を知らせる。 */
   readonly reportSuspended: (ids: readonly CampaignId[]) => void;
 };
@@ -36,7 +36,7 @@ const CampaignSuspensionContext = createContext<CampaignSuspensionControls | nul
 export type CampaignSuspensionProps = {
   /** 停止の送信先。 */
   suspendAction: SuspendCampaignAction;
-  /** いま見ている一覧の場所。変わると、一覧と一緒に表示された知らせを下げる。 */
+  /** いま見ている一覧の場所。表示されている一覧から変わると、一緒に表示された知らせを下げる。 */
   place: string;
   /** 一覧本体。 */
   children: ReactNode;
