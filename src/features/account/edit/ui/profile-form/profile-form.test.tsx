@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -34,6 +34,9 @@ const LABELS = [
   "丁目・番地",
   "建物名・部屋番号",
 ] as const;
+
+/** 登録済みの住所とは別の候補。補完が当たれば、欄の値が変わる。 */
+const OTHER_ADDRESS = { prefecture: "神奈川県", city: "横浜市西区", town: "みなとみらい" } as const;
 
 function renderForm() {
   return render(
@@ -171,6 +174,25 @@ describe("ProfileForm", () => {
     await waitFor(() => expect(updateProfileAction).toHaveBeenCalledTimes(2));
 
     expect(updateProfileAction.mock.calls[1]?.[1].get("prefecture")).toBe("宮城県");
+  });
+
+  it("送信した時点で取得中の補完を打ち切り、送った内容のあとに値を変えない", async () => {
+    const user = userEvent.setup();
+    let settle = () => {};
+
+    fetchAddresses.mockReturnValue(
+      new Promise((resolve) => {
+        settle = () => resolve({ ...ADDRESS_LOOKUP, candidates: [OTHER_ADDRESS] });
+      }),
+    );
+
+    renderForm();
+    await user.click(screen.getByRole("button", { name: "住所を検索" }));
+    await user.click(screen.getByRole("button", { name: "保存する" }));
+    await act(async () => settle());
+
+    expect(updateProfileAction.mock.calls[0]?.[1].get("city")).toBe(PROFILE.city);
+    expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
   });
 
   it("送信中は押せなくなり、進行中であることを文言で示す", async () => {

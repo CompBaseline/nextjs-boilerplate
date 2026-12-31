@@ -61,7 +61,7 @@ export function ProfileForm({ prefectures, profile }: ProfileFormProps) {
   const prefecture = fields.fieldOf("prefecture");
 
   return (
-    <form action={formAction} className="flex max-w-2xl flex-col gap-8">
+    <form action={formAction} className="flex max-w-2xl flex-col gap-8" onSubmit={address.cancel}>
       <ViewerField />
       {state.status === "error" && state.formError !== null ? (
         <FormFeedback
