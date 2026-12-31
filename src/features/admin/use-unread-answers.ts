@@ -15,7 +15,8 @@ import type { RowActionAnswer } from "./use-row-action-state";
  * @param answers - 届いた結果。新しい順。`order` は、届くたびに大きくなる
  * @param place - いま見ている一覧の場所
  * @returns 出しておく結果（新しい順）と、いまの結果が一覧と一緒に表示されたことを知らせる関数。
- *   関数は、一覧が外れたことを知らせる関数を返す。結果が届くたびに替わるので、一覧はそのたびに呼ぶ
+ *   関数は、一覧が外れたことを知らせる関数を返す。一覧は `useLayoutEffect` にこの関数を渡し、依存にも
+ *   入れる。`useEffect` では、待機の境界が一覧を隠したことが伝わらない
  */
 export function useUnreadAnswers<S>(
   answers: readonly [RowActionAnswer<S>, ...RowActionAnswer<S>[]],

@@ -232,17 +232,20 @@ describe("CampaignSuspension", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("同じ場所で一覧が隠れている間に届いた失敗は、次に出た一覧から離れるまで、すべて残す", async () => {
+  it("同じ場所で一覧が隠れている間に場所が変わったら、隠れる前と後に届いた失敗を、次の一覧から離れるまで残す", async () => {
     const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
     const waiting = Promise.withResolvers<void>();
     onTestFinished(() => {
       resolve({ status: "idle" });
       waiting.resolve();
     });
-    const suspendAction = () => promise;
+    const suspendAction = vi
+      .fn<SuspendCampaignAction>(() => promise)
+      .mockResolvedValueOnce(unavailable());
     const { rerender } = render(suspendingPageOf("1", suspendAction));
 
     await suspend(SPRING);
+    await screen.findByText(/^SPRING2026 の停止の結果/);
     await suspend(SUMMER);
     rerender(suspendingPageOf("1", suspendAction, waiting.promise));
     expect(screen.getByText("読み込み中")).toBeInTheDocument();

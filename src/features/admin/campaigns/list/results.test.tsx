@@ -2,7 +2,7 @@
 
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Fragment, startTransition } from "react";
+import { Fragment, Profiler, type ReactNode, startTransition } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -252,30 +252,33 @@ describe("AdminCampaignResults", () => {
 
   it("停止の応答と一緒に、いまのページが最後のページを越えても、その失敗を移った先で出す", async () => {
     const { settle, suspendAction } = pendingSuspension();
-    const { rerender } = render(await renderResults({ page: 3 }, suspendAction));
+    const commits: { answered: boolean; listed: boolean }[] = [];
+    const record = () =>
+      commits.push({
+        answered: document.querySelector('[role="alert"]') !== null,
+        listed: document.querySelector("table") !== null,
+      });
+    const recorded = (results: ReactNode) => (
+      <Profiler id="results" onRender={record}>
+        {results}
+      </Profiler>
+    );
+    const { rerender } = render(recorded(await renderResults({ page: 3 }, suspendAction)));
 
     await suspendActive();
     getCampaignPage.mockResolvedValue(page([ACTIVE], 25));
     const past = await renderResults({ page: 3 }, suspendAction);
-    const seen: { answered: boolean; listed: boolean }[] = [];
-    const observer = new MutationObserver(() =>
-      seen.push({
-        answered: document.querySelector('[role="alert"]') !== null,
-        listed: document.querySelector("table") !== null,
-      }),
-    );
-    onTestFinished(() => observer.disconnect());
-    observer.observe(document.body, { childList: true, subtree: true });
+    commits.length = 0;
     await act(async () => {
-      startTransition(() => rerender(past));
+      startTransition(() => rerender(recorded(past)));
       settle();
     });
-    expect(seen.find(({ answered, listed }) => answered || !listed)).toEqual({
+    expect(commits.find(({ answered, listed }) => answered || !listed)).toEqual({
       answered: true,
       listed: false,
     });
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(`${ADMIN_CAMPAIGN_LIST_PATH}?page=2`);
-    rerender(await renderResults({ page: 2 }, suspendAction));
+    rerender(recorded(await renderResults({ page: 2 }, suspendAction)));
 
     expect(screen.getByRole("alert")).toHaveTextContent("WINTER2025");
   });
