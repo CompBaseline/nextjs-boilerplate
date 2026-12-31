@@ -1,10 +1,11 @@
 import { getCampaignPage } from "@/adapters/server/api/campaigns";
 import { toPageCount } from "@/model/pagination";
+import { MoveToLastPage } from "../../move-to-last-page";
 import { toPageLinks } from "../../page-window";
 import { OffsetPagination } from "../../ui/offset-pagination/offset-pagination";
-import type { SuspendCampaignAction } from "./form-state";
 import { type AdminCampaignListLocation, toCampaignListHref } from "./query";
 import { toAdminCampaignRows } from "./row";
+import { AdminCampaignListSkeleton } from "./ui/skeleton/skeleton";
 import { SuspendableCampaignList } from "./ui/suspendable-list/suspendable-list";
 
 /** `AdminCampaignResults` の props。 */
@@ -15,8 +16,6 @@ export type AdminCampaignResultsProps = {
   perPage: number;
   /** 状態の判定の基準にする時刻。 */
   now: Date;
-  /** 停止の送信先。 */
-  suspendAction: SuspendCampaignAction;
 };
 
 /**
@@ -29,17 +28,31 @@ export type AdminCampaignResultsProps = {
  * 渡し、「いま」も日時もブラウザで読み直させません。
  *
  * ページ数は全件数から導きます。契約が返すのは全件数で、何ページあるかは返しません
- * （[`toPageCount`](../../../../model/pagination.ts)）。
+ * （[`toPageCount`](../../../../model/pagination.ts)）。最後のページを越えた番号は、最後のページへ
+ * 移します。
  *
- * @param props - いま見ている場所・1 ページの件数・判定の基準時刻・停止の送信先
+ * @param props - いま見ている場所・1 ページの件数・判定の基準時刻
  */
-export async function AdminCampaignResults({
-  location,
-  now,
-  perPage,
-  suspendAction,
-}: AdminCampaignResultsProps) {
+export async function AdminCampaignResults({ location, now, perPage }: AdminCampaignResultsProps) {
   const page = await getCampaignPage({ page: location.page, perPage });
+
+  const pageCount = toPageCount(page.total, page.perPage);
+  /**
+   * いまの一覧の、指定したページの URL を組む。
+   *
+   * @param target - 移る先のページ番号
+   * @returns そのページの URL
+   */
+  const hrefOf = (target: number) => toCampaignListHref({ page: target });
+
+  if (location.page > pageCount) {
+    return (
+      <>
+        <MoveToLastPage href={hrefOf(pageCount)} />
+        <AdminCampaignListSkeleton />
+      </>
+    );
+  }
 
   return (
     <SuspendableCampaignList
@@ -47,12 +60,9 @@ export async function AdminCampaignResults({
       pagination={
         <OffsetPagination
           label="キャンペーン一覧のページ送り"
-          links={toPageLinks(location.page, toPageCount(page.total, page.perPage), (target) =>
-            toCampaignListHref({ page: target }),
-          )}
+          links={toPageLinks(location.page, pageCount, hrefOf)}
         />
       }
-      suspendAction={suspendAction}
     />
   );
 }

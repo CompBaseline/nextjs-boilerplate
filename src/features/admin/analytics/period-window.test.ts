@@ -54,6 +54,15 @@ describe("toPeriodWindow", () => {
     ).toEqual({ from: "2026-01-05", to: "2026-03-20" });
   });
 
+  it("range で開始日と終了日が同じなら、その 1 日を指す", () => {
+    expect(
+      toPeriodWindow(
+        { period: DASHBOARD_PERIOD.RANGE, from: "2026-01-05", to: "2026-01-05" },
+        NOON_IN_JST,
+      ),
+    ).toEqual({ from: "2026-01-05", to: "2026-01-05" });
+  });
+
   it("UTC では前日にあたる時刻でも Asia/Tokyo の暦日で解く", () => {
     expect(toPeriodWindow({}, new Date("2026-08-18T15:30:00Z"))).toEqual({
       from: "2026-08-19",

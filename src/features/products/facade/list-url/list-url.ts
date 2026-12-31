@@ -161,6 +161,9 @@ export function toProductListHref(selection: ProductListSelection): string {
  * 並べ替えの規則は {@link toProductListHref} と同じものです。取得の口へ渡す条件と、画面が指す
  * URL とで並べ方が違うと、同じ条件が別の文字列になり、取得結果を URL で見分けられなくなります。
  *
+ * 値の前後の空白は落とします。読む側（`model/search-params.ts`）も落とすので、残すと、移る先の URL と
+ * 届いた条件から組む URL が食い違います。
+ *
  * @param selection - クエリへ組む検索条件
  * @returns 並べ替え済みの `URLSearchParams`
  */
@@ -171,9 +174,12 @@ export function toProductListSearchParams(selection: ProductListSelection): URLS
     .sort((left, right) => left.localeCompare(right));
 
   for (const key of keys) {
-    for (const value of [...toSelectedValues(selection, key)].sort((left, right) =>
-      left.localeCompare(right),
-    )) {
+    const values = toSelectedValues(selection, key)
+      .map((value) => value.trim())
+      .filter((value) => value !== "")
+      .sort((left, right) => left.localeCompare(right));
+
+    for (const value of values) {
       params.append(key, value);
     }
   }

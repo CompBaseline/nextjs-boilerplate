@@ -1,3 +1,5 @@
+import type { z } from "zod";
+
 /** 送信を止めた理由。画面は、これで文を選ぶ。 */
 export type SubmissionStop =
   /** 画面を開いた人と、いまログインしている人が違う。 */
@@ -27,6 +29,20 @@ export type SubmissionStop =
   /** 記録がブラウザから届いていない。 */
   | "record-missing";
 
+/** 記録した内容。項目の名前と値の組。 */
+export type RecordContent = readonly (readonly [name: string, value: string])[];
+
+/** 画面へ見せる、記録した内容。 */
+export type DisclosedContent = {
+  /** 送った項目。 */
+  readonly content: RecordContent;
+  /** 送るときに画面に出ていた名前。残っていなければ空。 */
+  readonly labels: RecordContent;
+};
+
+/** 記録した内容を読む文にした、1 行。 */
+export type SubmissionTerm = { readonly term: string; readonly detail: string };
+
 /** 操作の、いまの状態。`marks` は、画面に見せた成立の照合値。 */
 export type SubmissionView = { readonly marks: readonly string[] } & (
   | { readonly state: "none" }
@@ -38,6 +54,8 @@ export type SubmissionView = { readonly marks: readonly string[] } & (
       readonly expired: boolean;
       /** 操作の相手。操作に相手が無ければ null。 */
       readonly target: string | null;
+      /** 記録した内容。画面へ見せない操作では省かれる。 */
+      readonly disclosed?: DisclosedContent;
     }
   | {
       /** 成立したが、画面にまだ見せていない。 */
@@ -59,6 +77,8 @@ export type ScreenContext = {
   readonly person: string;
   /** 画面が知っている成立の照合値。 */
   readonly known: readonly string[];
+  /** 結果の分からない送信の送り直しなら true。前の記録が残っていなければ、新しい送信にせず止める。 */
+  readonly isResend?: boolean;
 };
 
 /** 記録済みの送信 1 回を指す値。 */
@@ -80,6 +100,9 @@ export type ReserveReply<TState> =
   | { readonly status: "rejected"; readonly state: TState }
   | { readonly status: "reserved"; readonly ref: string; readonly attempt: string };
 
+/** サーバーが、この送信の記録を自分で片付けた印。記録の結果を返事に直す所だけが作る。 */
+type SubmissionSettled = true & z.$brand<"submissionSettled">;
+
 /** 送信への返事。 */
 export type SendReply<TState> =
   | StoppedReply
@@ -92,6 +115,8 @@ export type SendReply<TState> =
   | {
       readonly status: "failed";
       readonly state: TState;
+      /** 記録を片付けた印。在るときだけ、次は新しいキーの新しい送信になる。 */
+      readonly settled?: SubmissionSettled;
       /** 失敗した後の状態。変わっていなければ null。 */
       readonly view: SubmissionView | null;
     };

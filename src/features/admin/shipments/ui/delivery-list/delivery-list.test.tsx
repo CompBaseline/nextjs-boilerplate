@@ -113,6 +113,24 @@ describe("DeliveryListCard", () => {
     expect(screen.queryByRole("button", { name: "配達済みにする" })).not.toBeInTheDocument();
   });
 
+  it("並べ切れなかった注文があれば、何件並べ、どちら側が欠けているかを一覧の上で伝える", () => {
+    render(
+      <DeliveryListCard
+        deliverAction={deliverAction}
+        partial={true}
+        purchases={SHIPPED_PURCHASES}
+      />,
+    );
+
+    const notice = screen.getByText(
+      "発送済みの注文が多いため、新しい 2 件だけを古い順に並べています。これより古い注文は、ここに出ていません。",
+    );
+
+    expect(notice.compareDocumentPosition(screen.getByRole("list"))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
   it("a11y 自動検査に違反しない", async () => {
     const { container } = render(
       <DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />,

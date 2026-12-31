@@ -154,13 +154,15 @@ feature 側の `page-content` / `view` / `ui/skeleton` の分担は [features/RE
 
 - **`error.tsx` は文言を組まない。** production では Server Component から投げた本文が伏せられ、境界には
   `digest` しか渡らない。文言は分類ごとに `errors` のカタログから採り、`digest` は問い合わせ番号として
-  出す。表示と再試行の導線は `boundary-feedback.ts` が 1 か所で組む
+  出す。表示と再試行は `use-boundary-feedback.ts` が 1 か所で組み、framework の `retry` を受け取る。
+  `reset` は手元にあるもので描き直すだけになる
 - **`error.tsx` は同じ segment の `layout.tsx` を包まない。** 親の境界に任せると、失敗した子だけでなく
   親が置いたパンくずや導線まで一緒に消える。取得が 1 系統落ちただけで戻る導線ごと失う重さに合わない
   画面には、その画面の segment に境界を置く。置かないと `global-error.tsx` まで抜け、`html` / `body`
   からレンダリングし直した素の画面になる
 - **`global-error.tsx` は inline style だけで装飾する。** この境界が出るのは root layout ごと壊れたときで、
-  `globals.css` も design token も Provider も当てにできない。class に頼ると文字が読めない画面になり得る
+  `globals.css` も design token も Provider も当てにできない。class に頼ると文字が読めない画面になり得る。
+  残す状態が無いので、ボタンはどの失敗でもページを読み込み直す
 - **`not-found.tsx` は表示だけを持つ。** 文言はカタログから採り、戻る導線は上の階層へ 1 本だけ出す。
   「他人のもの」と「存在しないもの」は区別しない（[docs/rules.ja.md](../../docs/rules.ja.md#authorization)）。
   **`notFound()` を呼ぶ画面は、レイアウトシェルの内側に `not-found.tsx` を持つ segment の配下に置く。** `notFound()`
@@ -279,6 +281,7 @@ canonical を root に置かないのは、`alternates` が segment 単位で丸
 外から見た origin とインデックスの可否は環境変数で、[`env/README.md`](../../env/README.ja.md#boilerplate-導入時の変更点) が持ちます。`site.ts` が持つのは環境に依らない名乗りだけです。
 
 アプリを公開する前に、[`consent.tsx`](consent.tsx) の `POLICY_HREF` を配備先のプライバシーポリシーに合わせます。
+そのページではバナーを出しません。
 未設定の間、同意バナーはリンクを表示しません。
 同梱サンプルでは `(site-info)` の `/privacy` を使います。このページはサンプルと一緒に削除されます。 <!-- sample:line -->
 
@@ -336,7 +339,7 @@ canonical を root に置かないのは、`alternates` が segment 単位で丸
   拒まれた理由がその画面でしか言えないとき（バージョンの競合、進行中の関連が残っている）だけ画面固有の文言を
   当てます。成立した後にどこへ送るかは 3 通りです:
   - **`redirect()` で一覧へ送る** —— 同じ画面に留まると押し直しが二重の作成・二重の更新になり、成立した
-    後なので取り消せないとき
+    後なので取り消せないとき。送信中に閉じるのを断る確認の中から送る場合は、成功を返し、画面が `router.replace` で移る —— 応答待ちに戻る操作をすると `redirect` は捨てられるが、返した値は届くため
   - **`refresh()` で取り直させて留まる** —— 成立した行が一覧に残ると、押せば必ず競合になる操作が
     並び続けるとき。途中で打ち切っても 1 件でも通ったら取り直させます（打ち切りの理由を伝えることと、
     成立した分を一覧へ映すことは別の話）

@@ -19,9 +19,12 @@ describe("toStatusEmphasis", () => {
     expect(toStatusEmphasis(PURCHASE_STATUS.CANCELED)).toBe(BADGE_VARIANT.DESTRUCTIVE);
   });
 
-  it("進行中の状態は secondary で示す", () => {
-    expect(toStatusEmphasis(PURCHASE_STATUS.SHIPPED)).toBe(BADGE_VARIANT.SECONDARY);
-    expect(toStatusEmphasis(PURCHASE_STATUS.PAID)).toBe(BADGE_VARIANT.SECONDARY);
+  it.each(
+    Object.entries(PURCHASE_STATUS).filter(
+      ([name]) => !["COMPLETED", "DELIVERED", "CANCELED"].includes(name),
+    ),
+  )("終端でも取り消しでもない %s は、進行中として secondary で示す", (_name, statusCode) => {
+    expect(toStatusEmphasis(statusCode)).toBe(BADGE_VARIANT.SECONDARY);
   });
 
   // ----- 異常系 -----

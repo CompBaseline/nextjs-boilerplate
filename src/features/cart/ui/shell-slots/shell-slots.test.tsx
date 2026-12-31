@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { viewersToSend } from "@/components/viewer-boundary.fixture";
@@ -36,14 +37,18 @@ vi.mock("@/logging/logging.server", async (importOriginal) => ({
 vi.mock("@/capabilities/use-media-query", () => ({ useMediaQuery }));
 
 import { CART, EMPTY_CART } from "@/features/cart/cart.fixture";
+import { CartClearRequestProvider } from "@/features/cart/clear-request";
 import { useCartStore } from "@/stores/cart-store";
 
-import { CartHeaderSlot, CartPanelSlot } from "./shell-slots";
+import { CartClearSlot, CartHeaderSlot, CartPanelSlot } from "./shell-slots";
 
 // カートの中身は `next/dynamic` で読まれる。先に解決しておかないと、要素を待つ時間の中に module の
 // 読み込みが入る（`docs/testing-conventions.md#rendering-a-tree-that-contains-nextdynamic`）。
 beforeAll(async () => {
-  await import("@/features/cart/ui/contents/contents");
+  await Promise.all([
+    import("@/features/cart/ui/contents/contents"),
+    import("@/features/cart/ui/clear-dialog/clear-dialog"),
+  ]);
 });
 
 beforeEach(() => {
@@ -115,5 +120,28 @@ describe("CartPanelSlot", () => {
     const { container } = render(await CartPanelSlot());
 
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("CartClearSlot", () => {
+  it("求められるまでは何も出さない", () => {
+    const { container } = render(<CartClearSlot />, { wrapper: CartClearRequestProvider });
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("脇のカートから求められたら、画面を開いた人の値を載せた確認を出す", async () => {
+    const panel = await CartPanelSlot();
+    render(
+      <CartClearRequestProvider>
+        {panel}
+        <CartClearSlot />
+      </CartClearRequestProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "カートを空にする" }));
+
+    expect(await screen.findByRole("alertdialog")).toHaveAccessibleName("カートを空にしますか？");
+    expect([...new Set(viewersToSend())]).toEqual([SCREEN_PERSON.reference]);
   });
 });

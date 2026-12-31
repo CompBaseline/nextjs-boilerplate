@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
-
 import { Button } from "@/components/design-system/action/button/button";
+import { ScrollArea } from "@/components/design-system/container/scroll-area/scroll-area";
 import {
   Sheet,
   SheetContent,
@@ -58,6 +58,28 @@ function countActive(selection: ProductListSelection): number {
 }
 
 /**
+ * 組み立てた条件を確定する操作。その条件に一致する件数を添える。
+ *
+ * @remarks
+ * 件数は、これが描かれている間だけ数えます。
+ */
+function ConfirmButton({
+  onConfirm,
+}: {
+  /** 押したときに呼ぶ。 */
+  onConfirm: () => void;
+}) {
+  const { draft } = useProductFilterDraft();
+  const { count } = useFilteredCount(draft);
+
+  return (
+    <Button onClick={onConfirm} type="button">
+      {count === undefined ? "この条件で見る" : `この条件で見る（該当件数 ${count} 件）`}
+    </Button>
+  );
+}
+
+/**
  * 脇に領域を持てない幅での絞り込み。overlay の中で条件を組み、まとめて確定する。
  *
  * @remarks
@@ -76,7 +98,6 @@ export function ProductFilterSheet({
 
   const [open, setOpen] = useState(false);
   const { draft, pending, change, clear, applyInPlace } = useProductFilterDraft();
-  const { count } = useFilteredCount(draft);
   const appliedHref = toProductListHref(selection);
   const [knownHref, setKnownHref] = useState(appliedHref);
 
@@ -108,18 +129,20 @@ export function ProductFilterSheet({
           <SheetTitle>絞り込み</SheetTitle>
           <SheetDescription>条件を選んでから、下の操作で一覧に反映します。</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4">
+        <ScrollArea
+          aria-label="絞り込みの条件"
+          className="min-h-16 flex-1 overscroll-auto px-4"
+          tabIndex={-1}
+        >
           <ProductFilterFields
             categories={categories}
             categoryLimit={categoryLimit}
             draft={draft}
             onChange={change}
           />
-        </div>
+        </ScrollArea>
         <SheetFooter>
-          <Button onClick={confirm} type="button">
-            {count === undefined ? "この条件で見る" : `この条件で見る（該当件数 ${count} 件）`}
-          </Button>
+          <ConfirmButton onConfirm={confirm} />
           <Button onClick={clear} type="button" variant="outline">
             条件をすべて外す
           </Button>

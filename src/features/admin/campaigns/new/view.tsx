@@ -2,9 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { HeldNotice } from "@/components/app-starter/held-notice/held-notice";
 import { Button } from "@/components/design-system/action/button/button";
+import {
+  restartOnNextRender,
+  useScreenRestarts,
+} from "@/components/design-system/navigation/screen-link/use-screen-restarts";
 import { useHeldSubmission } from "@/components/use-held-submission";
 import { idleActionState } from "@/model/action-state";
 import {
@@ -16,13 +20,12 @@ import type { ConflictMeaning } from "@/model/idempotency-key";
 import { failuresOf, fieldMessagesOf, resendResultOf } from "../../confirmation-feedback";
 import type { CouponDiscountField, CouponDiscountValues } from "../../coupon-discount";
 import type { CouponScopeValues } from "../../coupon-scope";
-import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
+import { ADMIN_CAMPAIGN_LIST_PATH, ADMIN_CAMPAIGN_NEW_PATH } from "../../paths";
 import { CouponDiscountFields } from "../../ui/coupon-discount-fields/coupon-discount-fields";
 import { CouponScopeFields } from "../../ui/coupon-scope-fields/coupon-scope-fields";
 import type { AdminSelectOption } from "../../ui/select-field/select-field";
 import { AdminTextField } from "../../ui/text-field/text-field";
 import { useUnsavedChanges } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
-import { useActionResultFreshness } from "../../use-action-result-freshness";
 import { useProductCandidates } from "../../use-product-candidates";
 import { campaignContentOf, campaignValuesOf } from "./campaign-content";
 import { closesConfirmation } from "./campaign-feedback";
@@ -44,6 +47,7 @@ import { CampaignConfirmDialog } from "./ui/confirm-dialog/confirm-dialog";
 import { CampaignLimitFields } from "./ui/limit-fields/limit-fields";
 import { CampaignPeriodFields } from "./ui/period-fields/period-fields";
 import { useCampaignValues } from "./use-campaign-values";
+import { useHeldConfirmation } from "./use-held-confirmation";
 
 const LOCKED_MESSAGE =
   "前回の定義の結果が分かるまで、内容は変えられません。同じ内容でもう一度定義してください。";
@@ -66,8 +70,9 @@ export type AdminCampaignCreateViewProps = {
  * キャンペーンを定義する画面の、唯一の client island。
  *
  * @remarks
- * **送信の状態・冪等キー・打っている値をここだけが持ちます。** 確認の面は送るときにここの値を
- * 載せ直し、弾かれたときは結果がここへ返ります。
+ * **送信の状態・冪等キー・打っている値は、この内側のフォームだけが持ちます。** 確認の面は送るときに
+ * その値を載せ直し、弾かれたときは結果がそこへ返ります。定義した後にこの画面へ戻るか、画面を開いた人が
+ * 替わると、フォームを作り直し、空の欄から始めます。
  *
  * **冪等キーと控えは {@link useHeldSubmission} が持ちます。** 結果が定まらない失敗の後は欄を止め、同じ
  * 内容の再送だけを受け付けます。別の内容を同じキーで送ると、接続先が拒むためです。その再送への
@@ -76,15 +81,22 @@ export type AdminCampaignCreateViewProps = {
  * 画面が何を約束するかは
  * [機能要件](../../../../../docs/spec/route/admin/campaigns/new/page.function.md)と[画面要件](../../../../../docs/spec/route/admin/campaigns/new/page.screen.md)。
  *
+ * @param props - {@link AdminCampaignCreateViewProps} を参照。
  * @see Storybook `Page/Admin/Campaigns/New`
  */
-export function AdminCampaignCreateView({
-  categoryOptions,
-  createAction,
-  seat,
-}: AdminCampaignCreateViewProps) {
+export function AdminCampaignCreateView(props: AdminCampaignCreateViewProps) {
+  const restarts = useScreenRestarts(ADMIN_CAMPAIGN_NEW_PATH);
+
+  return <CampaignForm key={`${restarts}:${props.seat.person}`} {...props} />;
+}
+
+/**
+ * キャンペーンを定義するフォーム。送信の状態・冪等キー・打っている値を持つ。
+ *
+ * @param props - {@link AdminCampaignCreateViewProps} を参照。
+ */
+function CampaignForm({ categoryOptions, createAction, seat }: AdminCampaignCreateViewProps) {
   const idPrefix = useId();
-  const router = useRouter();
   const deliver = useCallback(
     (delivery: HeldDelivery) =>
       createAction(
@@ -98,39 +110,44 @@ export function AdminCampaignCreateView({
     operation: CAMPAIGN_DEFINE_OPERATION,
     seat,
     conflict: CREATE_CONFLICT,
+    keepsCompleted: true,
     deliver,
   });
-  const { fill, outcomeOpen, send, state } = held;
-  const isBlocked = held.isPending || held.isChecking || held.isUnverifiable;
+  const { earlierCompletions, fill, outcomeOpen, send, state } = held;
   const result = outcomeOpen
     ? resendResultOf<void, CreateCampaignField>(state, CAMPAIGN_RESEND_CONFLICT_MESSAGE)
     : state;
-  const [confirming, setConfirming] = useState(false);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const [seenFill, setSeenFill] = useState(fill);
   const [productKeyword, setProductKeyword] = useState("");
   const values = useCampaignValues();
   const productCandidates = useProductCandidates(productKeyword);
-  const { dismiss, dismissed, resultIsNew } = useActionResultFreshness(state);
+  const isRefilled = seenFill !== fill;
+  const restored = fill?.content ?? null;
+  const refill = restored === null ? "emptied" : "restored";
+  const dialog = useHeldConfirmation({ held, result, refill: isRefilled ? refill : null });
+  const { dismissResult: dismiss, isOpen, markSent, open } = dialog;
+  const isSavedAway = dialog.hasReturned && earlierCompletions > 0;
+  const isSaved = useSaved({
+    isCompleted: state.status === "success" || isSavedAway,
+    isGivenUp: isRefilled && restored === null && !held.isAway,
+  });
+  const isWaiting = held.isPending || isSaved;
+  const isLocked = isWaiting || held.isChecking || held.isUnverifiable;
 
-  useUnsavedChanges(values.dirty);
-
-  const [seenFill, setSeenFill] = useState(fill);
-
-  if (seenFill !== fill) {
+  if (isRefilled) {
     setSeenFill(fill);
-    setConfirming(false);
 
-    const restored = fill?.content ?? null;
-    if (restored === null) values.reset();
-    else values.replace(campaignValuesOf(restored));
+    if (restored === null) {
+      values.reset();
+      setProductKeyword("");
+    } else {
+      values.replace(campaignValuesOf(restored));
+    }
   }
 
-  if (confirming && held.isUnverifiable) setConfirming(false);
-
-  // 結果が返った描画の中で閉じる。effect にすると、閉じる前の描画が一度挟まり、欄に誤りが
-  // 出ているのに確認が開いたまま見える。
-  if (resultIsNew && closesConfirmation(result)) {
-    setConfirming(false);
-  }
+  useUnsavedChanges(values.dirty && !isSaved);
+  useMoveToList(isSaved);
 
   const { own, setDiscount, setOwn, setScope, touch, touchAll } = values;
 
@@ -160,22 +177,16 @@ export function AdminCampaignCreateView({
   );
 
   const openConfirmation = useCallback(() => {
-    if (touchAll()) {
-      dismiss();
-      setConfirming(true);
-    }
-  }, [dismiss, touchAll]);
+    if (touchAll()) open();
+  }, [open, touchAll]);
 
-  const define = useCallback(
-    () =>
-      send(campaignContentOf({ own, discount: values.discount, scope: values.scope }), {
-        onCompleted: () => router.push(ADMIN_CAMPAIGN_LIST_PATH),
-      }),
-    [own, router, send, values.discount, values.scope],
-  );
-  const closeConfirmation = useCallback(() => setConfirming(false), []);
+  const define = useCallback(() => {
+    markSent();
 
-  const shown = dismissed ? null : result;
+    return send(campaignContentOf({ own, discount: values.discount, scope: values.scope }));
+  }, [markSent, own, send, values.discount, values.scope]);
+
+  const shown = dialog.isResultDismissed ? null : result;
   const messages = fieldMessagesOf(values.errors, shown);
   const categoryName =
     categoryOptions.find((option) => option.value === values.scope.categoryId)?.label ?? "";
@@ -192,11 +203,11 @@ export function AdminCampaignCreateView({
           ...held,
           state: noticeStateOf(shown),
         }}
-        isCovered={confirming}
+        isCovered={isOpen}
       />
       {outcomeOpen ? <p className="text-muted-foreground text-sm">{LOCKED_MESSAGE}</p> : null}
       <form {...held.formProps} aria-label="キャンペーンの定義" className="outline-hidden">
-        <fieldset className="grid gap-8" disabled={isBlocked || outcomeOpen}>
+        <fieldset className="grid gap-8" disabled={isLocked || outcomeOpen}>
           <div className="sm:max-w-md">
             <AdminTextField
               controlId={`${idPrefix}code`}
@@ -240,7 +251,7 @@ export function AdminCampaignCreateView({
         </fieldset>
       </form>
       <div className="flex flex-wrap items-center gap-3">
-        <Button aria-disabled={isBlocked} onClick={openConfirmation} type="button">
+        <Button aria-disabled={isLocked} onClick={openConfirmation} ref={openerRef} type="button">
           内容を確認する
         </Button>
         <Button asChild variant="ghost">
@@ -251,12 +262,66 @@ export function AdminCampaignCreateView({
         confirmation={confirmation}
         failures={shown === null ? [] : failuresOf(shown, closesConfirmation)}
         formAction={define}
-        onDismiss={closeConfirmation}
-        open={confirming}
+        onDismiss={dialog.close}
+        open={isOpen}
+        openerRef={openerRef}
         outcomeOpen={outcomeOpen}
+        pending={isWaiting}
       />
     </div>
   );
+}
+
+/**
+ * この画面で送った定義が成立したかを覚える。
+ *
+ * @param isCompleted - 成立の答えが届いたか、戻った後に成立していたと分かったか
+ * @param isGivenUp - 見えている間に中身を手放し、空の欄から始めるか
+ * @returns 成立したか
+ */
+function useSaved({
+  isCompleted,
+  isGivenUp,
+}: {
+  readonly isCompleted: boolean;
+  readonly isGivenUp: boolean;
+}): boolean {
+  const [isSaved, setIsSaved] = useState(false);
+
+  if (isSaved && isGivenUp) setIsSaved(false);
+  else if (!isSaved && isCompleted) setIsSaved(true);
+
+  return isSaved;
+}
+
+/**
+ * 定義が成立したら、一覧へ 1 回だけ移す。
+ *
+ * @param isSaved - この画面で送った定義が成立したか
+ */
+function useMoveToList(isSaved: boolean): void {
+  const router = useRouter();
+  const hasMovedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isSaved) {
+      hasMovedRef.current = false;
+      return;
+    }
+
+    /** 一覧へ 1 回だけ移す。戻るや進むでほかの画面へ向かっていれば、またこの画面が見えるまで移さない。 */
+    const moveToList = () => {
+      if (hasMovedRef.current || window.location.pathname !== ADMIN_CAMPAIGN_NEW_PATH) return;
+
+      hasMovedRef.current = true;
+      restartOnNextRender(ADMIN_CAMPAIGN_NEW_PATH);
+      router.replace(ADMIN_CAMPAIGN_LIST_PATH);
+    };
+    moveToList();
+    window.addEventListener("popstate", moveToList);
+
+    return () => window.removeEventListener("popstate", moveToList);
+  }, [isSaved, router]);
 }
 
 /**

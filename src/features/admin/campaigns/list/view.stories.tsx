@@ -34,6 +34,7 @@ import { toCampaignListHref } from "./query";
 import type { AdminCampaignRow } from "./row";
 import { AdminCampaignListSkeleton } from "./ui/skeleton/skeleton";
 import { SuspendableCampaignList } from "./ui/suspendable-list/suspendable-list";
+import { CampaignSuspension } from "./ui/suspension/suspension";
 import { AdminCampaignListView } from "./view";
 
 const NAV_GROUPS: readonly AdminShellNavGroup[] = [
@@ -117,16 +118,17 @@ function list({
   suspendAction?: SuspendCampaignAction;
 } = {}) {
   return (
-    <SuspendableCampaignList
-      items={items}
-      pagination={
-        <OffsetPagination
-          label="キャンペーン一覧のページ送り"
-          links={toPageLinks(page, pageCount, (target) => toCampaignListHref({ page: target }))}
-        />
-      }
-      suspendAction={suspendAction}
-    />
+    <CampaignSuspension place={String(page)} suspendAction={suspendAction}>
+      <SuspendableCampaignList
+        items={items}
+        pagination={
+          <OffsetPagination
+            label="キャンペーン一覧のページ送り"
+            links={toPageLinks(page, pageCount, (target) => toCampaignListHref({ page: target }))}
+          />
+        }
+      />
+    </CampaignSuspension>
   );
 }
 
@@ -222,7 +224,14 @@ export const Loading: Story = {
 export const FetchError: Story = {
   render: () => (
     <ContentContainer className="py-8">
-      <AdminScreenError message={getDefaultErrorMeta(ErrorKind.INTERNAL).message} onRetry={noop} />
+      <AdminScreenError
+        error={{
+          kind: "server",
+          message: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
+          retryable: true,
+        }}
+        onRetry={noop}
+      />
     </ContentContainer>
   ),
   globals: { viewport: { value: "desktop", isRotated: false } },

@@ -2,7 +2,7 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import {
@@ -53,6 +53,25 @@ function scrollTo(element: HTMLElement, top: number): void {
   // **ここは `user-event` を使いません。**スクロールは押す・打つといった入力ではなく、
   // 位置が変わったという通知そのものです。
   fireEvent.scroll(element);
+}
+
+/** このケースの間だけ、scroll が止まったことを知らせないブラウザーにする。 */
+function hideScrollEnd(): void {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "onscrollend");
+
+  if (original === undefined) {
+    throw new Error("jsdom が onscrollend を持っていません");
+  }
+
+  Reflect.deleteProperty(HTMLElement.prototype, "onscrollend");
+  onTestFinished(() => {
+    Object.defineProperty(HTMLElement.prototype, "onscrollend", original);
+  });
+}
+
+/** 動き続けていた scroll が、いまの位置で止まったことを知らせる。 */
+function endScroll(element: HTMLElement): void {
+  fireEvent(element, new Event("scrollend"));
 }
 
 /** 寸法の変化を、その要素を見張っている ResizeObserver だけへ通知する。 */
@@ -109,7 +128,10 @@ beforeAll(() => {
   Object.defineProperty(Element.prototype, "scrollTo", {
     configurable: true,
     value(this: HTMLElement, options: ScrollToOptions) {
-      this.scrollTop = options.top ?? 0;
+      // 滑らかな移動は呼んだ時点では進まない。途中の位置と停止は、各ケースが知らせる。
+      if (options.behavior !== "smooth") {
+        this.scrollTop = options.top ?? 0;
+      }
     },
   });
 
@@ -146,10 +168,18 @@ beforeEach(() => {
   resizeObservers = [];
 });
 
-function Fixture({ autoFollow }: { autoFollow?: boolean }) {
+function Fixture({
+  autoFollow,
+  scrollEdgeThreshold,
+  viewportKey,
+}: {
+  autoFollow?: boolean;
+  scrollEdgeThreshold?: number;
+  viewportKey?: string;
+}) {
   return (
-    <MessageScroller autoFollow={autoFollow}>
-      <MessageScrollerViewport aria-label="やり取り">
+    <MessageScroller autoFollow={autoFollow} scrollEdgeThreshold={scrollEdgeThreshold}>
+      <MessageScrollerViewport aria-label="やり取り" key={viewportKey}>
         <MessageScrollerContent>
           <p>1 件目</p>
           <p>2 件目</p>
@@ -193,15 +223,88 @@ describe("MessageScroller", () => {
     expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
   });
 
-  it("末尾へ戻す操作で末尾まで戻り、操作が消える", async () => {
+  it("末尾へ戻す操作を押すと、末尾に着くまでの途中でも着いた後でも操作が現れない", async () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+
+    await userEvent.click(screen.getByRole("button", { name: "最新へ移動" }));
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+
+    scrollTo(viewport, 400);
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+
+    scrollTo(viewport, maxScrollTop(viewport));
+    endScroll(viewport);
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+  });
+
+  it("末尾へ戻す操作は、滑らかに末尾まで動かすよう求める", async () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+    const requested = vi.spyOn(viewport, "scrollTo");
+
+    await userEvent.click(screen.getByRole("button", { name: "最新へ移動" }));
+
+    expect(requested).toHaveBeenCalledExactlyOnceWith({ behavior: "smooth", top: CONTENT_HEIGHT });
+  });
+
+  it("末尾へ戻す途中で上へ動かすと、操作が再び現れる", async () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+    await userEvent.click(screen.getByRole("button", { name: "最新へ移動" }));
+
+    scrollTo(viewport, 400);
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+    scrollTo(viewport, 300);
+
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("末尾へ戻す途中で止まると、操作が再び現れる", async () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+    await userEvent.click(screen.getByRole("button", { name: "最新へ移動" }));
+
+    scrollTo(viewport, 400);
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+    endScroll(viewport);
+
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("末尾へ戻す操作を押すと、focus をスクロールする枠へ移す", async () => {
     render(<Fixture />);
     const viewport = getViewport();
     scrollTo(viewport, 0);
 
     await userEvent.click(screen.getByRole("button", { name: "最新へ移動" }));
 
-    expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
-    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+    expect(viewport).toHaveFocus();
+  });
+
+  it("操作に focus を置いたまま自分で末尾まで動かしても、focus をスクロールする枠へ移す", () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+    act(() => screen.getByRole("button", { name: "最新へ移動" }).focus());
+
+    scrollTo(viewport, maxScrollTop(viewport));
+
+    expect(viewport).toHaveFocus();
+  });
+
+  it("操作に focus が無ければ、操作が消えても focus を動かさない", () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+
+    scrollTo(viewport, maxScrollTop(viewport));
+
+    expect(document.body).toHaveFocus();
   });
 
   it("末尾にいる間は内容が増えても末尾へ追従する", () => {
@@ -323,6 +426,93 @@ describe("MessageScroller", () => {
     expect(viewport.scrollTop).toBe(before);
   });
 
+  it("autoFollow を切った構成では、内容が伸びて末尾から離れると末尾へ戻す操作を出す", () => {
+    render(<Fixture autoFollow={false} />);
+    const viewport = getViewport();
+    scrollTo(viewport, maxScrollTop(viewport));
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+
+    act(() => growContent(viewport, 500));
+
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("autoFollow を切った構成で末尾へ戻す途中に内容が伸びても、止まるまで操作が現れない", async () => {
+    render(<Fixture autoFollow={false} />);
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+    await userEvent.click(screen.getByRole("button", { name: "最新へ移動" }));
+    scrollTo(viewport, 400);
+
+    act(() => growContent(viewport, 500));
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+
+    endScroll(viewport);
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("止まったことを知らせないブラウザーでは、末尾へ戻す途中に内容が伸びると操作が再び現れる", async () => {
+    hideScrollEnd();
+    render(<Fixture autoFollow={false} />);
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+    await userEvent.click(screen.getByRole("button", { name: "最新へ移動" }));
+
+    const formerEnd = maxScrollTop(viewport);
+
+    act(() => growContent(viewport, 500));
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+
+    scrollTo(viewport, formerEnd);
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("末尾へ戻す途中で枠が作り直されても、内容が伸びて末尾から離れると操作が現れる", async () => {
+    const { rerender } = render(<Fixture autoFollow={false} viewportKey="before" />);
+    scrollTo(getViewport(), 0);
+    await userEvent.click(screen.getByRole("button", { name: "最新へ移動" }));
+
+    rerender(<Fixture autoFollow={false} viewportKey="after" />);
+    act(() => growContent(getViewport(), 500));
+
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("scrollEdgeThreshold までの隔たりは末尾とみなし、越えると末尾へ戻す操作を出す", () => {
+    render(<Fixture scrollEdgeThreshold={40} />);
+    const viewport = getViewport();
+
+    scrollTo(viewport, maxScrollTop(viewport) - 40);
+    expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+
+    scrollTo(viewport, maxScrollTop(viewport) - 41);
+    expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  });
+
+  it("追従している間は、末尾へ届かない下方向の移動を挟んでも追従を続ける", () => {
+    render(<Fixture />);
+    const viewport = getViewport();
+    metricsOf(viewport).scrollHeight += 500;
+
+    scrollTo(viewport, 900);
+    act(() => growContent(viewport, 500));
+
+    expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+  });
+
+  it("呼び出し元の onScroll も呼ぶ", () => {
+    const onScroll = vi.fn();
+    render(
+      <MessageScroller>
+        <MessageScrollerViewport aria-label="やり取り" onScroll={onScroll} />
+      </MessageScroller>,
+    );
+
+    scrollTo(getViewport(), 0);
+
+    expect(onScroll).toHaveBeenCalledTimes(1);
+  });
+
   it("末尾へ戻す操作の文言を呼び出し元が置き換えられる", () => {
     render(
       <MessageScroller>
@@ -409,6 +599,24 @@ describe("MessageScroller", () => {
 
     expect(viewportRef.current).toBe(getViewport());
     expect(contentElement).toBe(screen.getByRole("log"));
+  });
+
+  it("呼び出し元の ref へ末尾へ戻す操作の要素を渡す", () => {
+    const buttonRef: { current: HTMLButtonElement | null } = { current: null };
+    render(
+      <MessageScroller>
+        <MessageScrollerViewport aria-label="やり取り" />
+        <MessageScrollerButton ref={buttonRef} />
+      </MessageScroller>,
+    );
+
+    scrollTo(getViewport(), 0);
+
+    expect(buttonRef.current).toBe(screen.getByRole("button", { name: "最新へ移動" }));
+
+    scrollTo(getViewport(), maxScrollTop(getViewport()));
+
+    expect(buttonRef.current).toBeNull();
   });
 
   it("MessageScroller の外で subcomponent を使うと知らせる", () => {

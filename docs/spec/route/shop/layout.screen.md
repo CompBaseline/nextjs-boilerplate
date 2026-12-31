@@ -62,6 +62,10 @@ hydration would move the width of an already-rendered body afterwards.
 - On opening, focus goes to the drawer itself: what is read out starts from 「カート」 ("Cart"), and when it holds items that can be bought, the next Tab reaches 「購入手続きへ」 ("Proceed to checkout"). On closing, it returns to the element the user was on before opening
 - How many items it holds is added to the description of the opened contents
 
+## Emptying the Cart
+
+**The confirmation for emptying the cart belongs to the frame, not to the sidebar or the drawer.** While sending, it cannot be closed. If it fails after the user has moved to another screen of the shop, the confirmation opens there with the reason, over whatever is open; the drawer does not open again.
+
 ## Links Shown in the Contents
 
 The primary is 「購入手続きへ」 ("Proceed to checkout") and the secondary is 「カートを見る」 ("View cart") (`/cart`).

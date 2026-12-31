@@ -3,8 +3,12 @@ import { ErrorKind } from "@/errors/error-kind";
 
 import { COUPONS_PATH } from "./backend";
 import {
+  BULK_ISSUE_SCREEN,
   CLAIM_SCREEN,
   expect,
+  holdSubmission,
+  ISSUE_SCREEN,
+  issue,
   noticeOf,
   ORDER_SCREEN,
   openAnother,
@@ -74,6 +78,40 @@ test("結果の分からない注文は、確かめて断られても残り、�
   const report = await backend.report();
   expect(report.completed).toHaveLength(1);
   expect(new Set(report.sent.map(({ key }) => key)).size).toBe(1);
+});
+
+test("結果の分からない一括発行は、開き直しても条件を出し、確かめると同じ内容を同じキーで送る", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  const category = "食品";
+  await signInAs(BULK_ISSUE_SCREEN.role);
+  await backend.plan({ refuse: 503 });
+  await page.goto(BULK_ISSUE_SCREEN.path);
+  await issue(page, "全員へ発行する", category);
+  const unknown = noticeOf(page, "前の一括発行の結果を確認できていません。");
+  await expect(unknown).toBeVisible({ timeout: 30_000 });
+  const before = (await backend.report()).sent.length;
+  expect(before).toBeGreaterThan(0);
+
+  await backend.plan({});
+  await page.goto(BULK_ISSUE_SCREEN.path);
+  await expect(unknown).toContainText("前の一括発行の条件");
+  await expect(unknown).toContainText(`カテゴリ：${category}`);
+  await visibleButton(page, "前の一括発行の結果を確かめる").click();
+  await expect(visibleText(page, BULK_ISSUE_SCREEN.confirmed)).toBeVisible();
+
+  const { completed, sent } = await backend.report();
+  expect(completed).toHaveLength(1);
+  expect(sent.length).toBeGreaterThan(before);
+  expect(new Set(sent.map(({ key }) => key)).size).toBe(1);
+  expect(new Set(sent.map(({ body }) => body)).size).toBe(1);
+  expect(JSON.parse(completed[0]?.body ?? "")).toEqual({
+    discount: { kind: "flat", value: "5.00" },
+    scope: { kind: "category", targetId: "0195f0c2-2000-7000-9000-000000000002" },
+    expiresAt: "2030-12-31T14:00:00.000Z",
+  });
 });
 
 for (const screen of SCREENS) {
@@ -284,3 +322,38 @@ test("一覧を読めないときも前の受け取りの案内は残り、再�
   await expect(page.getByRole("textbox", { name: "キャンペーンコード" })).toBeVisible();
   await expect(noticeOf(page, unknown)).toBeVisible();
 });
+
+for (const { screen, send } of [
+  { screen: ISSUE_SCREEN, send: "発行する" },
+  { screen: BULK_ISSUE_SCREEN, send: "全員へ発行する" },
+]) {
+  test(`${screen.noun}: 前の${screen.noun}を確かめている間は送る操作を押せず、成立していれば確認が閉じる`, async ({
+    page,
+    backend,
+    signInAs,
+  }) => {
+    const dialog = page.getByRole("alertdialog");
+    const sending = dialog.getByRole("button", { name: send, exact: true });
+    await signInAs(screen.role);
+    await backend.plan({ refuse: 503 });
+    await page.goto(screen.path);
+    await screen.submit(page);
+    const confirm = dialog.getByRole("button", { name: `前の${screen.noun}の結果を確かめる` });
+    await expect(confirm).toBeVisible({ timeout: 30_000 });
+    await expect(sending).toBeEnabled();
+
+    await backend.plan({});
+    const held = await holdSubmission(page, screen);
+    await confirm.click();
+    await held.reserve.arrived;
+    await expect(sending).toBeDisabled();
+    await held.reserve.release();
+    await held.send.arrived;
+    await expect(sending).toBeDisabled();
+
+    await held.send.release();
+    await expect(dialog).toBeHidden();
+    await expect(visibleText(page, screen.confirmed)).toBeVisible();
+    expect((await backend.report()).completed).toHaveLength(1);
+  });
+}

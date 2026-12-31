@@ -1,117 +1,39 @@
 "use client";
 
-import { useActionState } from "react";
-import { useFormStatus } from "react-dom";
+import { useRef } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
 } from "@/components/design-system/action/button/button.definition";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/design-system/overlay/alert-dialog/alert-dialog";
-import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
-import { idleActionState } from "@/model/action-state";
-import { hasOpenSubmission } from "@/model/open-submission";
-import { type CartActionState, clearCartAction } from "../../actions";
-import { CART_TARGET } from "../../cart-target";
-import { CartActionError } from "../action-error/action-error";
 
-const CONFIRM_LABEL = "カートを空にする";
-const PENDING_LABEL = "空にしています…";
+import { useCartClearing } from "../../use-cart-clearing";
+import { CartClearDialog } from "../clear-dialog/clear-dialog";
 
 /**
- * 確認 dialog の中の実行ボタン。
- *
- * @remarks
- * 送信中の見せ方は `Button`（`pending`）が持ちます。
- */
-function ClearSubmit() {
-  const { pending } = useFormStatus();
-
-  return (
-    <Button
-      pending={pending}
-      pendingLabel={PENDING_LABEL}
-      type="submit"
-      variant={BUTTON_VARIANT.DESTRUCTIVE}
-    >
-      {CONFIRM_LABEL}
-    </Button>
-  );
-}
-
-/**
- * 確認 dialog の中身。
- *
- * @remarks
- * **送信の状態をここで持ちます。** dialog を閉じると Radix がこの木ごと外すので、開き直した
- * ときに前回の失敗が残りません。外側で持つと、何も送っていない dialog が前回の文言を出します。
- */
-function ClearDialogBody() {
-  const viewer = useViewerValue();
-  const [state, formAction] = useActionState<CartActionState, FormData>(
-    clearCartAction,
-    idleActionState(),
-  );
-
-  return (
-    <form action={formAction}>
-      <ViewerField />
-      <AlertDialogHeader>
-        <AlertDialogTitle>カートを空にしますか？</AlertDialogTitle>
-        <AlertDialogDescription>
-          入っている商品をすべて取り除きます。元に戻すには、同じ商品をもう一度カートへ
-          入れ直すことになります。
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <div className="mt-4 empty:hidden">
-        <CartActionError
-          isOutcomeOpen={hasOpenSubmission(state, viewer, CART_TARGET)}
-          state={state}
-          title="カートを空にできませんでした"
-        />
-      </div>
-      <AlertDialogFooter className="mt-6">
-        <AlertDialogCancel type="button">キャンセル</AlertDialogCancel>
-        <ClearSubmit />
-      </AlertDialogFooter>
-    </form>
-  );
-}
-
-/**
- * カートの明細をすべて取り除く操作。
- *
- * @remarks
- * 確認は `AlertDialogAction` ではなく form の submit で行います（約束は
- * [spec](../../../../../docs/spec/route/shop/cart/page.screen.md#how-operations-look)）。失敗の文言も
- * dialog の内側に置きます —— 開いているあいだ外側は overlay の背後で `aria-hidden` となり、
- * **支援技術からも届きません**。
+ * カートの画面で、明細をすべて取り除く操作。押すと確認を開く。
  *
  * @see Storybook `Features/Cart/ClearButton`
  */
 export function CartClearButton() {
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const clearing = useCartClearing(openerRef);
+
   return (
     <div className="flex flex-col gap-2">
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button className="w-full" size={BUTTON_SIZE.SMALL} variant={BUTTON_VARIANT.GHOST}>
-            {CONFIRM_LABEL}
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <ClearDialogBody />
-        </AlertDialogContent>
-      </AlertDialog>
+      <Button
+        aria-haspopup="dialog"
+        className="w-full"
+        onClick={clearing.open}
+        ref={openerRef}
+        size={BUTTON_SIZE.SMALL}
+        type="button"
+        variant={BUTTON_VARIANT.GHOST}
+      >
+        カートを空にする
+      </Button>
+      <CartClearDialog clearing={clearing} />
     </div>
   );
 }

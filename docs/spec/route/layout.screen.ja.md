@@ -37,6 +37,9 @@ header も footer も持たない ——それらは route group ごとのレイ
 **読み込み直後には出ない。** ブラウザー側で同意状態を読み終えてから現れる（理由は
 [`layout.function.md`](layout.function.ja.md)）。
 
+**導線の行き先の画面では出ない。** 次の画面で再び現れる（理由は [`layout.function.md`](layout.function.ja.md) の
+「選び終えるまで尋ね続ける」）。
+
 ## 関連
 
 - 実装 `src/app/layout.tsx` / `src/app/consent.tsx`

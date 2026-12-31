@@ -1,11 +1,26 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createRef } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { type ChangeEvent, createRef, useCallback, useState } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { KeepCheckedInput } from "./keep-checked-input";
+
+function Notice({ onChange }: { onChange: () => void }) {
+  const [checked, setChecked] = useState(false);
+  const change = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onChange();
+      setChecked(event.currentTarget.checked);
+    },
+    [onChange],
+  );
+
+  return <KeepCheckedInput aria-label="通知" checked={checked} onChange={change} type="checkbox" />;
+}
 
 describe("KeepCheckedInput", () => {
   it("受け取った属性で input を描き、form のリセットの後も入れた状態を残す", async () => {
@@ -40,5 +55,22 @@ describe("KeepCheckedInput", () => {
     unmount();
 
     expect(callback).toHaveBeenLastCalledWith(null);
+  });
+
+  it("画面がつながる前に入れた選択を残し、onChange を 1 回だけ届ける", async () => {
+    const change = vi.fn();
+    const field = <Notice onChange={change} />;
+    const container = document.body.appendChild(document.createElement("div"));
+    container.append(
+      ...new DOMParser().parseFromString(renderToString(field), "text/html").body.childNodes,
+    );
+    onTestFinished(() => container.remove());
+
+    screen.getByRole("checkbox", { name: "通知" }).click();
+    const root = await act(async () => hydrateRoot(container, field));
+    onTestFinished(() => act(() => root.unmount()));
+
+    expect(change).toHaveBeenCalledOnce();
+    expect(screen.getByRole("checkbox", { name: "通知" })).toBeChecked();
   });
 });

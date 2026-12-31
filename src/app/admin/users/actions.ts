@@ -19,6 +19,7 @@ import {
   toReserveReply,
   toSendReply,
   UNREADABLE,
+  withoutView,
 } from "@/app/recorded-submission";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -249,11 +250,12 @@ export async function sendIssueAction(
   if (stopped !== null) return stopped;
 
   const refusal = await refusalOf(screenPath);
-  if (refusal !== null) return { status: "failed", state: refusal, view: null };
   if (recorded === null) return UNREADABLE;
 
   const result = await sendRecorded<IssueCouponState>(COUPON_ISSUE, recorded, {
     run: async (send, content) => {
+      if (refusal !== null) return refusal;
+
       const issue = parseIssueContent(content);
       if (issue === null) {
         reportUnsentFailure(COUPON_ISSUE.name, new Error("記録した内容を読めません"));
@@ -276,7 +278,9 @@ export async function sendIssueAction(
     },
   });
 
-  return toSendReply(result, ISSUE_CONFLICT, screenPath);
+  const reply = toSendReply(result, ISSUE_CONFLICT, screenPath);
+
+  return refusal === null ? reply : withoutView(reply);
 }
 
 /**

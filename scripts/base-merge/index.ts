@@ -7,6 +7,7 @@
 // ベースの解き方・rebase しないこと・拒む状態・終わり方は [README](README.md) が持つ。
 // ベースの判定は [base-branch](../base-branch/README.md) と共有する。
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
 import { selectLatestReleaseLine } from "../base-branch/resolve.js";
 import { errorMessage } from "../lib/error-message.js";
@@ -15,12 +16,14 @@ import {
   type CommandOutcome,
   conflictedPaths,
   invalidArguments,
+  isBaselineStale,
   isDryRun,
   judgeMergeEnd,
   readPullRequestBase,
   readRefPresence,
   refuseDirtyTree,
   refuseProtectedBranch,
+  STALE_BASELINE_MESSAGE,
 } from "./resolve.js";
 
 /** 実状態を問い合わせるリモート。 */
@@ -28,6 +31,9 @@ const REMOTE = "origin";
 
 /** リリースラインだけを引く参照の glob。 */
 const RELEASE_REFS = "refs/heads/release/*";
+
+/** 基準画像のサブモジュールの位置。 */
+const BASELINE_PATH = "baseline/images";
 
 /** git 1 回あたりの上限。ネットワーク越しなので余裕を持たせる。 */
 const TIMEOUT_MS = 60_000;
@@ -125,9 +131,28 @@ function merge(ref: string): void {
     }
   }
 
+  if (end.exitCode !== 2 && hasStaleBaseline()) {
+    console.error(STALE_BASELINE_MESSAGE);
+  }
+
   console.error(`終了理由: ${end.reason}`);
   // `process.exit` で終えると、パイプへ書きかけのパスが失われ得る。
   process.exitCode = end.exitCode;
+}
+
+/**
+ * 手元の基準画像が、取り込んだ後の指し先とずれているかを調べる。
+ *
+ * @returns ずれていれば true。置き場を取り込んでいなければ false
+ */
+function hasStaleBaseline(): boolean {
+  // 取り込んでいない置き場で git を走らせると、親のリポジトリの HEAD が返る。
+  if (!existsSync(`${BASELINE_PATH}/.git`)) return false;
+
+  const staged = attempt("git", ["ls-files", "--stage", "--", BASELINE_PATH]);
+  const head = attempt("git", ["-C", BASELINE_PATH, "rev-parse", "--verify", "HEAD"]);
+
+  return isBaselineStale(staged.stdout, head.succeeded ? head.stdout.trim() : null);
 }
 
 /**

@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { attempting } from "@/adapters/server/http/submission-tally.fixture";
 import { createAppError } from "@/errors/app-error";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
+import { hasOpenSubmission } from "@/model/open-submission";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
@@ -56,7 +58,11 @@ describe("cancelPurchaseAction", () => {
   it("受け取った購入コードの購入を取り消す", async () => {
     await cancelPurchaseAction(idleActionState(), transitionForm());
 
-    expect(cancelMyPurchase).toHaveBeenCalledWith(SCREEN_PERSON, PURCHASE_CODE);
+    expect(cancelMyPurchase).toHaveBeenCalledWith(
+      SCREEN_PERSON,
+      PURCHASE_CODE,
+      expect.any(Function),
+    );
   });
 
   it("成立したら、その購入の詳細を取り直させる", async () => {
@@ -115,6 +121,43 @@ describe("cancelPurchaseAction", () => {
 
     expect(refresh).not.toHaveBeenCalled();
   });
+
+  it("結果の分からない送信を対象の購入に残し、次の送信が断られても残す", async () => {
+    cancelMyPurchase
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(
+        attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+      );
+
+    const open = await cancelPurchaseAction(idleActionState(), transitionForm());
+    const state = await cancelPurchaseAction(open, transitionForm());
+
+    expect(hasOpenSubmission(open, SCREEN_PERSON.reference, PURCHASE_CODE)).toBe(true);
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PURCHASE_CODE)).toBe(true);
+  });
+
+  it("初めての送信が断られたら、結果の分からないものとして残さない", async () => {
+    cancelMyPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
+
+    const state = await cancelPurchaseAction(idleActionState(), transitionForm());
+
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PURCHASE_CODE)).toBe(false);
+  });
+
+  it("結果の分からない送信の後に成立したら、残さない", async () => {
+    cancelMyPurchase
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(undefined, "sent", "completed"));
+
+    const open = await cancelPurchaseAction(idleActionState(), transitionForm());
+    const state = await cancelPurchaseAction(open, transitionForm());
+
+    expect(state.status).toBe("success");
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PURCHASE_CODE)).toBe(false);
+  });
 });
 
 describe("payPurchaseAction", () => {
@@ -122,7 +165,7 @@ describe("payPurchaseAction", () => {
   it("受け取った購入コードの購入を支払う", async () => {
     await payPurchaseAction(idleActionState(), transitionForm());
 
-    expect(payMyPurchase).toHaveBeenCalledWith(SCREEN_PERSON, PURCHASE_CODE);
+    expect(payMyPurchase).toHaveBeenCalledWith(SCREEN_PERSON, PURCHASE_CODE, expect.any(Function));
   });
 
   it("成立したら、その購入の詳細を取り直させる", async () => {
@@ -172,5 +215,42 @@ describe("payPurchaseAction", () => {
     );
     expect(redirect).toHaveBeenCalledOnce();
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("結果の分からない送信を対象の購入に残し、次の送信が断られても残す", async () => {
+    payMyPurchase
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(
+        attempting(createAppError(ErrorKind.PERMISSION_DENIED), "sent", "refused"),
+      );
+
+    const open = await payPurchaseAction(idleActionState(), transitionForm());
+    const state = await payPurchaseAction(open, transitionForm());
+
+    expect(hasOpenSubmission(open, SCREEN_PERSON.reference, PURCHASE_CODE)).toBe(true);
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.PERMISSION_DENIED });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PURCHASE_CODE)).toBe(true);
+  });
+
+  it("初めての送信が断られたら、結果の分からないものとして残さない", async () => {
+    payMyPurchase.mockImplementationOnce(
+      attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
+    );
+
+    const state = await payPurchaseAction(idleActionState(), transitionForm());
+
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PURCHASE_CODE)).toBe(false);
+  });
+
+  it("結果の分からない送信の後に成立したら、残さない", async () => {
+    payMyPurchase
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(undefined, "sent", "completed"));
+
+    const open = await payPurchaseAction(idleActionState(), transitionForm());
+    const state = await payPurchaseAction(open, transitionForm());
+
+    expect(state.status).toBe("success");
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, PURCHASE_CODE)).toBe(false);
   });
 });

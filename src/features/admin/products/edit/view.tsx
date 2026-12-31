@@ -194,7 +194,12 @@ export function AdminProductEditView({
           />
         </TabsClientContent>
         <TabsClientContent forceMount={true} hidden={section !== "publish"} value="publish">
-          <ProductPublishSection form={values} idPrefix={idPrefix} statusOptions={statusOptions} />
+          <ProductPublishSection
+            form={values}
+            idPrefix={idPrefix}
+            savedPublishedAt={product.publishedAt}
+            statusOptions={statusOptions}
+          />
         </TabsClientContent>
       </TabsClient>
 

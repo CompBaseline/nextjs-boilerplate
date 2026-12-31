@@ -11,9 +11,14 @@ import { failedActionState, idleActionState, succeededActionState } from "@/mode
 import { withOpenSubmission } from "@/model/open-submission.fixture";
 import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
+import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
-import type { UpdateProductAction } from "../form-state";
+import type {
+  ProductImageUploadState,
+  UpdateProductAction,
+  UploadProductImageAction,
+} from "../form-state";
 import { PRODUCT_VERSION_CONFLICT_MESSAGE } from "../form-state";
 import { AdminProductEditView } from "./view";
 
@@ -75,7 +80,7 @@ const PRODUCT: Product = {
   stockWarningThreshold: 3,
   status: { id: toProductStatusId("status-1"), name: "在庫あり" },
   category: { id: toProductCategoryId("category-1"), name: "電子機器" },
-  publishedAt: new Date("2026-08-07T09:00:00.000Z"),
+  publishedAt: new Date("2026-08-07T09:00:12.345Z"),
   discontinuedAt: null,
   imagePaths: ["products/saved.png"],
   version: 4,
@@ -86,7 +91,10 @@ const SAVED_IMAGES = [{ imagePath: "products/saved.png", url: "/saved.png" }];
 const idle = () => Promise.resolve(idleActionState<void>());
 const uploaded = () => Promise.resolve(succeededActionState("products/uploaded.png"));
 
-function renderView(updateAction: UpdateProductAction = idle) {
+function renderView(
+  updateAction: UpdateProductAction = idle,
+  uploadAction: UploadProductImageAction = uploaded,
+) {
   return render(
     <UnsavedChangesGuard>
       <AdminProductEditView
@@ -96,7 +104,7 @@ function renderView(updateAction: UpdateProductAction = idle) {
         savedImages={SAVED_IMAGES}
         statusOptions={STATUS_OPTIONS}
         updateAction={updateAction}
-        uploadAction={uploaded}
+        uploadAction={uploadAction}
       />
     </UnsavedChangesGuard>,
     { wrapper: ScreenPersonBoundary },
@@ -149,6 +157,52 @@ describe("AdminProductEditView", () => {
       ["4", "ワイヤレスイヤホン"],
       ["4", "ワイヤレスイヤホン"],
     ]);
+  });
+
+  it("どの観点も開かずに送っても、対象とすべての項目が載る", async () => {
+    const update = vi.fn<UpdateProductAction>(idle);
+    renderView(update);
+
+    await userEvent.click(screen.getByRole("button", { name: "更新する" }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+
+    expect(Object.fromEntries(update.mock.calls[0]?.[1] ?? [])).toEqual({
+      [VIEWER_FIELD]: SCREEN_PERSON.reference,
+      id: PRODUCT.id,
+      version: "4",
+      name: "ワイヤレスイヤホン",
+      price: "19.99",
+      stockWarningThreshold: "3",
+      categoryId: "category-1",
+      description: "<p>説明</p>",
+      images: "products/saved.png",
+      statusId: "status-1",
+      publishedAt: "2026-08-07T18:00",
+      publishedAtInstant: "2026-08-07T09:00:12.345Z",
+    });
+  });
+
+  it("画像を送り終えるまでと、送れなかった画像があるあいだは、更新できない", async () => {
+    const sending = Promise.withResolvers<ProductImageUploadState>();
+    renderView(idle, () => sending.promise);
+    const submit = screen.getByRole("button", { name: "更新する" });
+
+    await userEvent.click(screen.getByRole("tab", { name: "画像" }));
+    await userEvent.upload(
+      screen.getByLabelText(/商品の画像/),
+      new File(["x"], "cover.png", { type: "image/png" }),
+    );
+
+    expect(submit).toBeDisabled();
+
+    await act(async () => sending.resolve(failedActionState({ formError: "断られた" })));
+
+    expect(screen.getByText("断られた")).toBeInTheDocument();
+    expect(submit).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "cover.png を取り消す" }));
+
+    expect(submit).toBeEnabled();
   });
 
   it("読み込んだ時点の版を送信へ載せる", () => {

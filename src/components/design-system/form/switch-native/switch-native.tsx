@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@/components/cn";
 
+import { EarlyChoiceInput } from "../early-choice-input";
 import { KeepCheckedInput } from "../keep-checked-input";
 import { SWITCH_SIZE, type SwitchSize } from "./switch-native.definition";
 
@@ -41,7 +42,7 @@ export function SwitchNative({
   size = SWITCH_SIZE.DEFAULT,
   ...props
 }: SwitchNativeProps) {
-  const Input = props.checked === undefined ? "input" : KeepCheckedInput;
+  const Input = props.checked === undefined ? EarlyChoiceInput : KeepCheckedInput;
 
   return (
     <Input

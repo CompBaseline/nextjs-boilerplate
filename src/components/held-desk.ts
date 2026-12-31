@@ -97,6 +97,12 @@ export type HeldDeskOptions<T, TField extends string> = {
   readonly heldKey: string;
   readonly conflict: ConflictMeaning;
   readonly ports: HeldPorts;
+  /**
+   * 送信の成立を見せた後も、送った中身を画面に残すか。残した中身は、画面が隠れるか、読み直すときに捨てる。
+   *
+   * @defaultValue false
+   */
+  readonly keepsCompleted?: boolean;
   readonly onChange: (view: HeldView<T, TField>) => void;
 };
 
@@ -163,6 +169,7 @@ export function createHeldDesk<T, TField extends string>({
   heldKey,
   conflict,
   ports,
+  keepsCompleted = false,
   onChange,
 }: HeldDeskOptions<T, TField>): HeldDesk<T, TField> {
   let screen: HeldScreen = createHeldScreen("");
@@ -633,7 +640,14 @@ export function createHeldDesk<T, TField extends string>({
       heldLedger.stopWaiting(seal);
 
       return dispatch(
-        { type, seal, round, pair, isTold: heldLedger.isTold(seal) },
+        {
+          type,
+          seal,
+          round,
+          pair,
+          isTold: heldLedger.isTold(seal),
+          keepsContent: keepsCompleted,
+        },
         { seal, state },
         publish,
       );

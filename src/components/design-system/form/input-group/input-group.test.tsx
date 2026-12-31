@@ -112,6 +112,38 @@ describe("InputGroupAddon", () => {
     expect(screen.getByRole("textbox")).toHaveFocus();
   });
 
+  it("呼び出し元が data-slot を渡しても、addon から入力欄へ focus が移る", async () => {
+    render(
+      <InputGroup>
+        <InputGroupAddon>
+          <InputGroupText>単位</InputGroupText>
+        </InputGroupAddon>
+        <InputGroupInput aria-label="重さ" data-slot="weight" name="weight" />
+      </InputGroup>,
+    );
+
+    await userEvent.click(screen.getByText("単位"));
+
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    expect(screen.getByRole("textbox")).toHaveAttribute("data-slot", "input-group-control");
+  });
+
+  it("呼び出し元が data-slot を渡しても、addon から複数行の入力欄へ focus が移る", async () => {
+    render(
+      <InputGroup>
+        <InputGroupAddon align={INPUT_GROUP_ADDON_ALIGN.BLOCK_START}>
+          <InputGroupText>補足</InputGroupText>
+        </InputGroupAddon>
+        <InputGroupTextarea aria-label="備考" data-slot="note" name="note" rows={3} />
+      </InputGroup>,
+    );
+
+    await userEvent.click(screen.getByText("補足"));
+
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    expect(screen.getByRole("textbox")).toHaveAttribute("data-slot", "input-group-control");
+  });
+
   it("addon 内の button を押したときは入力欄へ focus を移さない", async () => {
     const handleClick = vi.fn();
     render(
@@ -199,6 +231,23 @@ describe("InputGroupButton", () => {
     await userEvent.click(screen.getByRole("button", { name: "検索" }));
 
     expect(submitted).toHaveBeenCalledWith({ keyword: "靴" });
+  });
+
+  it("button の中のアイコンを押しても、入力欄へ focus を移さない", async () => {
+    render(
+      <InputGroup>
+        <InputGroupInput aria-label="キーワード" name="keyword" />
+        <InputGroupAddon align={INPUT_GROUP_ADDON_ALIGN.INLINE_END}>
+          <InputGroupButton aria-label="入力を消去" size={INPUT_GROUP_BUTTON_SIZE.ICON_EXTRA_SMALL}>
+            <svg aria-hidden="true" data-testid="icon" viewBox="0 0 16 16" />
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>,
+    );
+
+    await userEvent.click(screen.getByTestId("icon"));
+
+    expect(screen.getByRole("button", { name: "入力を消去" })).toHaveFocus();
   });
 
   it("アイコンだけの button は aria-label をアクセシブルな名前にする", () => {

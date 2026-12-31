@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen, within } from "@testing-library/react";
 import Link from "next/link";
+import { createRef } from "react";
 import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 import { ApiErrorAlert, ApiErrorDialog } from "./api-error-feedback";
@@ -36,6 +37,34 @@ describe("ApiErrorAlert", () => {
     expect(alert.queryByRole("button", { name: "再試行" })).not.toBeInTheDocument();
   });
 
+  it("名指しする見出しを渡すと、発生場所に対応する見出しの代わりに出す", () => {
+    render(
+      <ApiErrorAlert
+        error={{ kind: "server", message: "本文" }}
+        title="記録を取得できませんでした"
+      />,
+    );
+
+    const alert = within(screen.getByRole("alert"));
+
+    expect(alert.getByText("記録を取得できませんでした")).toBeInTheDocument();
+    expect(alert.queryByText("処理に失敗しました")).not.toBeInTheDocument();
+  });
+
+  it("版が揃っていない失敗では、名指しする見出しを渡しても、失敗したとは言わない", () => {
+    render(
+      <ApiErrorAlert
+        error={{ kind: "stale", message: "本文" }}
+        title="記録を取得できませんでした"
+      />,
+    );
+
+    const alert = within(screen.getByRole("alert"));
+
+    expect(alert.getByText("表示が新しくなりました")).toBeInTheDocument();
+    expect(alert.queryByText("記録を取得できませんでした")).not.toBeInTheDocument();
+  });
+
   it("読み込み直しの実行中は、その旨を出して押せなくする", () => {
     render(
       <ApiErrorAlert
@@ -57,6 +86,19 @@ describe("ApiErrorAlert", () => {
     expect(within(screen.getByRole("alert")).getByText("処理に失敗しました")).toBeInTheDocument();
   });
 
+  it("受け取った ref を再試行のボタンに付ける", () => {
+    const retryRef = createRef<HTMLButtonElement>();
+    render(
+      <ApiErrorAlert
+        error={{ kind: "server", message: "失敗", retryable: true }}
+        onRetry={noop}
+        retryRef={retryRef}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "再試行" })).toBe(retryRef.current);
+  });
+
   it("API error と retry を表示する", () => {
     render(
       <ApiErrorAlert error={{ kind: "server", message: "失敗", retryable: true }} onRetry={noop} />,
@@ -64,6 +106,13 @@ describe("ApiErrorAlert", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("失敗");
     expect(screen.getByRole("button", { name: "再試行" })).toBeVisible();
     expect(screen.getByRole("alert")).toHaveClass("bg-destructive/10");
+  });
+
+  it("再試行できない失敗では、再試行の手続きを渡されてもボタンを出さない", () => {
+    render(<ApiErrorAlert error={{ kind: "server", message: "失敗" }} onRetry={noop} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("失敗");
+    expect(screen.queryByRole("button", { name: "再試行" })).not.toBeInTheDocument();
   });
 
   it("client error は warning として表示する", () => {
@@ -140,11 +189,12 @@ describe("ApiErrorDialog", () => {
     expect(screen.getByRole("link", { name: "ログイン" })).toBeVisible();
   });
 
-  it("再試行できない失敗では再試行ボタンを出さない", () => {
+  it("再試行できない失敗では、再試行の手続きを渡されてもボタンを出さない", () => {
     render(
       <ApiErrorDialog
         error={{ kind: "client", message: "入力を確認してください。" }}
         onOpenChange={noop}
+        onRetry={noop}
         open
       />,
     );

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CalendarDay } from "react-day-picker";
 import { describe, expect, it, vi } from "vitest";
@@ -9,6 +9,19 @@ import { axe } from "vitest-axe";
 import { Calendar, CalendarDayButton } from "./calendar";
 
 const calendarMonth = new Date(2026, 7, 1);
+
+/** 暦の日付で、その日の button を取り出す。 */
+function dayOf(isoDate: string): HTMLElement {
+  const found = screen
+    .getAllByRole("button")
+    .find((button) => button.getAttribute("data-day") === isoDate);
+
+  if (found === undefined) {
+    throw new Error(`${isoDate} の button が見つかりません。`);
+  }
+
+  return found;
+}
 
 describe("Calendar", () => {
   it("月の grid と日付を選択する操作を表示する", async () => {
@@ -89,6 +102,34 @@ describe("CalendarDayButton", () => {
       "data-day",
       "2026-08-02",
     );
+  });
+
+  it("矢印キーで、focus が隣の日と翌週の同じ曜日へ移る", async () => {
+    render(<Calendar defaultMonth={calendarMonth} mode="single" />);
+    act(() => dayOf("2026-08-10").focus());
+
+    await userEvent.keyboard("{ArrowRight}");
+    expect(dayOf("2026-08-11")).toHaveFocus();
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(dayOf("2026-08-18")).toHaveFocus();
+  });
+
+  it("範囲の端と中の日には、単独選択の印を付けない", () => {
+    render(
+      <Calendar
+        defaultMonth={calendarMonth}
+        mode="range"
+        selected={{ from: new Date(2026, 7, 9), to: new Date(2026, 7, 14) }}
+      />,
+    );
+
+    expect(dayOf("2026-08-09")).toHaveAttribute("data-range-start", "true");
+    expect(dayOf("2026-08-10")).toHaveAttribute("data-range-middle", "true");
+    expect(dayOf("2026-08-14")).toHaveAttribute("data-range-end", "true");
+    for (const isoDate of ["2026-08-09", "2026-08-10", "2026-08-14"]) {
+      expect(dayOf(isoDate)).not.toHaveAttribute("data-selected-single", "true");
+    }
   });
 
   it("選択した日を単独選択として印を付ける", () => {

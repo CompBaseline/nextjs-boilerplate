@@ -569,25 +569,34 @@ describe("cancelMyPurchase", () => {
   it("購入コードを載せた取り消しの要求を送る", async () => {
     const requests = serveWrite("patch", `${PURCHASE_URL}/cancel`, wireTransitioned);
 
-    await cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code);
+    await cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts);
 
     expect(requests[0]?.url).toBe(`${PURCHASES_URL}/${wireTransitioned.code}/cancel`);
     expect(requests[0]?.method).toBe("PATCH");
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("patch", `${PURCHASE_URL}/cancel`, wireTransitioned);
+
+    await cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   // ----- 異常系 -----
   it("いまの状態では通らない要求を、競合として返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/cancel`, 409);
 
-    expect(await kindOf(() => cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
-      ErrorKind.CONFLICT,
-    );
+    expect(
+      await kindOf(() => cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts)),
+    ).toBe(ErrorKind.CONFLICT);
   });
 
   it("路を畳む購入コードを、送らずに落とす", async () => {
     const requests = serveWrite("patch", `${PURCHASE_URL}/cancel`, wireTransitioned);
 
-    expect(await kindOf(() => cancelMyPurchase(SCREEN_PERSON, ".."))).toBe(
+    expect(await kindOf(() => cancelMyPurchase(SCREEN_PERSON, "..", ignoreAttempts))).toBe(
       ErrorKind.INVALID_ARGUMENT,
     );
     expect(requests).toHaveLength(0);
@@ -596,16 +605,18 @@ describe("cancelMyPurchase", () => {
   it("契約に無い形の応答を内層へ渡さない", async () => {
     serveWrite("patch", `${PURCHASE_URL}/cancel`, { ...wireTransitioned, totalAmount: "21287" });
 
-    expect(await kindOf(() => cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code))).toBe(
-      ErrorKind.INTERNAL,
-    );
+    expect(
+      await kindOf(() => cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts)),
+    ).toBe(ErrorKind.INTERNAL);
   });
 
   it("失敗しても送り直さず、冪等キーも載せない", async () => {
     const fresh = await loadWithFreshClient();
     const requests = serveStatus("patch", `${PURCHASE_URL}/cancel`, 503);
 
-    await expect(fresh.cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code)).rejects.toThrow();
+    await expect(
+      fresh.cancelMyPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts),
+    ).rejects.toThrow();
 
     expect(requests).toHaveLength(1);
     expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
@@ -624,17 +635,26 @@ describe("payMyPurchase", () => {
   it("購入コードを載せた支払いの要求を送る", async () => {
     const requests = serveWrite("patch", `${PURCHASE_URL}/pay`, wirePaid);
 
-    await payMyPurchase(SCREEN_PERSON, wirePaid.code);
+    await payMyPurchase(SCREEN_PERSON, wirePaid.code, ignoreAttempts);
 
     expect(requests[0]?.url).toBe(`${PURCHASES_URL}/${wirePaid.code}/pay`);
     expect(requests[0]?.method).toBe("PATCH");
+  });
+
+  it("対象の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveWrite("patch", `${PURCHASE_URL}/pay`, wirePaid);
+
+    await payMyPurchase(SCREEN_PERSON, wirePaid.code, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   // ----- 異常系 -----
   it("いまの状態では通らない要求を、競合として返す", async () => {
     serveStatus("patch", `${PURCHASE_URL}/pay`, 409);
 
-    expect(await kindOf(() => payMyPurchase(SCREEN_PERSON, wirePaid.code))).toBe(
+    expect(await kindOf(() => payMyPurchase(SCREEN_PERSON, wirePaid.code, ignoreAttempts))).toBe(
       ErrorKind.CONFLICT,
     );
   });
@@ -642,7 +662,7 @@ describe("payMyPurchase", () => {
   it("契約に無い形の応答を内層へ渡さない", async () => {
     serveWrite("patch", `${PURCHASE_URL}/pay`, { ...wirePaid, totalAmount: "21287" });
 
-    expect(await kindOf(() => payMyPurchase(SCREEN_PERSON, wirePaid.code))).toBe(
+    expect(await kindOf(() => payMyPurchase(SCREEN_PERSON, wirePaid.code, ignoreAttempts))).toBe(
       ErrorKind.INTERNAL,
     );
   });
@@ -651,7 +671,9 @@ describe("payMyPurchase", () => {
     const fresh = await loadWithFreshClient();
     const requests = serveStatus("patch", `${PURCHASE_URL}/pay`, 503);
 
-    await expect(fresh.payMyPurchase(SCREEN_PERSON, wireTransitioned.code)).rejects.toThrow();
+    await expect(
+      fresh.payMyPurchase(SCREEN_PERSON, wireTransitioned.code, ignoreAttempts),
+    ).rejects.toThrow();
 
     expect(requests).toHaveLength(1);
     expect(requests[0]?.headers.get("Idempotency-Key")).toBeNull();
@@ -809,26 +831,38 @@ describe("getShippedPurchases", () => {
     expect(query.get("statusCodes")).toBe("8");
     expect(query.get("includeOtherUsers")).toBe("true");
     expect(query.get("first")).toBe("50");
+    expect(query.has("after")).toBe(false);
+  });
+
+  it("続きは、前のページの鍵を添えて求める", async () => {
+    const requests = serveJson(PURCHASES_URL, wirePage);
+
+    await getShippedPurchases(50, "cursor-1");
+
+    expect(new URL(requests[0]?.url ?? "").searchParams.get("after")).toBe("cursor-1");
   });
 
   it("契約の 1 件を表示用の項目へ写す", async () => {
     serveJson(PURCHASES_URL, wirePage);
 
-    await expect(getShippedPurchases(50)).resolves.toEqual([
-      {
-        code: wireItem.code,
-        totalAmount: 123_456,
-        statusCode: 8,
-        statusName: "発送済み",
-        orderedAt: new Date("2026-08-07T00:00:00.000Z"),
-      },
-    ]);
+    await expect(getShippedPurchases(50)).resolves.toEqual({
+      items: [
+        {
+          code: wireItem.code,
+          totalAmount: 123_456,
+          statusCode: 8,
+          statusName: "発送済み",
+          orderedAt: new Date("2026-08-07T00:00:00.000Z"),
+        },
+      ],
+      nextCursor: "next",
+    });
   });
 
   it("配達を待っている注文が無いとき空の並びを返す", async () => {
     serveJson(PURCHASES_URL, { items: [], nextCursor: null, hasNext: false });
 
-    await expect(getShippedPurchases(50)).resolves.toEqual([]);
+    await expect(getShippedPurchases(50)).resolves.toEqual({ items: [], nextCursor: null });
   });
 
   // ----- 異常系 -----

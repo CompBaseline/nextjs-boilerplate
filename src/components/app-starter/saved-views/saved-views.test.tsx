@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { type SavedView, SavedViews } from "./saved-views";
@@ -55,6 +55,25 @@ async function openItem(menuItemName: string, triggerName = "自分の担当") {
   const menu = await openMenu(triggerName);
 
   await userEvent.click(within(menu).getByRole("menuitem", { name: menuItemName }));
+  await screen.findByRole(menuItemName === "削除" ? "alertdialog" : "dialog");
+}
+
+/** 入力の dialog に、閉じる動きを付ける。動きは終わらないので、閉じた後も DOM に残る。 */
+function animateNameDialog() {
+  const original = window.getComputedStyle.bind(window);
+  const spy = vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+    const style = original(element, pseudo);
+
+    if (element.getAttribute("role") === "dialog") {
+      Object.defineProperty(style, "animationName", {
+        get: () => element.getAttribute("data-state"),
+      });
+    }
+
+    return style;
+  });
+
+  onTestFinished(() => spy.mockRestore());
 }
 
 describe("SavedViews", () => {
@@ -168,30 +187,114 @@ describe("SavedViews", () => {
     expect(onCreate).not.toHaveBeenCalled();
   });
 
-  it("入力の途中で対象の条件が消えたときは名前を変えない", async () => {
+  it.each([
+    { item: "名前を変更", role: "dialog" },
+    { item: "削除", role: "alertdialog" },
+  ])("$item の途中で対象の条件が消えたら閉じ、戻って来ても開かない", async ({ item, role }) => {
+    const { onDelete, onRename, update } = renderSavedViews();
+
+    await openItem(item);
+    update({ views: [VIEWS[0]] });
+    await waitFor(() => expect(screen.queryByRole(role)).not.toBeInTheDocument());
+    update({ views: VIEWS });
+
+    expect(screen.queryByRole(role)).not.toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(onRename).not.toHaveBeenCalled();
+  });
+
+  it("名前の変更の途中で選択が別の条件に替わっても、選んだ条件の名前を変える", async () => {
     const { onRename, update } = renderSavedViews();
 
     await openItem("名前を変更");
-    update({ currentViewId: null, views: [VIEWS[0]] });
-    await userEvent.clear(screen.getByRole("textbox", { name: "名前" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "名前" }), "別名");
+    update({ currentViewId: "recent" });
+    const input = screen.getByRole("textbox", { name: "名前" });
+    expect(input).toHaveValue("自分の担当");
+    await userEvent.type(input, "（今週）");
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
 
-    expect(onRename).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(onRename).toHaveBeenCalledExactlyOnceWith("mine", "自分の担当（今週）");
   });
 
-  it("確認の途中で対象の条件が消えたときは削除しない", async () => {
+  it("削除の確認の途中で選択が別の条件に替わっても、選んだ条件を消す", async () => {
     const { onDelete, update } = renderSavedViews();
 
     await openItem("削除");
-    update({ currentViewId: null, views: [VIEWS[0]] });
-    await userEvent.click(
-      within(screen.getByRole("alertdialog")).getByRole("button", { name: "削除" }),
-    );
+    update({ currentViewId: "recent" });
+    const confirmation = screen.getByRole("alertdialog");
+    expect(confirmation).toHaveAccessibleDescription(expect.stringContaining("自分の担当"));
+    await userEvent.click(within(confirmation).getByRole("button", { name: "削除" }));
 
-    expect(onDelete).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith("mine");
+  });
+
+  it.each([
+    {
+      item: "名前を変更",
+      role: "dialog",
+      confirm: "保存",
+      callback: "onRename",
+      args: ["mine", "自分の担当"],
+    },
+    { item: "削除", role: "alertdialog", confirm: "削除", callback: "onDelete", args: ["mine"] },
+  ] as const)(
+    "$item を選んでから開くまでに選択が替わっても、選んだ条件を対象にする",
+    async ({ item, role, confirm, callback, args }) => {
+      const { update, ...callbacks } = renderSavedViews();
+      const menu = await openMenu("自分の担当");
+
+      fireEvent.click(within(menu).getByRole("menuitem", { name: item }));
+      expect(screen.queryByRole(role)).not.toBeInTheDocument();
+      update({ currentViewId: "recent" });
+      const opened = await screen.findByRole(role);
+      await userEvent.click(within(opened).getByRole("button", { name: confirm }));
+
+      expect(callbacks[callback]).toHaveBeenCalledExactlyOnceWith(...args);
+    },
+  );
+
+  it.each([
+    { item: "現在の条件を保存", title: "条件を保存", callback: "onCreate", other: "onRename" },
+    { item: "名前を変更", title: "条件の名前を変更", callback: "onRename", other: "onCreate" },
+  ] as const)(
+    "$item の入力が閉じる動きの間は、見出しを替えず、もう一度送信しても受け付けない",
+    async ({ item, title, callback, other }) => {
+      animateNameDialog();
+      const callbacks = renderSavedViews();
+
+      await openItem(item);
+      const dialog = screen.getByRole("dialog");
+      const input = within(dialog).getByRole("textbox", { name: "名前" });
+      await userEvent.type(input, "別名");
+      await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+      expect(dialog).toHaveAttribute("data-state", "closed");
+      expect(dialog).toHaveTextContent(title);
+      expect(input).toBeInTheDocument();
+      fireEvent.submit(input);
+
+      expect(callbacks[callback]).toHaveBeenCalledOnce();
+      expect(callbacks[other]).not.toHaveBeenCalled();
+    },
+  );
+
+  it("入力が閉じる動きの間に削除の確認を開いても、残った入力の送信で対象の名前を変えない", async () => {
+    animateNameDialog();
+    const { onCreate, onRename } = renderSavedViews();
+
+    await openItem("現在の条件を保存");
+    const dialog = screen.getByRole("dialog");
+    const input = within(dialog).getByRole("textbox", { name: "名前" });
+    await userEvent.type(input, "別名");
+    await userEvent.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+    // 閉じる動きの間は、入力の外が読み上げの対象から外れたままになる。
+    await userEvent.click(screen.getByRole("button", { name: "自分の担当", hidden: true }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "削除", hidden: true }));
+    await screen.findByRole("alertdialog", { hidden: true });
+    expect(input).toBeInTheDocument();
+    fireEvent.submit(input);
+
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(onRename).not.toHaveBeenCalled();
   });
 
   it("既定では条件を当てていない扱いにする", () => {
@@ -284,6 +387,34 @@ describe("SavedViews", () => {
 
     expect(onRename).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { item: "現在の条件を保存", role: "dialog" },
+    { item: "名前を変更", role: "dialog" },
+    { item: "削除", role: "alertdialog" },
+  ])("$item をやめると、focus が trigger へ戻る", async ({ item, role }) => {
+    renderSavedViews();
+
+    await openItem(item);
+    await userEvent.click(
+      within(screen.getByRole(role)).getByRole("button", { name: "キャンセル" }),
+    );
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "自分の担当" })).toHaveFocus());
+  });
+
+  it("名前の変更をやめた後に保存を開くと、名前は空から始まる", async () => {
+    renderSavedViews();
+
+    await openItem("名前を変更");
+    expect(screen.getByRole("textbox", { name: "名前" })).toHaveValue("自分の担当");
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "キャンセル" }),
+    );
+    await openItem("現在の条件を保存");
+
+    expect(screen.getByRole("textbox", { name: "名前" })).toHaveValue("");
   });
 
   it("a11y 自動検査に違反しない", async () => {

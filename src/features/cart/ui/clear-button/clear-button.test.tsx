@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { startTransition, useState } from "react";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
@@ -13,7 +15,9 @@ const { clearCartAction } = vi.hoisted(() => ({ clearCartAction: vi.fn() }));
 
 vi.mock("../../actions", () => ({ clearCartAction }));
 
+import type { CartActionState } from "../../actions";
 import { CART_TARGET } from "../../cart-target";
+import { CART_FOCUS_TARGET } from "../../focus-target";
 import { CartClearButton } from "./clear-button";
 
 async function open(user: ReturnType<typeof userEvent.setup>) {
@@ -25,6 +29,26 @@ async function open(user: ReturnType<typeof userEvent.setup>) {
 /** dialog の中の実行ボタン。開く前の trigger と名前が同じなので dialog の内側から引く。 */
 function confirmButton(dialog: HTMLElement) {
   return within(dialog).getByRole("button", { name: "カートを空にする" });
+}
+
+/** 成立と同時に、この操作が無くなる画面。 */
+function CartPage() {
+  const [isEmpty, setIsEmpty] = useState(false);
+
+  clearCartAction.mockImplementation(async () => {
+    startTransition(() => setIsEmpty(true));
+
+    return succeededActionState(undefined);
+  });
+
+  return (
+    <>
+      <button data-cart-focus={CART_FOCUS_TARGET.ENTRANCE} type="button">
+        カートを開く
+      </button>
+      {isEmpty ? null : <CartClearButton />}
+    </>
+  );
 }
 
 beforeEach(() => {
@@ -79,15 +103,11 @@ describe("CartClearButton", () => {
     expect(clearCartAction).toHaveBeenCalledOnce();
   });
 
-  it("送信中は押せなくなり、進行中であることを文言で示す", async () => {
+  it("送信中は押せず、閉じられず、進行中であることを文言で示し、成立したら閉じる", async () => {
     const user = userEvent.setup();
-    let settle: (() => void) | undefined;
-
-    clearCartAction.mockReturnValue(
-      new Promise((resolve) => {
-        settle = () => resolve(succeededActionState(undefined));
-      }),
-    );
+    const { promise, resolve } = Promise.withResolvers<CartActionState>();
+    onTestFinished(() => resolve(succeededActionState(undefined)));
+    clearCartAction.mockReturnValue(promise);
 
     render(<CartClearButton />);
     const dialog = await open(user);
@@ -97,12 +117,24 @@ describe("CartClearButton", () => {
 
     expect(pending).toHaveAttribute("aria-disabled", "true");
 
-    settle?.();
-    await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "カートを空にする" })).not.toHaveAttribute(
-        "aria-disabled",
-      ),
-    );
+    expect(within(dialog).getByRole("button", { name: "キャンセル" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+
+    await act(async () => resolve(succeededActionState(undefined)));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("成立して、この操作が画面から無くなったら、カートの入口へ focus を移す", async () => {
+    const user = userEvent.setup();
+
+    render(<CartPage />);
+    await user.click(confirmButton(await open(user)));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "カートを空にする" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "カートを開く" })).toHaveFocus());
   });
 
   it("失敗したとき、利用者が見ている場所へ理由を出す", async () => {
@@ -138,6 +170,29 @@ describe("CartClearButton", () => {
     const reopened = await open(user);
 
     expect(within(reopened).queryByText("カートを空にできませんでした")).not.toBeInTheDocument();
+  });
+
+  it("画面を離れた後に失敗が届いたら確認を開き直し、やめるとこの操作へ戻す", async () => {
+    const user = userEvent.setup();
+    const { promise, resolve } = Promise.withResolvers<CartActionState>();
+    onTestFinished(() => resolve(succeededActionState(undefined)));
+    clearCartAction.mockReturnValue(promise);
+
+    render(<CartClearButton />);
+    await user.click(confirmButton(await open(user)));
+    act(() => overlayHistoryStore.dismissAll());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await act(async () => resolve(failedActionState({ formError: "応答がありません。" })));
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(within(dialog).getByText("応答がありません。")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "カートを空にする" })).toHaveFocus(),
+    );
   });
 
   it("送信していない間は失敗の文言を出さない", () => {

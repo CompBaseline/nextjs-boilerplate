@@ -28,6 +28,10 @@ When what is listed is not everything, the description says so. Cutting it silen
 The confirmation explains that closure is irreversible, that an in-progress purchase prevents closure, and that
 related data may take time to update after success. A rejection due to an in-progress purchase gets a dedicated message.
 
+**While sending, the confirmation cannot be closed.** If the user has moved to another screen and it fails, the confirmation is open with the reason when they come back.
+
+**When the outcome is not known (a temporary failure or a lost response), the heading says that the result could not be confirmed.** It may have gone through, so the screen does not say that it failed.
+
 ## Responsive Layout
 
 | Width | The two reading cards | Operation row |

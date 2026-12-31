@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -24,6 +25,22 @@ class IntersectionObserverStub {
   }
 }
 
+/**
+ * 幅 300 の slide が横に並んだ矩形を全要素へ与え、寄せた量を記録する。
+ *
+ * @returns 寄せる操作の記録
+ */
+function watchFromMount() {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const isSlide = this.matches('[data-slot="carousel-item"]');
+    const position = isSlide ? [...(this.parentElement?.children ?? [])].indexOf(this) : 0;
+
+    return new DOMRect(position * 300, 0, 300, 300);
+  });
+
+  return vi.spyOn(Element.prototype, "scrollBy").mockImplementation(() => {});
+}
+
 describe("ProductGallery", () => {
   beforeEach(() => {
     vi.stubGlobal("IntersectionObserver", IntersectionObserverStub);
@@ -31,6 +48,7 @@ describe("ProductGallery", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("渡された URL で画像を出す", () => {
@@ -87,6 +105,52 @@ describe("ProductGallery", () => {
     expect(within(middle).getByRole("link", { name: "次へ" })).toBeVisible();
     expect(within(last).getByRole("link", { name: "前へ" })).toBeVisible();
     expect(within(last).queryByRole("link", { name: "次へ" })).not.toBeInTheDocument();
+  });
+
+  it("前へと次へは、隣の画像を指す", () => {
+    render(<ProductGallery imageUrls={THREE_IMAGE_URLS} productName={PRODUCT_NAME} />);
+    const slideOf = (position: number) => screen.getByRole("group", { name: `${position} / 3` });
+    const targetOf = (position: number, name: string) => {
+      const link = within(slideOf(position)).getByRole("link", { name });
+
+      return document.querySelector(link.getAttribute("href") ?? "");
+    };
+
+    expect(targetOf(1, "次へ")).toBe(slideOf(2));
+    expect(targetOf(2, "前へ")).toBe(slideOf(1));
+    expect(targetOf(2, "次へ")).toBe(slideOf(3));
+    expect(targetOf(3, "前へ")).toBe(slideOf(2));
+  });
+
+  it.each([
+    { left: 0, position: 1, url: THREE_IMAGE_URLS[0] },
+    { left: 300, position: 2, url: THREE_IMAGE_URLS[1] },
+    { left: 600, position: 3, url: THREE_IMAGE_URLS[2] },
+  ])("$position 枚目を拡大すると、拡大版もその画像から始まる", async ({ left, position, url }) => {
+    render(<ProductGallery imageUrls={THREE_IMAGE_URLS} productName={PRODUCT_NAME} />);
+
+    const trigger = within(screen.getByRole("group", { name: `${position} / 3` })).getByRole(
+      "button",
+      { name: `${PRODUCT_NAME}を拡大する` },
+    );
+    const scrollBy = watchFromMount();
+
+    expect(within(trigger).getByRole("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining(encodeURIComponent(url)),
+    );
+
+    await userEvent.click(trigger);
+
+    const viewer = within(screen.getByRole("dialog"));
+    const slide = viewer.getByRole("group", { name: `${position} / 3` });
+
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ left });
+    expect(scrollBy.mock.contexts[0]).toBe(slide.parentElement);
+    expect(within(slide).getByRole("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining(encodeURIComponent(url)),
+    );
   });
 
   it("画像が 1 枚なら前へも次へも出さない", () => {

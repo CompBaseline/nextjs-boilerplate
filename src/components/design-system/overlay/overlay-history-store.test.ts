@@ -246,6 +246,26 @@ describe("createOverlayHistoryStore", () => {
     expect(router).toHaveBeenCalledOnce();
   });
 
+  it("2 つの面を 1 つの操作で閉じてから、1 回戻ると前の画面へ着く", async () => {
+    const store = start();
+    const outer = closing(store, 0);
+    const inner = closing(store, 1);
+    store.show(outer);
+    await settled();
+    store.show(inner);
+    await settled();
+    store.hide(inner);
+    store.hide(outer);
+    await settled();
+
+    tab.press(-1);
+    await settled();
+    tab.arrive();
+
+    expect(window.location.pathname).toBe("/before");
+    expect(router).toHaveBeenCalledOnce();
+  });
+
   it("戻る操作で閉じた後に開き直したら、新しく積む", async () => {
     const store = start();
     const surface = closing(store);

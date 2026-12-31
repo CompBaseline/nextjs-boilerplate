@@ -17,7 +17,7 @@ A frame for input split into several steps. It divides input that would be too m
 
 The caller decides whether the user may proceed and passes the result as `blocked`. Validation itself does not enter this component.
 
-If steps are removed and the current position falls outside the sequence, **it starts over from the first step**. It also does not keep the record of reached steps — reach is counted by position, and for a position after the sequence has changed, one cannot say that step was passed through.
+The current position and the steps completed with "Next" are tracked by step `id`, and the steps that can be visited end at the first one not completed. If a step is inserted before the current position, **the wizard goes back to the inserted step**; if one is inserted after it, the steps beyond cannot be reached until it is completed. If the current step is removed, **the wizard starts over from the first step** and does not keep the record of completed steps. A step that is removed and comes back has to be completed again, because its contents were discarded.
 
 The text of the forward action is one for the whole wizard (`nextLabel`), but giving a step its own `nextLabel` rephrases only the destination from that step. Give it only on steps where the destination means more than "the next step" (such as the second-to-last step proceeding to confirmation).
 
@@ -70,10 +70,14 @@ Whether a marker appears and whether a step can be pressed are separate conditio
 
 The caller owns submission. On the last step it only places the element passed as `submit` instead of "Next"; this component does not submit.
 
+**Before the last step, pressing Enter in an input does not submit the form.** The wizard places a disabled submit button that receives Enter in place of the form's other submit buttons. The first submit button in the form is the one that receives it, and completed steps stay in the form while hidden. So do not put any other submit button in the form, whether before the wizard or inside a step; make such buttons `type="button"`. Only the button passed as `submit` submits the form.
+
+**Give each step an `id` that is unique in the sequence, and keep the same `id` for the same step.** Completed steps are remembered by `id`, so reusing one for a different step lets the form be submitted without showing that step.
+
 It also does not own saving partway. If needed, the caller does it in the same place it computes `blocked`.
 
 When leave prevention is needed, use [`unload-guard`](../../app-starter/unload-guard/README.md) and [`navigation-guard`](../../app-starter/navigation-guard/README.md) together.
 
 ## Storybook and Tests
 
-Storybook covers a three-step application, a case with only two steps, swapped text, the caller deciding whether the user may proceed, and the current step locked. The tests cover the initial position, that steps not displayed drop out of assistive technology, that the contents of steps not yet reached are not built, the current position in the progress indicator, moving back and forth, that the first step cannot go back, swapping the action on the last step, `blocked`, that the values of hidden steps stay in the form, moving focus and not taking it on first display, swapped text and per-step `nextLabel`, jumping straight to reached steps from the progress indicator, not jumping to unreached steps or past `blocked`, not moving anywhere while `locked`, that a returned-to step keeps its marker, starting over from the first step when steps are removed and the current position falls outside the sequence, that submission belongs to the caller, and the automated a11y check.
+Storybook covers a three-step application, a case with only two steps, swapped text, the caller deciding whether the user may proceed, and the current step locked. The tests cover the initial position, that steps not displayed drop out of assistive technology, that the contents of steps not yet reached are not built, the current position in the progress indicator, moving back and forth, that the first step cannot go back, swapping the action on the last step, `blocked`, that the values of hidden steps stay in the form, moving focus and not taking it on first display, swapped text and per-step `nextLabel`, jumping straight to reached steps from the progress indicator, not jumping to unreached steps or past `blocked`, not moving anywhere while `locked`, that a returned-to step keeps its marker, starting over from the first step when steps are removed and the current position falls outside the sequence, steps inserted before and after the current position, a removed step coming back, that Enter submits only on the last step, that submission belongs to the caller, and the automated a11y check.

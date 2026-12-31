@@ -26,7 +26,7 @@ function Probe({
   onCompleted: (completion: AddressCompletion) => void;
   postalCode?: string;
 }) {
-  const { cancel, complete, loading, result } = useAddressCompletion(onCompleted);
+  const { answeredFor, cancel, complete, loading, result } = useAddressCompletion(onCompleted);
   const onBlurLike = useCallback(() => void complete(postalCode), [complete, postalCode]);
   const onForce = useCallback(
     () => void complete(postalCode, { force: true }),
@@ -45,6 +45,7 @@ function Probe({
         打ち切る
       </button>
       <p data-testid="result">{result}</p>
+      <p data-testid="answeredFor">{answeredFor ?? ""}</p>
       <p data-testid="loading">{loading ? "取得中" : "待機"}</p>
     </div>
   );
@@ -60,6 +61,7 @@ describe("useAddressCompletion", () => {
     render(<Probe onCompleted={vi.fn()} />);
 
     expect(screen.getByTestId("result")).toHaveTextContent("idle");
+    expect(screen.getByTestId("answeredFor")).toBeEmptyDOMElement();
     expect(screen.getByTestId("loading")).toHaveTextContent("待機");
   });
 
@@ -82,6 +84,49 @@ describe("useAddressCompletion", () => {
 
     expect(await screen.findByTestId("result")).toHaveTextContent("filled");
     expect(screen.getByTestId("loading")).toHaveTextContent("待機");
+  });
+
+  it.each([
+    { label: "埋めた", lookup: SINGLE_ADDRESS_LOOKUP, result: "filled" },
+    { label: "該当が無い", lookup: EMPTY_ADDRESS_LOOKUP, result: "empty" },
+    { label: "機構が使えない", lookup: UNAVAILABLE_ADDRESS_LOOKUP, result: "unavailable" },
+  ])("$label結果は、引いた郵便番号と一緒に入れ替える", async ({ lookup, result }) => {
+    const user = userEvent.setup();
+    const onCompleted = vi.fn();
+
+    const { rerender } = render(<Probe onCompleted={onCompleted} />);
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+
+    expect(screen.getByTestId("answeredFor")).toHaveTextContent("150-0001");
+
+    fetchAddresses.mockResolvedValue(lookup);
+    rerender(<Probe onCompleted={onCompleted} postalCode="220-0012" />);
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+
+    expect(screen.getByTestId("result")).toHaveTextContent(result);
+    expect(screen.getByTestId("answeredFor")).toHaveTextContent("220-0012");
+  });
+
+  it("打ち切った取得では、前の結果も、それを得た郵便番号も変えない", async () => {
+    const user = userEvent.setup();
+    const onCompleted = vi.fn();
+    let settle = () => {};
+
+    const { rerender } = render(<Probe onCompleted={onCompleted} />);
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+
+    fetchAddresses.mockReturnValue(
+      new Promise((resolve) => {
+        settle = () => resolve(EMPTY_ADDRESS_LOOKUP);
+      }),
+    );
+    rerender(<Probe onCompleted={onCompleted} postalCode="220-0012" />);
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+    await user.click(screen.getByRole("button", { name: "打ち切る" }));
+    await act(async () => settle());
+
+    expect(screen.getByTestId("result")).toHaveTextContent("filled");
+    expect(screen.getByTestId("answeredFor")).toHaveTextContent("150-0001");
   });
 
   it("すべての候補で一致した項目を埋める値として渡す", async () => {
@@ -179,20 +224,53 @@ describe("useAddressCompletion", () => {
     const user = userEvent.setup();
     const onCompleted = vi.fn();
     let firstSignal: AbortSignal | undefined;
+    let settleFirst = () => {};
 
-    fetchAddresses.mockImplementationOnce(async (_code: string, signal: AbortSignal) => {
-      firstSignal = signal;
-
-      return ADDRESS_LOOKUP;
-    });
+    fetchAddresses.mockImplementationOnce(
+      (_code: string, signal: AbortSignal) =>
+        new Promise((resolve) => {
+          firstSignal = signal;
+          settleFirst = () => resolve(EMPTY_ADDRESS_LOOKUP);
+        }),
+    );
 
     render(<Probe onCompleted={onCompleted} />);
     await user.click(screen.getByRole("button", { name: "blur で引く" }));
-    onCompleted.mockClear();
     await user.click(screen.getByRole("button", { name: "操作で引く" }));
 
     expect(firstSignal?.aborted).toBe(true);
+
+    await act(async () => settleFirst());
+
     expect(onCompleted).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("result")).toHaveTextContent("filled");
+  });
+
+  it("打ち切られた前の取得が先に返っても、後の取得を打ち切れる", async () => {
+    const user = userEvent.setup();
+    const onCompleted = vi.fn();
+    const requests: { readonly signal: AbortSignal; readonly settle: () => void }[] = [];
+
+    fetchAddresses.mockImplementation(
+      (_code: string, signal: AbortSignal) =>
+        new Promise((resolve) => {
+          requests.push({ signal, settle: () => resolve(ADDRESS_LOOKUP) });
+        }),
+    );
+
+    render(<Probe onCompleted={onCompleted} />);
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+    await user.click(screen.getByRole("button", { name: "操作で引く" }));
+    await act(async () => requests[0]?.settle());
+
+    expect(screen.getByTestId("loading")).toHaveTextContent("取得中");
+
+    await user.click(screen.getByRole("button", { name: "打ち切る" }));
+    await act(async () => requests[1]?.settle());
+
+    expect(requests.map(({ signal }) => signal.aborted)).toEqual([true, true]);
+    expect(onCompleted).not.toHaveBeenCalled();
+    expect(screen.getByTestId("result")).toHaveTextContent("idle");
   });
 
   it("打ち切られた取得の応答では結果を書き換えない", async () => {
@@ -269,14 +347,26 @@ describe("useAddressCompletion", () => {
     expect(screen.getByTestId("result")).toHaveTextContent("idle");
   });
 
+  it("引き終えた後に打ち切っても、同じ郵便番号では引き直さない", async () => {
+    const user = userEvent.setup();
+
+    render(<Probe onCompleted={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+    await user.click(screen.getByRole("button", { name: "打ち切る" }));
+    await user.click(screen.getByRole("button", { name: "blur で引く" }));
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("result")).toHaveTextContent("filled");
+  });
+
   it("画面を離れたら進行中の取得を打ち切る", async () => {
     const user = userEvent.setup();
     let signal: AbortSignal | undefined;
 
-    fetchAddresses.mockImplementation(async (_code: string, given: AbortSignal) => {
+    fetchAddresses.mockImplementation((_code: string, given: AbortSignal) => {
       signal = given;
 
-      return ADDRESS_LOOKUP;
+      return new Promise(() => undefined);
     });
 
     const { unmount } = render(<Probe onCompleted={vi.fn()} />);

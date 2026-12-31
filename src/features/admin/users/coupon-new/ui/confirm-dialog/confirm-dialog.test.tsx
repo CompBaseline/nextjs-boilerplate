@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { openedWith, recordedActions } from "@/components/recorded-submission.fixture";
 import { idleActionState } from "@/model/action-state";
 
@@ -29,25 +30,14 @@ const CONFIRMATION: IssueConfirmation = {
 };
 const IDEMPOTENCY_KEY = "0195f0c2-0000-7000-a000-000000000003";
 
-let settlePending: (() => void) | undefined;
-
-function pendingAction() {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  settlePending = () => resolve();
-
-  return promise;
-}
-
-afterEach(async () => {
-  await act(async () => settlePending?.());
-  settlePending = undefined;
-});
-
 const ACTIONS = recordedActions(() => Promise.resolve<IssueCouponState>(idleActionState()));
 
 function renderDialog(overrides: Partial<IssueConfirmDialogProps> = {}) {
   const props: IssueConfirmDialogProps = {
     open: true,
+    pending: false,
+    disabled: false,
+    openerRef: { current: null },
     onDismiss: vi.fn(),
     formAction: vi.fn(),
     recipient: ISSUE_RECIPIENT,
@@ -180,16 +170,44 @@ describe("IssueConfirmDialog", () => {
 
   // ----- 送っている間 -----
   it("送っている間は、待っていることを操作自身の名前で伝えて押せなくする", async () => {
-    renderDialog({ formAction: pendingAction });
+    renderDialog({ pending: true });
 
     const dialog = await screen.findByRole("alertdialog");
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "発行する" }));
-
-    expect(await within(dialog).findByRole("button", { name: "発行しています…" })).toHaveAttribute(
+    expect(within(dialog).getByRole("button", { name: "発行しています…" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
+  });
+
+  it("送っている間は、やめる操作でも Escape でも閉じさせない", async () => {
+    const { props } = renderDialog({ pending: true });
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+
+    expect(props.onDismiss).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+  });
+
+  it("送っている間でも、画面を離れたら閉じたことを伝える", async () => {
+    const { props } = renderDialog({ pending: true });
+
+    await screen.findByRole("alertdialog");
+    act(() => overlayHistoryStore.dismissAll());
+
+    expect(props.onDismiss).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("送信を始めさせない間は、送る操作だけを押せなくする", async () => {
+    renderDialog({ disabled: true });
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(within(dialog).getByRole("button", { name: "発行する" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeEnabled();
   });
 
   // ----- 失敗を返されたとき -----
@@ -220,6 +238,14 @@ describe("IssueConfirmDialog", () => {
 
     expect(alert).toHaveTextContent("結果を確認できませんでした");
     expect(alert).not.toHaveTextContent("発行できませんでした");
+  });
+
+  it("失敗を持って開くと、失敗の知らせへ focus を移す", async () => {
+    renderDialog({ failures: ["全体の文言"] });
+
+    const alert = await screen.findByRole("alert");
+
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
   });
 
   it("失敗を出した状態で a11y 検査を通る", async () => {

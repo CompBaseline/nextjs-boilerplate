@@ -30,7 +30,7 @@ export const CartSummaryCard = withPartSpan(
       <div className="flex flex-col gap-4">
         <CartSubtotal amount={cart.subtotalAmount} />
         <div className="flex flex-col gap-1 text-muted-foreground text-xs">
-          <p>買える明細だけを合算した金額です。</p>
+          <p>買えない明細と、価格の変わった明細は含めていません。</p>
           <p>送料や税は購入手続きで確定します。</p>
         </div>
         {purchasable ? null : (

@@ -59,6 +59,14 @@ describe("CartContents", () => {
     expect(screen.getByRole("button", { name: "カートを空にする" })).toBeVisible();
   });
 
+  it("カートを空にする操作を押しても、確認は外枠に任せて自分では開かない", async () => {
+    render(<CartContents cart={CART} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "カートを空にする" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
   it("買える明細が無いとき、購入手続きへ進ませない", () => {
     render(<CartContents cart={CART_WITHOUT_PURCHASABLE} />);
 

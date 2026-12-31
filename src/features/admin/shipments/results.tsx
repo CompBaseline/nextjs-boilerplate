@@ -3,14 +3,32 @@ import { getShippablePurchases, getShippedPurchases } from "@/adapters/server/ap
 import type { DeliveryAction, ShipmentAction } from "./form-state";
 import { ShipmentQueueView } from "./view";
 
+/** 発送済みの注文を 1 度に読む件数。契約が受け付ける最大。 */
+const SHIPPED_PAGE_SIZE = 200;
+
+/** 発送済みの注文を読む回数の上限。 */
+const SHIPPED_PAGE_LIMIT = 10;
+
 /**
- * 配達の確認を待っている注文を 1 度に読む件数。
+ * 発送済みの注文を、終わりか上限まで読む。
  *
  * @remarks
- * ページ送りを持ちません。持たせるなら増分取得の口が要り、配達の確認はここに並ぶ数だけ押せば
- * 片付きます。上限に達しているときは、確認を進めれば残りが現れます。
+ * 契約は新しい順に返すので、古い順へ並べ直します。上限で止まったときに欠けるのは、最も古い側です
+ * （[機能要件](../../../../docs/spec/route/admin/shipments/page.function.md#awaiting-delivery-confirmation)）。
+ *
+ * @returns 古い順の注文と、読み切れずに欠けた注文があるか
  */
-const DELIVERY_PAGE_SIZE = 50;
+async function readShippedPurchases() {
+  let page = await getShippedPurchases(SHIPPED_PAGE_SIZE);
+  const items = [...page.items];
+
+  for (let count = 1; count < SHIPPED_PAGE_LIMIT && page.nextCursor !== null; count += 1) {
+    page = await getShippedPurchases(SHIPPED_PAGE_SIZE, page.nextCursor);
+    items.push(...page.items);
+  }
+
+  return { items: items.toReversed(), partial: page.nextCursor !== null };
+}
 
 /** `ShipmentQueueResults` の props。 */
 export type ShipmentQueueResultsProps = {
@@ -35,17 +53,15 @@ export async function ShipmentQueueResults({
   shipAction,
   deliverAction,
 }: ShipmentQueueResultsProps) {
-  const [groups, shipped] = await Promise.all([
-    getShippablePurchases(),
-    getShippedPurchases(DELIVERY_PAGE_SIZE),
-  ]);
+  const [groups, shipped] = await Promise.all([getShippablePurchases(), readShippedPurchases()]);
 
   return (
     <ShipmentQueueView
       deliverAction={deliverAction}
       groups={groups}
       shipAction={shipAction}
-      shipped={shipped}
+      shipped={shipped.items}
+      shippedPartial={shipped.partial}
     />
   );
 }

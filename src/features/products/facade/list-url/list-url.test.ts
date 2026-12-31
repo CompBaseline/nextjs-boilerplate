@@ -136,6 +136,12 @@ describe("toProductListHref", () => {
   });
 
   // ----- 異常系 -----
+  it("値の前後の空白を落とし、空白だけの条件は載せない", () => {
+    expect(
+      toProductListHref({ [FILTER_KEY.KEYWORD]: " bag ", [FILTER_KEY.CATEGORY]: ["  ", " 10"] }),
+    ).toBe("/products?categoryCodes=10&keyword=bag");
+  });
+
   it("指定なしの条件を載せない", () => {
     expect(toProductListHref({ [FILTER_KEY.CATEGORY]: "", [FILTER_KEY.STATUS]: "5" })).toBe(
       "/products?statusCodes=5",

@@ -8,6 +8,7 @@ import {
   OPERATION,
   type Plan,
   reportSchema,
+  SHIPPABLE_PATH,
   serveSubmissionBackend,
   type Upstream,
 } from "./backend";
@@ -144,6 +145,21 @@ describe("serveSubmissionBackend", () => {
     expect((await backend.report("Bearer test-access-token:two")).completed).toHaveLength(2);
   });
 
+  it("発送待ちの一覧から先頭の便を除くのは、指示した間だけ", async () => {
+    const backend = await start(answering({ groups: [{ userId: "a" }, { userId: "b" }] }));
+    const read = async () => (await backend.get(SHIPPABLE_PATH)).json();
+
+    await expect(read()).resolves.toEqual({ groups: [{ userId: "a" }, { userId: "b" }] });
+
+    await backend.plan({ hidesFirstGroup: true });
+
+    await expect(read()).resolves.toEqual({ groups: [{ userId: "b" }] });
+
+    await backend.plan({ hidesFirstGroup: false });
+
+    await expect(read()).resolves.toEqual({ groups: [{ userId: "a" }, { userId: "b" }] });
+  });
+
   it("同じキーの 2 回目には、中継せずに初めの応答を返す", async () => {
     let count = 0;
     const upstream = vi.fn<Upstream>(async () => {
@@ -228,6 +244,16 @@ describe("serveSubmissionBackend", () => {
       items: expect.arrayContaining([{ code: "history-20", total: 1 }]),
       nextCursor: "40",
     });
+  });
+
+  it("キャンペーンの一覧の総件数だけを、指示した数に替える", async () => {
+    const backend = await start(answering({ campaigns: [{ code: "a" }], total: 1 }));
+
+    await backend.plan({ campaignTotal: 40 });
+
+    await expect((await backend.get(`${OPERATION.defineCampaign}?page=2`)).json()).resolves.toEqual(
+      { campaigns: [{ code: "a" }], total: 40 },
+    );
   });
 
   it("利用者の応答の id を、要求した id に揃える", async () => {
@@ -337,6 +363,18 @@ describe("serveSubmissionBackend", () => {
 
     expect((await backend.get(COUPONS_PATH)).status).toBe(503);
     expect((await backend.get("/v1/products")).status).toBe(200);
+  });
+
+  it("書き込みを断る指示では、届いた分を数えて断り、読み取りと数える操作は通す", async () => {
+    const upstream = answering({});
+    const backend = await start(upstream);
+    await backend.plan({ refuseWrites: 503 });
+
+    expect((await backend.write("/v1/carts/me/items/p")).status).toBe(503);
+    expect(upstream).not.toHaveBeenCalled();
+    expect((await backend.get("/v1/carts/me/items/p")).status).toBe(200);
+    expect((await backend.submit("k", "{}")).status).toBe(200);
+    expect((await backend.report()).written).toEqual(["PUT /v1/carts/me/items/p"]);
   });
 
   it("利用者が見つからない応答は、そのまま中継する", async () => {

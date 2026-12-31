@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 
 import { readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
 import type { HeldContent } from "@/model/held-submission/held-value";
@@ -9,7 +9,7 @@ import { HeldPortsProvider } from "./use-held-submission";
 
 const FIXTURE_KEY = "00000000-0000-4000-8000-000000000001";
 
-const sealed = new Map<string, HeldContent>();
+const sealed = new Map<string, { readonly key: string; readonly content: HeldContent }>();
 
 /**
  * 見本の封を作る。
@@ -18,11 +18,13 @@ const sealed = new Map<string, HeldContent>();
  * タブが成立を覚えるので、見本どうしで混ざらないように、毎回違う封にします。
  *
  * @param content - 封に入れる内容
+ * @param key - 封に入れる冪等キー
  * @returns 封
+ * @defaultValue `key` は前の送信の見本のキー
  */
-function newSeal(content: HeldContent): string {
+function newSeal(content: HeldContent, key: string = FIXTURE_KEY): string {
   const seal = `sealed-${sealed.size + 1}`;
-  sealed.set(seal, content);
+  sealed.set(seal, { key, content });
 
   return seal;
 }
@@ -36,10 +38,10 @@ function newSeal(content: HeldContent): string {
  * @throws 見本の封が付いていないとき
  */
 export function openSent(sent: FormData, outside: readonly string[] = []): FormData {
-  const content = sealed.get(readHeldSeal(sent));
-  if (content === undefined) throw new Error("見本の封が付いていない送信です。");
+  const submission = sealed.get(readHeldSeal(sent));
+  if (submission === undefined) throw new Error("見本の封が付いていない送信です。");
 
-  return withHeldContent(content, sent, outside);
+  return withHeldContent(submission.content, sent, outside);
 }
 
 /**
@@ -56,6 +58,9 @@ export function heldKeyOf(person: string, operation: string, target: string | nu
 
   return target === null ? key : `${key}:${target.slice(-22)}`;
 }
+
+/** 見本のログインに付く、印の組。 */
+const FIXTURE_PAIR = "pair";
 
 /** 前の送信の見本。`opening` は、開ける頼みへの答え。`never` は、答えないこと。 */
 export type HeldFixture = {
@@ -78,18 +83,27 @@ export function openedHeld(content: HeldContent): HeldOpening {
  *
  * @param earlier - 前の送信の見本
  * @param isStorageFull - 保存に失敗させるなら true
- * @returns 見本の口
+ * @param withheldOpenings - 見本の画面から預けた送信を、初めの何回だけ開けないことにするか
+ * @returns 見本の口と、印の組を替える関数
  */
-function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boolean): HeldPorts {
+function createFixturePorts(
+  earlier: HeldFixture | undefined,
+  isStorageFull: boolean,
+  withheldOpenings: number,
+): { readonly ports: HeldPorts; readonly turnPair: (pair: string) => void } {
+  let currentPair = FIXTURE_PAIR;
+  let refusals = withheldOpenings;
+  let earlierSeal: string | null = null;
   const items = new Map<string, string>();
   if (earlier !== undefined) {
     const { heldKey, opening } = earlier;
     const content = opening !== "never" && opening.kind === "opened" ? opening.content : [];
-    items.set(heldKey, JSON.stringify(createHeldValue(0, newSeal(content))));
+    earlierSeal = newSeal(content);
+    items.set(heldKey, JSON.stringify(createHeldValue(0, earlierSeal)));
   }
 
-  return {
-    readPair: () => "pair",
+  const ports: HeldPorts = {
+    readPair: () => currentPair,
     readItem: (key) => ({ kind: "read", value: items.get(key) ?? null }),
     writeItem: (key, value) => {
       if (isStorageFull) return false;
@@ -102,15 +116,32 @@ function createFixturePorts(earlier: HeldFixture | undefined, isStorageFull: boo
 
       return true;
     },
-    seal: ({ person, operation, target, content }) =>
+    seal: ({ person, operation, target, key, content }) =>
       Promise.resolve({
         key: heldKeyOf(person, operation, target),
-        value: createHeldValue(0, newSeal(content)),
+        value: createHeldValue(0, newSeal(content, key)),
       }),
-    open: () =>
-      earlier === undefined || earlier.opening === "never"
-        ? new Promise(() => undefined)
-        : Promise.resolve(earlier.opening),
+    open: ({ value }) => {
+      if (earlier !== undefined && value.seal === earlierSeal) {
+        return earlier.opening === "never"
+          ? new Promise(() => undefined)
+          : Promise.resolve(earlier.opening);
+      }
+
+      refusals -= 1;
+      const submission = refusals >= 0 ? undefined : sealed.get(value.seal);
+
+      return Promise.resolve(
+        submission === undefined ? { kind: "withheld" } : { kind: "opened", ...submission },
+      );
+    },
+  };
+
+  return {
+    ports,
+    turnPair: (pair) => {
+      currentPair = pair;
+    },
   };
 }
 
@@ -125,16 +156,24 @@ const neverSwept = () => () => undefined;
 export function HeldPortsFixture({
   earlier,
   isStorageFull = false,
+  withheldOpenings = 0,
+  pair = FIXTURE_PAIR,
   children,
 }: {
   readonly earlier?: HeldFixture;
   readonly isStorageFull?: boolean;
+  readonly withheldOpenings?: number;
+  readonly pair?: string;
   readonly children: ReactNode;
 }) {
-  const [ports] = useState(() => createFixturePorts(earlier, isStorageFull));
+  const [{ ports, turnPair }] = useState(() =>
+    createFixturePorts(earlier, isStorageFull, withheldOpenings),
+  );
+
+  useLayoutEffect(() => turnPair(pair), [pair, turnPair]);
 
   return (
-    <HeldPortsProvider pair="pair" ports={ports} subscribeSwept={neverSwept}>
+    <HeldPortsProvider pair={pair} ports={ports} subscribeSwept={neverSwept}>
       {children}
     </HeldPortsProvider>
   );

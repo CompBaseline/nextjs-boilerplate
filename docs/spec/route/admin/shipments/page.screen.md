@@ -49,8 +49,8 @@ pressing.
 
 ## How Results Are Shown
 
-Results are shown per shipment. The submission unit is the shipment, so gathering results at the top of the screen would make it
-impossible to read which shipment a result belongs to.
+Results are shown per shipment. The submission unit is the shipment, so gathering them into one would make it impossible to read
+which shipment a result belongs to. While a shipment is in the list, its result is shown inside it.
 
 | Result | Text shown |
 | --- | --- |
@@ -58,13 +58,28 @@ impossible to read which shipment a result belongs to.
 | Some went through | 「N 件を発送しました。M 件はいまの状況では発送できませんでした。」 (shipped N; M could not be shipped in the current situation) |
 | None went through | The reason for rejection (that it cannot be shipped in the current situation) |
 | The outcome is not known | That the result could not be confirmed, with the catalog's wording for that category |
+| The result of some is not known | The counts that went through and did not, followed by 「K 件は結果を確認できませんでした。一覧で確かめてください。」 (the result of K orders could not be confirmed; check the list) |
+| Everything was sent, none is known to have gone through, and the result of some is not known | The heading 「結果を確認できませんでした」 (the result could not be confirmed), with the number that could not go through and the number whose result could not be confirmed |
+| Stopped midway (after one or more went through) | The heading 「途中で止まりました」 (stopped midway), with the breakdown of counts and the reason for stopping |
 
 **Show both the number that went through and the number that did not.** The contract's shipping is per order, so a grouped shipment
 can go through partway. Folding it into a single success or failure would hide what went through.
 
 **Shipments that went through disappear from the list** ([`page.function.md`](page.function.md)). A shipment where everything went
 through disappears along with its result text, but the shipment's disappearance itself shows it went through. A shipment where only
-some went through remains, and the breakdown of counts appears there.
+some went through remains while its other orders are in the list, and the breakdown of counts appears there.
+
+**When a shipment leaves the list while some of its orders have not gone through, its result is shown above the list.** If even one
+order could not go through, has a result that is not known, or was not sent, the shipment's disappearance does not mean that it was
+shipped. The result carries the same heading as the shipment (the recipient and the buyer's identifier) and says that its orders are
+no longer in the list awaiting shipment. When there are several, all are shown, newest first.
+
+**The next dispatch does not clear it.** Someone who keeps dispatching the shipments below may not have seen it yet. It goes away on
+reloading, when the screen changes to a different person, or when that shipment returns to the list.
+
+**The result of a shipment that has left the list does not suggest retrying.** The orders are no longer in the list, so there is
+nothing to retry from. If the result of any order is not known, it points to the list of shipped orders and to the person in charge of
+operations.
 
 ## How Shipped Orders Look
 
@@ -72,6 +87,9 @@ some went through remains, and the breakdown of counts appears there.
 | --- | --- |
 | Heading | 「発送済み」 (shipped) |
 | Order | Order number, order date and time, total, and the action that marks that one order as delivered |
+
+**The oldest order comes first.** When not every order could be read, a line above the list says how many are shown and that older
+orders are missing.
 
 **No group action.** Whether something arrived differs per order ([`page.function.md`](page.function.md)). A shape that allows batch
 confirmation creates a path to marking even unchecked orders as confirmed.
@@ -93,7 +111,8 @@ confirmation exists on this screen at all.
 
 ## When there is nothing to list
 
-**Only when both regions are empty**, show just 「発送を待っている注文はありません。」 (no orders are awaiting shipment). The contract
+**Only when both regions are empty**, show 「発送を待っている注文はありません。」 (no orders are awaiting shipment). If there is a
+result of a shipment that has left the list, this comes below it. The contract
 returns this not as a failure but as an empty sequence, so the screen treats it as normal too. No next destination is placed (there is
 nothing to do but wait).
 

@@ -7,6 +7,8 @@ const PRODUCTS_PATH = "/products";
 const PROFILE_EDIT_PATH = "/mypage/edit?from=form";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
+const CATEGORY_PARAM = "categoryCodes";
+const CATEGORY = { name: "家電", code: "1" };
 const FAILURE_TITLE = "数量を変更できませんでした";
 const ENABLED_INCREASE = { name: /を 1 つ増やす$/, disabled: false };
 
@@ -211,4 +213,39 @@ test("画面がつながる前に続けて押しても、つながった後に 1
   await (await answered).finished();
   await expect(page.getByRole("button", { name: "カートに追加しています" })).toHaveCount(0);
   expect(sent).toBe(1);
+});
+
+test("画面がつながる前に選んだカテゴリは、つながった後も残り、一覧の条件になる", async ({
+  page,
+}) => {
+  const chosen = page
+    .getByRole("group", { name: "カテゴリ" })
+    .getByRole("checkbox", { name: CATEGORY.name });
+
+  await openBeforeHydration(page, PRODUCTS_PATH, async () => {
+    await expect(chosen).not.toBeChecked();
+    await chosen.click();
+    await expect(chosen).toBeChecked();
+  });
+
+  await expect(page).toHaveURL(`${PRODUCTS_PATH}?${CATEGORY_PARAM}=${CATEGORY.code}`);
+  await expect(chosen).toBeChecked();
+});
+
+test("画面がつながる前に外したカテゴリは、つながった後も外れたままで、一覧の条件から消える", async ({
+  page,
+}) => {
+  const removed = page
+    .getByRole("group", { name: "カテゴリ" })
+    .getByRole("checkbox", { name: CATEGORY.name });
+  const opened = `${PRODUCTS_PATH}?${CATEGORY_PARAM}=${CATEGORY.code}`;
+
+  await openBeforeHydration(page, opened, async () => {
+    await expect(removed).toBeChecked();
+    await removed.click();
+    await expect(removed).not.toBeChecked();
+  });
+
+  await expect(page).toHaveURL(PRODUCTS_PATH);
+  await expect(removed).not.toBeChecked();
 });

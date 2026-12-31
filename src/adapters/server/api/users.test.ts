@@ -402,7 +402,7 @@ describe("withdrawMe", () => {
     serveJson(ME_URL, wireUser);
     const withdrawals = serveStatus("delete", USER_URL, 204);
 
-    await withdrawMe(SCREEN_PERSON);
+    await withdrawMe(SCREEN_PERSON, ignoreAttempts);
 
     expect(withdrawals[0]?.url).toBe(`${USERS_URL}/${USER_ID}`);
     expect(withdrawals[0]?.method).toBe("DELETE");
@@ -412,7 +412,7 @@ describe("withdrawMe", () => {
     browserAttemptContext.mockResolvedValueOnce({ generation: "current" });
     serveJson(ME_URL, wireUser);
     serveStatus("delete", USER_URL, 204);
-    await withdrawMe(SCREEN_PERSON);
+    await withdrawMe(SCREEN_PERSON, ignoreAttempts);
     expect(signOut).toHaveBeenCalledWith("current");
   });
 
@@ -420,7 +420,7 @@ describe("withdrawMe", () => {
     serveJson(ME_URL, wireUser);
     serveStatus("delete", USER_URL, 204);
 
-    await withdrawMe(SCREEN_PERSON);
+    await withdrawMe(SCREEN_PERSON, ignoreAttempts);
 
     expect(signOut).toHaveBeenCalledOnce();
   });
@@ -430,7 +430,9 @@ describe("withdrawMe", () => {
     serveStatus("delete", USER_URL, 204);
     signOut.mockResolvedValue("https://idp.example.test/oidc/logout");
 
-    await expect(withdrawMe(SCREEN_PERSON)).resolves.toBe("https://idp.example.test/oidc/logout");
+    await expect(withdrawMe(SCREEN_PERSON, ignoreAttempts)).resolves.toBe(
+      "https://idp.example.test/oidc/logout",
+    );
   });
 
   it("終わらせる口を持たない IdP なら、送り先を返さず記録も残さない", async () => {
@@ -438,8 +440,18 @@ describe("withdrawMe", () => {
     serveStatus("delete", USER_URL, 204);
     signOut.mockResolvedValue(null);
 
-    await expect(withdrawMe(SCREEN_PERSON)).resolves.toBeNull();
+    await expect(withdrawMe(SCREEN_PERSON, ignoreAttempts)).resolves.toBeNull();
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("退会の書き込みの行方だけを知らせる", async () => {
+    const onAttempt = vi.fn();
+    serveJson(ME_URL, wireUser);
+    serveStatus("delete", USER_URL, 204);
+
+    await withdrawMe(SCREEN_PERSON, onAttempt);
+
+    expect(onAttempt.mock.calls).toEqual([["sent"], ["completed"]]);
   });
 
   // ----- 異常系 -----
@@ -447,7 +459,7 @@ describe("withdrawMe", () => {
     const resolved = serveJson(ME_URL, wireUser);
     const writes = serveStatus("delete", USER_URL, 204);
 
-    await expect(withdrawMe(OTHER_PERSON)).rejects.toSatisfy(
+    await expect(withdrawMe(OTHER_PERSON, ignoreAttempts)).rejects.toSatisfy(
       (error: unknown) => findAppError(error)?.kind === ErrorKind.VIEWER_CHANGED,
     );
     expect(resolved).toEqual([]);
@@ -459,7 +471,7 @@ describe("withdrawMe", () => {
     serveStatus("delete", USER_URL, 204);
     signOut.mockRejectedValue(new Error("idp down"));
 
-    await expect(withdrawMe(SCREEN_PERSON)).resolves.toBeNull();
+    await expect(withdrawMe(SCREEN_PERSON, ignoreAttempts)).resolves.toBeNull();
     expect(warn).toHaveBeenCalledWith(
       "退会後の IdP session 終了に失敗しました",
       expect.objectContaining({ cause: expect.stringContaining("idp down") }),
@@ -470,7 +482,9 @@ describe("withdrawMe", () => {
     serveJson(ME_URL, { ...wireUser, email: "メールではない" });
     const withdrawals = serveStatus("delete", USER_URL, 204);
 
-    await expect(kindOf(() => withdrawMe(SCREEN_PERSON))).resolves.toBe(ErrorKind.INTERNAL);
+    await expect(kindOf(() => withdrawMe(SCREEN_PERSON, ignoreAttempts))).resolves.toBe(
+      ErrorKind.INTERNAL,
+    );
     expect(withdrawals).toHaveLength(0);
   });
 
@@ -478,7 +492,9 @@ describe("withdrawMe", () => {
     serveJson(ME_URL, wireUser);
     serveStatus("delete", USER_URL, 409);
 
-    await expect(kindOf(() => withdrawMe(SCREEN_PERSON))).resolves.toBe(ErrorKind.CONFLICT);
+    await expect(kindOf(() => withdrawMe(SCREEN_PERSON, ignoreAttempts))).resolves.toBe(
+      ErrorKind.CONFLICT,
+    );
     expect(signOut).not.toHaveBeenCalled();
   });
 });

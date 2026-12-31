@@ -26,6 +26,7 @@ read as if the address entered here can be used to log in. The field states that
 identity. Only this field gets a note; the other fields can be read from their names.
 
 Prefecture is a plain select. The options are static and fixed in number, so there is no reason to bring in a searchable client island.
+It starts on 「選択してください」 ("Please select"), so that an untouched field does not look as if the first prefecture were chosen.
 
 ## Progress
 

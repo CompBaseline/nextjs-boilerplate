@@ -24,6 +24,8 @@ It does not know what is refetched. `router.refresh()` only has the server re-re
 - **`router.refresh()` preserves state in unaffected Client Components.** A Client Component whose key changes is remounted
 - **Deciding progress is delegated to `useTransition`.** `router.refresh()` does not report completion, so collapsing it on a self-chosen timer would drift from the actual fetch
 - **A pull started while a modal is open is ignored.** The check looks at both of the two ways a modal declares itself — the surface setting `aria-modal`, and the background being closed off with `aria-hidden` / `inert`. Both are ARIA vocabulary, not markers of a specific overlay library. Either one alone does not work. Radix, used by the bundled overlays, adopts only the latter and does not emit `aria-modal`. Whether the background is closed off is checked starting from `main`. Tracing up from the touched element would mistake an `aria-hidden` on a decorative icon for a modal
+- **A pull that starts inside a nested scroll region partway down is ignored.** That movement scrolls the region. When the region is at its top, the pull is accepted, so a screen whose document does not scroll still has a way to refresh
+- **An interrupted touch does not refetch.** `touchcancel` only puts the indicator back, however far it was pulled
 - **The initial render has no indicator.** After hydration the browser checks `(pointer: coarse)` to decide whether to listen for touch gestures. The indicator is positioned outside the document flow, so this does not shift the layout
 
 ## Cautions

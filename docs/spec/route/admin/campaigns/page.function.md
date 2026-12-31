@@ -34,6 +34,10 @@ rejected", and moves for reasons unrelated to how many items can be listed reada
 **Users can edit the URL directly.** An unreadable page number, or one above the contract's cap, falls back to the first page.
 The result of the fallback is visible as the current page in the pagination, so it is the kind that may fall back.
 
+**A page number past the last page moves to the last page.** Rows can leave the list while someone is on its last page, and an
+empty table would say that there are none.
+The loading frames are shown until it gets there, and the page number that was past the end is not left in the history. The move needs JavaScript; without it, the frames stay.
+
 **The default is not put in the URL.** It would give the same list two addresses.
 
 ## Four statuses
@@ -102,9 +106,10 @@ is about.
 **Each row's suspension is one attempt with its own key**, because the screen offers the operation on many targets
 ([`docs/rules.md`](../../../../rules.md#forms)). A resend of the same submission carries the same key and folds into the first; so
 does choosing the same row again after a failure whose outcome is open. Once a response settles the attempt — a success, or a
-settled refusal such as the conflict — the next suspension of that row takes a new key.
+settled refusal of the request itself — the next suspension of that row takes a new key.
 A refusal that only says the suspension was not carried out — a 403, a 412 because another person is signed in, or a
-501 — keeps the key even on the first submission, because every suspension of a row sends the same content.
+501 — keeps the key even on the first submission, because every suspension of a row sends the same content. So does a
+conflict: on a resend while the outcome is open, it may also mean that the first submission is still being processed.
 
 **On success, stay on this screen and refetch the list.** The suspension is reflected at once, so the refetched list shows the
 row as suspended. The result is read in the list itself, so there is no other screen to move to.
@@ -113,8 +118,10 @@ row as suspended. The result is read in the list itself, so there is no other sc
 
 | What happened | Handling |
 | --- | --- |
-| Already suspended, or the same submission still in progress (409) | The status alone does not tell the two apart, and both are answered the same way: a message only this screen gives, and a refetch of the list so the row falls to its true state |
+| Already suspended (409 on a first submission) | A message only this screen gives, and a refetch of the list so the row falls to its true state |
+| A conflict on a resend while the outcome is open (409) | Says that the earlier suspension may still be processing or the campaign may already be suspended, and keeps the key. The list is refetched |
 | The target or the key was not sent | Treated as something to fix by reopening the screen |
+| The session has expired (401) | Sent to login, with this list as the place to return to |
 | Temporarily not accepted, or any other failure | The catalog's wording for that category |
 | The list cannot be fetched | Only the main content is replaced; the layout shell stays ([0046](../../../../adr/0046-error-handling.md)) |
 | Insufficient role | Does not appear on this screen, because the layout shell stops it at the entry point |

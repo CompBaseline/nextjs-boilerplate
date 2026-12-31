@@ -1,7 +1,6 @@
 "use client";
 
-import { boundaryFeedback } from "@/app/boundary-feedback";
-import { useBoundaryRetry } from "@/app/use-boundary-retry";
+import { useBoundaryFeedback } from "@/app/use-boundary-feedback";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { AdminScreenError } from "@/features/admin/ui/error-state/error-state";
 
@@ -17,20 +16,16 @@ import { AdminScreenError } from "@/features/admin/ui/error-state/error-state";
  */
 export default function AdminError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
-  const feedback = boundaryFeedback(error, useBoundaryRetry(reset));
+  const feedback = useBoundaryFeedback(error, retry);
 
   return (
     <ContentContainer className="py-8">
-      <AdminScreenError
-        message={feedback.error.message}
-        digest={error.digest}
-        onRetry={feedback.onRetry}
-      />
+      <AdminScreenError {...feedback} />
     </ContentContainer>
   );
 }

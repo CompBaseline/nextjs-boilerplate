@@ -1,4 +1,5 @@
 import { PRODUCT_NAME_MAX_LENGTH, PRODUCT_PRICE_PATTERN } from "./field-limits";
+import { toWholeNumber } from "./whole-number";
 
 /**
  * 入力 1 項目の判定。
@@ -53,18 +54,6 @@ export const validatePrice: ProductFieldRule = (value) => {
 };
 
 /**
- * 0 以上の整数として読めるか。
- *
- * @param value - 判定する入力値
- * @returns 0 以上の整数として読めれば true
- */
-function isNonNegativeInteger(value: string): boolean {
-  const parsed = Number(value.trim());
-
-  return Number.isInteger(parsed) && parsed >= 0;
-}
-
-/**
  * 在庫数。作るときだけ尋ねる。
  *
  * @param value - 判定する入力値
@@ -72,7 +61,7 @@ function isNonNegativeInteger(value: string): boolean {
  */
 export const validateQuantity: ProductFieldRule = (value) => {
   if (isBlank(value)) return "在庫数を入力してください。";
-  if (!isNonNegativeInteger(value)) return "在庫数は 0 以上の整数で入力してください。";
+  if (toWholeNumber(value) === null) return "在庫数は 0 以上の整数で入力してください。";
 
   return undefined;
 };
@@ -85,7 +74,7 @@ export const validateQuantity: ProductFieldRule = (value) => {
  */
 export const validateStockWarningThreshold: ProductFieldRule = (value) => {
   if (isBlank(value)) return undefined;
-  if (!isNonNegativeInteger(value)) return "在庫警告の閾値は 0 以上の整数で入力してください。";
+  if (toWholeNumber(value) === null) return "在庫警告の閾値は 0 以上の整数で入力してください。";
 
   return undefined;
 };

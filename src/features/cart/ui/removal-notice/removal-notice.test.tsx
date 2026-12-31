@@ -3,7 +3,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useCallback } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
@@ -48,9 +48,17 @@ function withProvider(children: ReactNode) {
   return render(<CartRemovalNoticeProvider>{children}</CartRemovalNoticeProvider>);
 }
 
+/** 待たせた送信に応答する。途中で落ちたケースの送信も、次のケースへ持ち越さない。 */
+let settle = () => {};
+
 beforeEach(() => {
   setCartItemQuantityAction.mockReset();
   setCartItemQuantityAction.mockResolvedValue(succeededActionState(undefined));
+});
+
+afterEach(async () => {
+  await act(async () => settle());
+  settle = () => {};
 });
 
 describe("CartRemovalNotice", () => {
@@ -130,26 +138,41 @@ describe("CartRemovalNotice", () => {
     expect(screen.queryByText("カートに戻せませんでした")).not.toBeInTheDocument();
   });
 
-  it("続けて戻した 2 回の結果がまとめて届いても、1 回目の履歴を次の送信へ渡す", async () => {
+  it("戻す送信の応答を待つ間は、名前と focus を保ったまま、もう一度押しても送らない", async () => {
+    const response = Promise.withResolvers<ActionState<void>>();
+    setCartItemQuantityAction.mockReturnValueOnce(response.promise);
+    settle = () => response.resolve(succeededActionState(undefined));
+
+    render(<CartRemovalNotice removed={EARPHONE} />);
+    const restore = screen.getByRole("button", { name: "ワイヤレスイヤホン をカートに戻す" });
+    await userEvent.click(restore);
+
+    expect(restore).toHaveAttribute("aria-disabled", "true");
+    expect(restore).toHaveAccessibleName("ワイヤレスイヤホン をカートに戻す");
+    expect(restore).toHaveFocus();
+
+    await userEvent.click(restore);
+    await act(async () => settle());
+
+    expect(setCartItemQuantityAction).toHaveBeenCalledOnce();
+    expect(restore).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("結果が分からなかった後にもう一度戻すと、1 回目の履歴を次の送信へ渡す", async () => {
     const opened = withOpenSubmission(
       failedActionState<void>({ formError: "応答がありません。" }),
       "p-1",
       "person-1",
     );
-    let settle: (() => void) | undefined;
-    setCartItemQuantityAction.mockReturnValueOnce(
-      new Promise((resolve) => {
-        settle = () => resolve(opened);
-      }),
-    );
+    setCartItemQuantityAction.mockResolvedValueOnce(opened);
     setCartItemQuantityAction.mockImplementationOnce((previous) =>
       Promise.resolve({ ...previous, ...failedActionState({ formError: "在庫がありません。" }) }),
     );
 
     render(<CartRemovalNotice removed={{ ...EARPHONE, viewer: "person-1" }} />);
     await userEvent.click(screen.getByRole("button"));
+    await screen.findByText("応答がありません。");
     await userEvent.click(screen.getByRole("button"));
-    await act(async () => settle?.());
 
     expect(await screen.findByText("在庫がありません。")).toBeVisible();
     expect(setCartItemQuantityAction.mock.calls[1]?.[0]).toBe(opened);

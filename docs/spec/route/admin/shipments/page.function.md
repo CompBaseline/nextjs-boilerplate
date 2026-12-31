@@ -42,8 +42,12 @@ with the admin role can specify it; otherwise the contract returns 403.
 **There is no axis to group by.** The contract's delivery confirmation is per purchase, and whether something arrived also differs
 per order. No shipment groups like those for dispatch are built.
 
-**No pagination.** Adding it would need an incremental fetch endpoint ([0039](../../../../adr/0039-pagination-fetch-boundary.md)).
-When the limit is reached, the rest appear as confirmations proceed.
+**Every shipped order is read, and the oldest comes first.** The contract returns the newest first, 200 at a time at most, so the
+screen follows the cursor to the end and reverses the order. An order that has waited longest is the one most likely to need
+attention.
+
+**Reading stops after ten requests, which is at most 2,000 orders.** The orders left out are the oldest ones, because the contract
+returns the newest first. The screen then says that not every order is shown.
 
 ## Dispatch
 
@@ -68,16 +72,22 @@ only one per re-press. Other failures recur the same way on the next order, so c
 **When everything has been sent to the end, it is a failure only if none went through.** Returning a partially successful
 submission as a failure would make the shipments that went through look as if they never happened.
 
-**When cut off midway, only the reason for cutting off is returned as the failure.** The number that went through is not reported.
-Orders that went through show by disappearing from the refetched list (below).
+**The counts are split into four: shipped, could not go through, result not known, and not sent.** An order whose result is not
+known may have been shipped. Counting it among the orders that could not go through would read as if it had not been shipped.
+
+**When cut off midway, the failure carries the reason for cutting off together with the number of orders for each result.** The
+reason alone would read as if the shipments that went through never happened.
 
 ### Refetch if even one went through
 
 A shipped order is no longer awaiting dispatch. Leaving it would keep listing an action that is certain to conflict when pressed.
-What remains in the refetched list is exactly "the orders not yet shipped".
+What remains in the refetched list is the orders not yet shipped when the list was read. An order whose result is not known may still
+become shipped after that.
 
 **Refetch also when cut off midway.** Reporting why it was cut off and reflecting the shipments that succeeded up to then in the list
 are separate matters; dropping the latter keeps shipped orders listed as unshipped.
+
+**Refetch also when the result of an order is not known.** If it was shipped, it disappears from the refetched list.
 
 ## Delivery Confirmation
 

@@ -1,27 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useActionState, useCallback, useState } from "react";
+import { type ReactNode, useActionState, useCallback, useRef, useState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
+import { useSubmissionConfirmation } from "@/components/use-submission-confirmation";
 import { useSubmissionKey } from "@/components/use-submission-key";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
+import type { ConflictMeaning } from "@/model/idempotency-key";
 import type { ProductDiscontinueImpact, ProductId } from "@/model/product/product";
+import { submissionFailureTitle } from "@/model/submission-title";
 
+import { resendResultOf } from "../../confirmation-feedback";
 import { ADMIN_PRODUCT_LIST_PATH, adminProductDiscontinuePath } from "../../paths";
-import { useActionResultFreshness } from "../../use-action-result-freshness";
 import {
   checkConditions,
   closesConfirmation,
   failuresOf,
   fieldMessagesOf,
 } from "./discontinue-feedback";
-import type {
-  DiscontinueProductAction,
-  DiscontinueProductField,
-  DiscontinueProductState,
+import {
+  DISCONTINUE_RESEND_CONFLICT_MESSAGE,
+  type DiscontinueProductAction,
+  type DiscontinueProductField,
+  type DiscontinueProductState,
 } from "./form-state";
 import {
   DiscontinueConditionsFields,
@@ -54,6 +58,8 @@ export type AdminProductDiscontinueViewProps = {
   /** 廃番の送信先。 */
   discontinueAction: DiscontinueProductAction;
 };
+
+const DISCONTINUE_CONFLICT: ConflictMeaning = "in-progress-on-resend";
 
 const LOCKED_MESSAGE =
   "前回の廃番の結果が分かるまで、条件は書き換えられません。同じ条件でもう一度廃番にしてください。";
@@ -88,21 +94,19 @@ export function AdminProductDiscontinueView({
   remainingPurchases,
   standing,
 }: AdminProductDiscontinueViewProps) {
-  const [state, formAction] = useActionState<DiscontinueProductState, FormData>(
+  const [state, dispatch, isPending] = useActionState<DiscontinueProductState, FormData>(
     discontinueAction,
     idleActionState(),
   );
-  const { idempotencyKey, outcomeOpen } = useSubmissionKey(state);
+  const { conflictOpen, idempotencyKey, outcomeOpen } = useSubmissionKey(state, {
+    conflict: DISCONTINUE_CONFLICT,
+  });
+  const result = conflictOpen ? resendResultOf(state, DISCONTINUE_RESEND_CONFLICT_MESSAGE) : state;
   const [values, setValues] = useState(EMPTY_VALUES);
   const [checked, setChecked] = useState<Partial<Record<DiscontinueProductField, string>>>({});
-  const [confirming, setConfirming] = useState(false);
-  const { dismiss, dismissed, resultIsNew } = useActionResultFreshness(state);
-
-  // 結果が返った描画の中で閉じる。effect にすると、閉じる前の描画が一度挟まり、取り直した画面の
-  // 上に開いたままの確認が見える。
-  if (resultIsNew && closesConfirmation(state)) {
-    setConfirming(false);
-  }
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const dialog = useSubmissionConfirmation({ state, result, closes: closesConfirmation });
+  const { dismissResult: dismiss, isOpen, markSent, open } = dialog;
 
   const changeValues = useCallback(
     (next: DiscontinueConditionValues) => {
@@ -118,16 +122,23 @@ export function AdminProductDiscontinueView({
 
     setChecked(errors);
 
-    if (Object.keys(errors).length === 0) {
-      dismiss();
-      setConfirming(true);
-    }
-  }, [dismiss, values]);
+    if (Object.keys(errors).length === 0) open();
+  }, [open, values]);
 
-  const closeConfirmation = useCallback(() => setConfirming(false), []);
+  const submit = useCallback(
+    (formData: FormData) => {
+      markSent();
+      dispatch(formData);
+    },
+    [dispatch, markSent],
+  );
 
-  const shown = dismissed ? null : state;
+  const shown = dialog.isResultDismissed ? null : result;
   const conflicted = shown?.status === "error" && shown.kind === ErrorKind.CONFLICT;
+  const canExecute = standing.kind === "open" && standing.impact.inProgressPurchaseCount === 0;
+  const failures = shown === null ? [] : failuresOf(shown);
+  const [screenFailures, dialogFailures] =
+    conflicted || !canExecute ? [failures, []] : [[], failures];
   const reloadHref = adminProductDiscontinuePath(product.id);
   const lockedReason = outcomeOpen ? LOCKED_MESSAGE : undefined;
 
@@ -148,26 +159,24 @@ export function AdminProductDiscontinueView({
         <>
           <DiscontinueImpactSummary impact={standing.impact} reloadHref={reloadHref} />
 
-          {conflicted && shown.formError !== null ? (
-            <FormFeedback
-              description={shown.formError}
-              title="廃番にできませんでした"
-              variant="destructive"
-            />
-          ) : null}
+          <DiscontinueFailure failures={screenFailures} outcomeOpen={outcomeOpen} />
 
-          {standing.impact.inProgressPurchaseCount > 0 ? (
-            remainingPurchases
-          ) : (
+          {canExecute ? (
             <>
               <DiscontinueConditionsFields
+                locked={outcomeOpen || isPending}
                 lockedReason={lockedReason}
                 messages={fieldMessagesOf(checked, shown)}
                 onValuesChange={changeValues}
                 values={values}
               />
               <div className="flex flex-wrap items-center gap-3">
-                <Button onClick={openConfirmation} type="button" variant="destructive">
+                <Button
+                  onClick={openConfirmation}
+                  ref={openerRef}
+                  type="button"
+                  variant="destructive"
+                >
                   廃番にする
                 </Button>
                 <Button asChild variant="ghost">
@@ -176,18 +185,50 @@ export function AdminProductDiscontinueView({
               </div>
               <DiscontinueConfirmDialog
                 estimatedUserCount={standing.impact.affectedUserCount}
-                failures={shown === null || conflicted ? [] : failuresOf(shown)}
-                formAction={formAction}
+                failures={dialogFailures}
+                formAction={submit}
                 idempotencyKey={idempotencyKey}
-                onDismiss={closeConfirmation}
-                open={confirming}
+                onDismiss={dialog.close}
+                open={isOpen}
+                openerRef={openerRef}
+                outcomeOpen={outcomeOpen}
+                pending={isPending}
                 product={product}
                 values={values}
               />
             </>
+          ) : (
+            remainingPurchases
           )}
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * 確認の外に出す、廃番の失敗。無ければ何も出さない。
+ *
+ * @param props - 失敗の文言と、結果の定まらない送信が残っているか
+ */
+function DiscontinueFailure({
+  failures,
+  outcomeOpen,
+}: {
+  failures: readonly string[];
+  outcomeOpen: boolean;
+}) {
+  if (failures.length === 0) return null;
+
+  return (
+    <FormFeedback
+      description={failures.map((failure) => (
+        <span className="block" key={failure}>
+          {failure}
+        </span>
+      ))}
+      title={submissionFailureTitle(outcomeOpen, "廃番にできませんでした")}
+      variant="destructive"
+    />
   );
 }

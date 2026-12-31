@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import {
@@ -205,6 +205,40 @@ describe("ProductFilterSheet", () => {
     await open();
 
     expect(await screen.findByRole("button", { name: /該当件数 7 件/ })).toBeInTheDocument();
+  });
+
+  it("開いていない間は、件数を取りに行かない", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    renderSheet({ [FILTER_KEY.CATEGORY]: ["10"] });
+
+    await act(async () => vi.runAllTimersAsync());
+
+    expect(fetchProductCount).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "取りに行く前に閉じたら、取りに行かない", openMs: 100, calls: 0 },
+    { name: "取得の途中で閉じたら、打ち切り、その後も取りに行かない", openMs: 1_000, calls: 1 },
+  ])("$name", async ({ calls, openMs }) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    fetchProductCount.mockReturnValue(new Promise(() => undefined));
+    renderSheet();
+
+    fireEvent.click(trigger());
+    await act(async () => vi.advanceTimersByTimeAsync(openMs));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fetchProductCount.mock.calls.map(([, signal]) => signal.aborted)).toEqual(
+      Array.from({ length: calls }, () => true),
+    );
   });
 
   it("開き直しても、組み立て中の条件を捨てない", async () => {

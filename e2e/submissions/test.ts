@@ -24,6 +24,8 @@ export type Screen = {
   readonly noun: string;
   /** 画面を開いた後、送信まで進める。 */
   readonly submit: (page: Page) => Promise<void>;
+  /** 結果の分からない送信を、画面をそのままにして押し直す。 */
+  readonly resubmit: (page: Page) => Promise<void>;
   /** 新しく送って成立したときに見せるもの。 */
   readonly succeeded: RegExp;
   /** 前の操作を確かめて、成立していたときに見せるもの。 */
@@ -33,6 +35,7 @@ export type Screen = {
 /** アプリへ送り直す回数。使い回しの接続が切れる瞬間に送ると、アプリに届かないまま失敗する。 */
 export const RESET_RETRIES = 1;
 
+const RECORD_NAME = /^submission_/;
 const SHOWN_RECORD_NAME = /^submission_[^_]+_v_/;
 
 const USER_ID = "0195f0c2-0000-7000-8000-00000000000a";
@@ -43,6 +46,7 @@ export const ORDER_SCREEN: Screen = {
   role: "user",
   noun: "注文",
   submit: (page) => visibleButton(page, "注文を確定する").click(),
+  resubmit: (page) => visibleButton(page, "注文を確定する").click(),
   succeeded: /ご注文ありがとうございます。/,
   confirmed: /ご注文ありがとうございます。/,
 };
@@ -56,6 +60,7 @@ export const CLAIM_SCREEN: Screen = {
     await page.getByRole("textbox", { name: "キャンペーンコード" }).fill("SPRING2026");
     await visibleButton(page, "受け取る").click();
   },
+  resubmit: (page) => visibleButton(page, "受け取る").click(),
   succeeded: /クーポンを受け取りました/,
   confirmed: /前の受け取りは成立しています。/,
 };
@@ -66,6 +71,7 @@ export const ISSUE_SCREEN: Screen = {
   role: "admin",
   noun: "発行",
   submit: (page) => issue(page, "発行する"),
+  resubmit: (page) => visibleButton(page, "発行する").click(),
   succeeded: /さんにクーポンを 1 枚発行しました/,
   confirmed: /前の発行は成立しています。/,
 };
@@ -76,9 +82,13 @@ export const BULK_ISSUE_SCREEN: Screen = {
   role: "admin",
   noun: "一括発行",
   submit: (page) => issue(page, "全員へ発行する"),
+  resubmit: (page) => visibleButton(page, "全員へ発行する").click(),
   succeeded: /一括発行が完了しました/,
   confirmed: /前の一括発行は成立しています。/,
 };
+
+/** キャンペーンを定義する画面。 */
+export const CAMPAIGN_NEW_PATH = "/admin/campaigns/new";
 
 /** 記録を取るすべての操作。 */
 export const SCREENS = [ORDER_SCREEN, CLAIM_SCREEN, ISSUE_SCREEN, BULK_ISSUE_SCREEN] as const;
@@ -200,8 +210,40 @@ export async function openAnother(
   return page;
 }
 
+/**
+ * 定義の画面で、条件をすべて入れて、確認から送る。
+ *
+ * @param page - 定義の画面を開いたページ
+ * @param code - キャンペーンコード
+ */
+export async function defineCampaign(page: Page, code: string): Promise<void> {
+  await page.getByRole("textbox", { name: "キャンペーンコード" }).fill(code);
+
+  await page
+    .getByRole("group", { name: "値引きの種類" })
+    .getByText("定率", { exact: true })
+    .click();
+  await page.getByRole("textbox", { name: "値引き率（%）" }).fill("15");
+  await page.getByRole("textbox", { name: "上限額（ドル）" }).fill("20");
+
+  await page
+    .getByRole("group", { name: "対象の範囲" })
+    .getByText("全商品", { exact: true })
+    .click();
+
+  await page.getByLabel("配布開始", { exact: true }).fill("2030-10-01T00:00");
+  await page.getByLabel("配布終了", { exact: true }).fill("2030-11-30T23:59");
+  await page.getByLabel("クーポンの有効期限", { exact: true }).fill("2030-12-31T23:59");
+
+  await page.getByRole("spinbutton", { name: "総枚数の上限" }).fill("1000");
+  await page.getByRole("spinbutton", { name: "1 人あたりの上限" }).fill("1");
+
+  await page.getByRole("button", { name: "内容を確認する" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "定義する" }).click();
+}
+
 /** 止めた Server Action の要求 1 件。 */
-type HeldAction = {
+export type HeldAction = {
   /** 要求が届くまで待つ。 */
   readonly arrived: Promise<void>;
   /** 要求をサーバーへ渡し、応答を画面へ返す。Cookie を渡すと、いまの Cookie の代わりに載せる。 */
@@ -229,6 +271,29 @@ export async function holdSubmission(page: Page, { path }: Screen): Promise<Held
   });
 
   return { reserve: steps[0], send: steps[1] };
+}
+
+/**
+ * タブが次に送る Server Action の要求 1 件を、どの画面から出ても止める。
+ *
+ * @param page - タブ
+ * @returns 止めた要求
+ */
+export async function holdNextAction(page: Page): Promise<HeldAction> {
+  const step = holdAction();
+  let isTaken = false;
+
+  await page.route("**/*", async (route) => {
+    if (isTaken || route.request().headers()["next-action"] === undefined) {
+      await route.fallback();
+      return;
+    }
+
+    isTaken = true;
+    step.take(route);
+  });
+
+  return step;
 }
 
 /**
@@ -286,6 +351,15 @@ export async function watchShown(context: BrowserContext): Promise<() => Promise
 }
 
 /**
+ * ブラウザから、送信の記録をすべて消す。
+ *
+ * @param context - ブラウザの文脈
+ */
+export async function forgetRecords(context: BrowserContext): Promise<void> {
+  await context.clearCookies({ name: RECORD_NAME });
+}
+
+/**
  * 成立を見せた記録の、Cookie の名前を読む。
  *
  * @param context - ブラウザの文脈
@@ -302,8 +376,9 @@ async function shownRecordsOf(context: BrowserContext): Promise<string[]> {
  *
  * @param page - ページ
  * @param confirm - 確認の中で押すボタンの名前
+ * @param category - 対象のカテゴリの名前。省くと全商品を対象にする
  */
-async function issue(page: Page, confirm: string): Promise<void> {
+export async function issue(page: Page, confirm: string, category?: string): Promise<void> {
   await page
     .getByRole("group", { name: "値引きの種類" })
     .getByText("定額", { exact: true })
@@ -311,8 +386,11 @@ async function issue(page: Page, confirm: string): Promise<void> {
   await page.getByRole("textbox", { name: "値引き額（ドル）" }).fill("5.00");
   await page
     .getByRole("group", { name: "対象の範囲" })
-    .getByText("全商品", { exact: true })
+    .getByText(category === undefined ? "全商品" : "特定のカテゴリ", { exact: true })
     .click();
+  if (category !== undefined) {
+    await page.getByRole("combobox", { name: "カテゴリ" }).selectOption({ label: category });
+  }
   await page.getByLabel("有効期限", { exact: true }).fill("2030-12-31T23:00");
   await visibleButton(page, "内容を確認する").click();
   await page.getByRole("alertdialog").getByRole("button", { name: confirm, exact: true }).click();

@@ -53,13 +53,41 @@ describe("useProductImages", () => {
   });
 
   it("選んだ時点で送り、返ったキーを送信へ載せる", async () => {
-    const upload = uploader();
+    const upload = vi.fn((_state: ProductImageUploadState, _data: FormData) =>
+      Promise.resolve(succeededActionState("products/uploaded.png")),
+    );
+    const cover = fileOf("cover.png");
     const { result } = renderHook(() => useProductImages(upload));
 
-    act(() => result.current.add([fileOf("cover.png")]));
+    act(() => result.current.add([cover]));
 
-    await waitFor(() => expect(result.current.imagePaths).toEqual(["products/uploaded-1.png"]));
-    expect(upload).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(result.current.imagePaths).toEqual(["products/uploaded.png"]));
+    expect(upload.mock.calls.map(([, sent]) => sent.getAll(PRODUCT_FORM_NAMES.images))).toEqual([
+      [cover],
+    ]);
+  });
+
+  it("送り終えた画像は完了の姿になり、選んだファイルを縮小表示に使う", async () => {
+    const cover = fileOf("cover.png");
+    const { result } = renderHook(() => useProductImages(uploader()));
+
+    act(() => result.current.add([cover]));
+    await waitFor(() => expect(result.current.uploading).toBe(false));
+
+    expect(result.current.items[0]).toMatchObject({
+      description: undefined,
+      preview: cover,
+      state: ATTACHMENT_STATE.DONE,
+    });
+  });
+
+  it("保存済みの画像は完了の姿で、保存先の URL を縮小表示に使う", () => {
+    const { result } = renderHook(() => useProductImages(uploader(), SAVED));
+
+    expect(result.current.items[0]).toMatchObject({
+      preview: "/saved.png",
+      state: ATTACHMENT_STATE.DONE,
+    });
   });
 
   it("選んだときも送り直すときも、画面を開いた人の値を一緒に送る", async () => {
@@ -121,6 +149,18 @@ describe("useProductImages", () => {
     ]);
   });
 
+  it.each([
+    { move: "moveUp", direction: "前", expected: ["b", "a", "c"] },
+    { move: "moveDown", direction: "後ろ", expected: ["a", "c", "b"] },
+  ] as const)("3 枚の中ほどを$directionへ動かすと、隣とだけ入れ替わる", ({ move, expected }) => {
+    const saved = ["a", "b", "c"].map((name) => ({ imagePath: name, url: `/${name}.png` }));
+    const { result } = renderHook(() => useProductImages(uploader(), saved));
+
+    act(() => result.current[move]("b"));
+
+    expect(result.current.imagePaths).toEqual(expected);
+  });
+
   it("端の項目は、その先へ動かしても並びが変わらない", async () => {
     const { result } = renderHook(() => useProductImages(uploader(), SAVED));
 
@@ -167,6 +207,7 @@ describe("useProductImages", () => {
     act(() => result.current.add([fileOf("cover.png")]));
 
     await waitFor(() => expect(result.current.items[0]?.description).toBe("断られた"));
+    expect(result.current.items[0]?.state).toBe(ATTACHMENT_STATE.ERROR);
     expect(result.current.imagePaths).toEqual([]);
     expect(result.current.uploading).toBe(false);
   });

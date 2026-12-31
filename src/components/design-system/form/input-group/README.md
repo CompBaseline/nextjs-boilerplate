@@ -47,10 +47,10 @@ The outer frame and addons carry `role="group"`. Both are unnamed groups; give t
 
 The default of `InputGroupButton` is `type="button"`, so it does not submit even inside a form. Specify `type="submit"` only when it should submit, such as running a search.
 
-It uses no external interaction library; it only uses `class-variance-authority` for variant definitions. Focus delegation from an addon to the control is done by a DOM scan that looks for `data-slot="input-group-control"`.
+It uses no external interaction library; it only uses `class-variance-authority` for variant definitions. Focus delegation from an addon to the control is done by a DOM scan that looks for `data-slot="input-group-control"`. `InputGroupInput` and `InputGroupTextarea` fix that value, so a `data-slot` passed by the caller has no effect.
 
 ## Storybook and Tests
 
 Storybook checks a unit addon, a leading icon, addons on both sides, the four button sizes, stacked placement above and below with multi-line input, `aria-invalid`, and disabled shown three ways side by side: operable, only the control `disabled`, and the whole frame `disabled`.
 
-The tests check the group structure, the accessible name via `Label` and the description via `aria-describedby`, that `align` is reflected, focus delegation from an addon to both single-line and multi-line controls, that pressing a button inside an addon does not steal focus, that nothing happens for a frame without a control or for an addon placed outside the frame, that the button by default does not submit the form, that `name` and value are submitted with `type="submit"`, propagation of native attributes and `disabled` / `aria-invalid`, and the automated a11y check.
+The tests check the group structure, the accessible name via `Label` and the description via `aria-describedby`, that `align` is reflected, focus delegation from an addon to both single-line and multi-line controls, that it still works when the caller passes `data-slot`, that pressing a button inside an addon does not steal focus, that nothing happens for a frame without a control or for an addon placed outside the frame, that the button by default does not submit the form, that `name` and value are submitted with `type="submit"`, propagation of native attributes and `disabled` / `aria-invalid`, and the automated a11y check.

@@ -1,0 +1,141 @@
+"use client";
+
+import { createContext, type ReactNode, use, useMemo, useRef, useState } from "react";
+
+import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
+import type { AddToCartState } from "./form-state";
+
+/** 届いた結果と、それがどの商品のものか。 */
+type AddToCartAnswer = {
+  /** 送信先が返した結果。 */
+  readonly result: AddToCartState;
+  /** 入れようとした商品。 */
+  readonly productId: string;
+  /** 利用者に見せる商品名。 */
+  readonly productName: string;
+  /** 同じ商品に、結果の分からない送信が残っているか。 */
+  readonly isOutcomeOpen: boolean;
+  /** 送った行。 */
+  readonly row: symbol;
+};
+
+/** 行が、画面にいるかと結果を知らせる口。 */
+type AddToCartFailuresControls = {
+  /** 行が画面に出たことを知らせる。返す関数は、画面から外れたことを知らせる。 */
+  readonly attach: (row: symbol) => () => void;
+  /** 届いた結果を知らせる。 */
+  readonly report: (answer: AddToCartAnswer) => void;
+  /** 行が失敗を自分の中に出したことを知らせる。 */
+  readonly acknowledge: (result: AddToCartState) => void;
+};
+
+/** 行がまだ出していない失敗。 */
+type PendingFailure = AddToCartAnswer & {
+  /** 送った行が画面から外れているか。 */
+  readonly isRowGone: boolean;
+};
+
+const AddToCartFailuresContext = createContext<AddToCartFailuresControls | null>(null);
+
+/** `AddToCartFailures` の props。 */
+export type AddToCartFailuresProps = {
+  /** いま見ている一覧の条件。変わると、読まれた知らせを下げる。 */
+  place: string;
+  /** 一覧本体。 */
+  children: ReactNode;
+};
+
+/**
+ * 一覧を包み、行の中に出せなくなった「カートに追加」の失敗を、一覧の上に出す。
+ *
+ * @remarks
+ * 行が画面に残っていれば何も出しません。その失敗は行が自分の中に出します。
+ *
+ * @see Storybook `Features/Cart/AddToCartFailures`
+ */
+export function AddToCartFailures({ children, place }: AddToCartFailuresProps) {
+  const attachedRef = useRef<Set<symbol>>(new Set());
+  const [failures, setFailures] = useState<readonly PendingFailure[]>([]);
+  const [seen, setSeen] = useState({ place, failures });
+  let unread = failures;
+
+  if (seen.place !== place) {
+    unread = failures.filter((failure) => !(failure.isRowGone && seen.failures.includes(failure)));
+    setFailures(unread);
+  }
+
+  if (seen.place !== place || seen.failures !== unread) setSeen({ place, failures: unread });
+
+  const controls = useMemo<AddToCartFailuresControls>(() => {
+    /**
+     * 行の失敗に、行が画面から外れているかを書く。
+     *
+     * @param row - 知らせてきた行
+     * @param isRowGone - 画面から外れたか
+     */
+    const mark = (row: symbol, isRowGone: boolean) =>
+      setFailures((latest) =>
+        latest.some((failure) => failure.row === row && failure.isRowGone !== isRowGone)
+          ? latest.map((failure) => (failure.row === row ? { ...failure, isRowGone } : failure))
+          : latest,
+      );
+
+    return {
+      attach: (row) => {
+        attachedRef.current.add(row);
+        mark(row, false);
+
+        return () => {
+          attachedRef.current.delete(row);
+          mark(row, true);
+        };
+      },
+      report: (answer) => {
+        const isRowGone = !attachedRef.current.has(answer.row);
+
+        setFailures((latest) => {
+          const others = latest.filter(({ productId }) => productId !== answer.productId);
+
+          return answer.result.status === "error" ? [{ ...answer, isRowGone }, ...others] : others;
+        });
+      },
+      acknowledge: (result) =>
+        setFailures((latest) =>
+          latest.some((failure) => failure.result === result)
+            ? latest.filter((failure) => failure.result !== result)
+            : latest,
+        ),
+    };
+  }, []);
+
+  return (
+    <AddToCartFailuresContext value={controls}>
+      <div className="space-y-4">
+        {unread.map(({ isOutcomeOpen, isRowGone, productId, productName, result }) =>
+          isRowGone && result.status === "error" && result.formError !== null ? (
+            <FormFeedback
+              description={result.formError}
+              key={productId}
+              title={
+                isOutcomeOpen
+                  ? `${productName} をカートに追加した結果を確認できませんでした`
+                  : `${productName} をカートに追加できませんでした`
+              }
+              variant="destructive"
+            />
+          ) : null,
+        )}
+        {children}
+      </div>
+    </AddToCartFailuresContext>
+  );
+}
+
+/**
+ * 行の失敗を一覧へ知らせる口を読む。
+ *
+ * @returns 知らせる口。{@link AddToCartFailures} に包まれていなければ null
+ */
+export function useAddToCartFailures(): AddToCartFailuresControls | null {
+  return use(AddToCartFailuresContext);
+}

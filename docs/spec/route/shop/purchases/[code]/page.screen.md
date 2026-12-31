@@ -63,6 +63,10 @@ The confirmation's body states what will happen and whether it can be undone.
 | Rejected by status (409) | Same as above. A reload link is added as well |
 | Succeeded | **The row where the operations are listed.** On an advanced purchase the confirmation vanishes along with its operations, so the remaining side carries the notice |
 
+**While sending, the confirmation cannot be closed.** If the user has moved to another screen and it fails, the confirmation is open with the reason when they come back.
+
+**When the outcome is not known (a temporary failure or a lost response), the heading says that the result could not be confirmed.** It may have gone through, so the screen does not say that it failed.
+
 **The reload link is added only when rejected by status.** The reason for rejection is that "the purchase advanced between loading and
 now," so the next thing to do is not to press the same operation again but to look at the current status.
 

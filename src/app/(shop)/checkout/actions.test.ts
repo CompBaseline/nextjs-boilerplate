@@ -12,6 +12,7 @@ const {
   getSignedInCart,
   identifyPerson,
   redirect,
+  refresh,
   removeMyCartItem,
   revalidatePath,
   unstable_rethrow,
@@ -23,6 +24,7 @@ const {
   redirect: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
   }),
+  refresh: vi.fn(),
   removeMyCartItem: vi.fn(),
   revalidatePath: vi.fn(),
   unstable_rethrow: vi.fn((error: unknown) => {
@@ -31,7 +33,7 @@ const {
   warn: vi.fn(),
 }));
 
-vi.mock("next/cache", () => ({ revalidatePath }));
+vi.mock("next/cache", () => ({ refresh, revalidatePath }));
 vi.mock("next/navigation", () => ({
   RedirectType: { push: "push", replace: "replace" },
   redirect,
@@ -210,6 +212,22 @@ describe("reserveOrderAction", () => {
     expect(getSignedInCart).not.toHaveBeenCalled();
   });
 
+  it("結果の分からない購入を押し直しても、記録が消えていれば送らずに止める", async () => {
+    await leaveOpen();
+    forgetRecords();
+    createPurchase.mockClear();
+
+    expect(
+      await recordedReply({ reserve: reserveOrderAction, send: sendOrderAction }, formDataOf(), {
+        isResend: true,
+      }),
+    ).toMatchObject({
+      status: "stopped",
+      stop: "record-missing",
+    });
+    expect(createPurchase).not.toHaveBeenCalled();
+  });
+
   it("前の購入の結果が分からないあいだは、新しい購入を記録しない", async () => {
     const ref = await leaveOpen();
 
@@ -292,7 +310,8 @@ describe("reserveOrderAction", () => {
       formError: "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
       contentChanged: true,
     });
-    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/checkout");
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(revalidatePath).not.toHaveBeenCalled();
     expect(createPurchase).not.toHaveBeenCalled();
     expect(removeMyCartItem).not.toHaveBeenCalled();
   });
@@ -458,7 +477,8 @@ describe("sendOrderAction", () => {
       view: { state: "none" },
     });
     expect(createPurchase).not.toHaveBeenCalled();
-    expect(revalidatePath).toHaveBeenCalledWith("/checkout");
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("記録した後にカートを読めなければ、送らずに記録を消し、理由を分類を付けずに返す", async () => {
@@ -500,6 +520,23 @@ describe("sendOrderAction", () => {
     expect(await reserveOrderAction(SCREEN, { ref })).toMatchObject({ status: "reserved" });
   });
 
+  it("結果の分からない購入を押し直したとき、カートを読めなければ、記録を残し、片付けた印を付けない", async () => {
+    await leaveOpen();
+    createPurchase.mockClear();
+    const reply = await recordedReply(
+      { reserve: reserveOrderAction, send: sendOrderAction },
+      formDataOf(),
+      {
+        beforeSend: () => getSignedInCart.mockRejectedValue(createAppError(ErrorKind.UNAVAILABLE)),
+        isResend: true,
+      },
+    );
+
+    expect(reply).toMatchObject({ status: "failed", view: { state: "sent" } });
+    expect(reply).not.toHaveProperty("settled");
+    expect(createPurchase).not.toHaveBeenCalled();
+  });
+
   it("前の購入を確かめるとき、カートの取得で Next.js の制御の例外を受けたら、そのまま投げる", async () => {
     const control = new Error("NEXT_REDIRECT:/elsewhere");
     const ref = await leaveOpen();
@@ -519,12 +556,35 @@ describe("sendOrderAction", () => {
 
     expect((await run({ ref })).reply).toMatchObject({
       status: "failed",
-      state: { kind: ErrorKind.CONFLICT },
+      state: { kind: ErrorKind.CONFLICT, refetched: true },
       view: { state: "sent", ref },
     });
   });
 
-  it("在庫や価格が確定の瞬間に変わったときは、確かめ直させる", async () => {
+  it("結果の分からない購入を送り直してクーポンで拒まれたら、結果が分からない失敗に替えても、取り直したことを伝える", async () => {
+    const ref = await leaveOpen({ [COUPON_ID_FIELD]: COUPON_ID });
+    createPurchase.mockImplementation(
+      answering(rejectedFields(ErrorKind.VALIDATION, [PURCHASE_COUPON_FIELD]), "sent", "refused"),
+    );
+    refresh.mockClear();
+
+    const { reply } = await run({ ref });
+
+    expect(reply).toMatchObject({
+      status: "failed",
+      state: { kind: ErrorKind.INTERNAL, refetched: true },
+      view: { state: "sent", ref },
+    });
+    expect(reply).not.toHaveProperty("state.fieldErrors.couponId");
+    expect(createPurchase).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ idempotencyKey: KEY }),
+      COUPON_ID,
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("在庫や価格が確定の瞬間に変わったときは、画面の内容を取り直させて、確かめ直させる", async () => {
     createPurchase.mockImplementation(
       answering(createAppError(ErrorKind.CONFLICT), "sent", "refused"),
     );
@@ -535,7 +595,10 @@ describe("sendOrderAction", () => {
       status: "error",
       formError: expect.stringContaining("在庫か価格"),
       kind: ErrorKind.CONFLICT,
+      refetched: true,
     });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("在庫や価格の衝突は、クーポンを名指ししていてもクーポンの拒否として扱わない", async () => {
@@ -559,7 +622,8 @@ describe("sendOrderAction", () => {
 
     await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
 
-    expect(revalidatePath).toHaveBeenCalledWith("/checkout");
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("クーポンを名指しして拒まれたら、クーポンの欄とフォームの両方へ理由を返す", async () => {
@@ -574,6 +638,7 @@ describe("sendOrderAction", () => {
       formError: expect.stringContaining("クーポン"),
       fieldErrors: { couponId: ["このクーポンは使えなくなりました。選び直してください。"] },
       kind: ErrorKind.VALIDATION,
+      refetched: true,
     });
   });
 
@@ -600,7 +665,8 @@ describe("sendOrderAction", () => {
       status: "error",
     });
     expect(state).not.toHaveProperty("fieldErrors.couponId");
-    expect(revalidatePath).not.toHaveBeenCalledWith("/checkout");
+    expect(state).not.toHaveProperty("refetched");
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("クーポン以外の項目を名指しした拒否は、分類ごとの文言で返し候補を取り直させない", async () => {
@@ -615,7 +681,8 @@ describe("sendOrderAction", () => {
       status: "error",
     });
     expect(state).not.toHaveProperty("fieldErrors.couponId");
-    expect(revalidatePath).not.toHaveBeenCalledWith("/checkout");
+    expect(state).not.toHaveProperty("refetched");
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("それ以外の失敗は、分類とその文言を付けて返す", async () => {
@@ -634,6 +701,7 @@ describe("sendOrderAction", () => {
     );
 
     expect(await run(formDataOf())).toEqual({ to: "/login?returnUrl=%2Fcheckout" });
+    expect(refresh).not.toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 

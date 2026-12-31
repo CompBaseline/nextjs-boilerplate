@@ -4,7 +4,6 @@ import {
   type ComponentProps,
   createContext,
   type MouseEvent,
-  type Ref,
   type UIEvent,
   useCallback,
   useContext,
@@ -14,6 +13,7 @@ import {
   useState,
 } from "react";
 
+import { assignRef } from "@/components/assign-ref";
 import { cn } from "@/components/cn";
 import { ArrowDownIcon } from "@/components/icon";
 
@@ -29,31 +29,11 @@ const SCROLL_POSITION_EPSILON = 0.5;
 type MessageScrollerContextValue = {
   atEnd: boolean;
   scrollToEnd: (behavior?: ScrollBehavior) => void;
+  setButtonElement: (element: HTMLElement | null) => void;
   setContentElement: (element: HTMLElement | null) => void;
   setViewportElement: (element: HTMLElement | null) => void;
   syncAfterScroll: (viewport: HTMLElement) => void;
 };
-
-/**
- * 呼び出し元が渡した ref へ、内部で保持する要素を引き渡す。
- *
- * @typeParam TElement - 受け渡す要素の型
- * @param ref - 呼び出し元が渡した ref。省略された場合は何もしない
- * @param element - 引き渡す要素。外れたときは `null`
- */
-function assignRef<TElement extends HTMLElement>(
-  ref: Ref<TElement> | undefined,
-  element: TElement | null,
-): void {
-  if (typeof ref === "function") {
-    ref(element);
-    return;
-  }
-
-  if (ref) {
-    ref.current = element;
-  }
-}
 
 const MessageScrollerContext = createContext<MessageScrollerContextValue | null>(null);
 
@@ -131,6 +111,26 @@ export function MessageScroller({
   const [atEnd, setAtEnd] = useState(true);
   const followingRef = useRef(true);
   const lastScrollTopRef = useRef(0);
+  const returningRef = useRef(false);
+  const buttonRef = useRef<HTMLElement | null>(null);
+
+  const setButtonElement = useCallback((element: HTMLElement | null) => {
+    buttonRef.current = element;
+  }, []);
+
+  /**
+   * 末尾にいるかを反映する。操作が focus を持ったまま消えるときは、先に focus を枠へ移す。
+   *
+   * @param viewport - スクロールする枠
+   * @param next - 末尾にいるものとして扱うか
+   */
+  const showAtEnd = useCallback((viewport: HTMLElement, next: boolean) => {
+    if (next && buttonRef.current?.matches(":focus")) {
+      viewport.focus({ preventScroll: true });
+    }
+
+    setAtEnd(next);
+  }, []);
 
   const isAtEdge = useCallback(
     (viewport: HTMLElement) =>
@@ -149,9 +149,10 @@ export function MessageScroller({
       followingRef.current = true;
       viewportElement.scrollTo({ behavior, top: viewportElement.scrollHeight });
       lastScrollTopRef.current = viewportElement.scrollTop;
-      setAtEnd(true);
+      returningRef.current = !isAtEdge(viewportElement);
+      showAtEnd(viewportElement, true);
     },
-    [viewportElement],
+    [isAtEdge, showAtEnd, viewportElement],
   );
 
   const syncAfterScroll = useCallback(
@@ -167,9 +168,26 @@ export function MessageScroller({
         followingRef.current = nextAtEnd;
       }
 
-      setAtEnd(nextAtEnd);
+      if (nextAtEnd || scrolledUp) {
+        returningRef.current = false;
+      }
+
+      showAtEnd(viewport, nextAtEnd || returningRef.current);
     },
-    [isAtEdge],
+    [isAtEdge, showAtEnd],
+  );
+
+  /**
+   * 末尾へ向かう途中という扱いを終え、いまの位置で判定し直す。
+   *
+   * @param viewport - スクロールする枠
+   */
+  const settleScroll = useCallback(
+    (viewport: HTMLElement) => {
+      returningRef.current = false;
+      showAtEnd(viewport, isAtEdge(viewport));
+    },
+    [isAtEdge, showAtEnd],
   );
 
   useEffect(() => {
@@ -179,7 +197,23 @@ export function MessageScroller({
 
     viewportElement.scrollTo({ behavior: "auto", top: viewportElement.scrollHeight });
     lastScrollTopRef.current = viewportElement.scrollTop;
+    returningRef.current = false;
   }, [viewportElement]);
+
+  useEffect(() => {
+    if (!viewportElement) {
+      return;
+    }
+
+    /** 途中で止まったときも、止まった位置で操作の有無を決める。 */
+    const settle = () => settleScroll(viewportElement);
+
+    viewportElement.addEventListener("scrollend", settle);
+
+    return () => {
+      viewportElement.removeEventListener("scrollend", settle);
+    };
+  }, [settleScroll, viewportElement]);
 
   useEffect(() => {
     if (!contentElement || typeof ResizeObserver === "undefined") {
@@ -192,7 +226,14 @@ export function MessageScroller({
         return;
       }
 
-      setAtEnd(viewportElement === null || isAtEdge(viewportElement));
+      if (viewportElement) {
+        if (returningRef.current && "onscrollend" in viewportElement) {
+          return;
+        }
+
+        // 止まったことを知らせないブラウザーでは、途中の扱いを続けると操作が出ないまま残る。
+        settleScroll(viewportElement);
+      }
     });
 
     observer.observe(contentElement);
@@ -204,17 +245,27 @@ export function MessageScroller({
     return () => {
       observer.disconnect();
     };
-  }, [autoFollow, contentElement, isAtEdge, scrollToEnd, viewportElement]);
+  }, [autoFollow, contentElement, scrollToEnd, settleScroll, viewportElement]);
 
   const context = useMemo<MessageScrollerContextValue>(
-    () => ({ atEnd, scrollToEnd, setContentElement, setViewportElement, syncAfterScroll }),
-    [atEnd, scrollToEnd, syncAfterScroll],
+    () => ({
+      atEnd,
+      scrollToEnd,
+      setButtonElement,
+      setContentElement,
+      setViewportElement,
+      syncAfterScroll,
+    }),
+    [atEnd, scrollToEnd, setButtonElement, syncAfterScroll],
   );
 
   return (
     <MessageScrollerContext.Provider value={context}>
       <div
-        className={cn("relative flex min-h-0 flex-col overflow-hidden", className)}
+        className={cn(
+          "relative flex min-h-0 flex-col overflow-hidden has-[>section:focus-visible]:outline-2 has-[>section:focus-visible]:outline-offset-2 has-[>section:focus-visible]:outline-active",
+          className,
+        )}
         data-at-end={atEnd}
         data-slot="message-scroller"
         {...props}
@@ -229,6 +280,9 @@ export function MessageScroller({
  * @remarks
  * `tabIndex` は `0` で、外すと keyboard だけでは到達できなくなる。`region` として公開する。**アクセシブルな名前は呼び出し元が必ず与える**。名前が
  * ないと landmark にならず、focus したときに何の領域へ入ったのか判らない。
+ *
+ * **{@link MessageScroller} の直接の子に置く。** focus の線はそちらが描くため、間に要素を挟むと
+ * 線が出ない。
  *
  * @see Storybook `Container/MessageScroller`
  */
@@ -250,16 +304,24 @@ export function MessageScrollerViewport({
   );
 
   const attachRef = useCallback(
-    (element: HTMLElement | null) => {
+    (element: HTMLElement) => {
       setViewportElement(element);
-      assignRef(ref, element);
+      const release = assignRef(ref, element);
+
+      return () => {
+        setViewportElement(null);
+        release();
+      };
     },
     [ref, setViewportElement],
   );
 
   return (
     <section
-      className={cn("min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain", className)}
+      className={cn(
+        "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-hidden",
+        className,
+      )}
       data-slot="message-scroller-viewport"
       onScroll={handleScroll}
       ref={attachRef}
@@ -282,9 +344,14 @@ export function MessageScrollerContent({ className, ref, ...props }: ComponentPr
   const { setContentElement } = useMessageScrollerContext("MessageScrollerContent");
 
   const attachRef = useCallback(
-    (element: HTMLDivElement | null) => {
+    (element: HTMLDivElement) => {
       setContentElement(element);
-      assignRef(ref, element);
+      const release = assignRef(ref, element);
+
+      return () => {
+        setContentElement(null);
+        release();
+      };
     },
     [ref, setContentElement],
   );
@@ -316,6 +383,7 @@ export type MessageScrollerButtonProps = ComponentProps<typeof Button> & {
  *
  * @remarks
  * 見えないまま focus だけ残ると、keyboard 利用者が行き先の判らない操作へ到達してしまう。
+ * focus を持ったまま消えるときは、focus を {@link MessageScrollerViewport} へ移す。
  *
  * 既定では下向きの装飾アイコンと読み上げ用の文言だけを持つ。文言を変える場合は `children` に
  * 渡す。
@@ -327,9 +395,11 @@ export function MessageScrollerButton({
   children,
   className,
   onClick,
+  ref,
   ...props
 }: MessageScrollerButtonProps) {
-  const { atEnd, scrollToEnd } = useMessageScrollerContext("MessageScrollerButton");
+  const { atEnd, scrollToEnd, setButtonElement } =
+    useMessageScrollerContext("MessageScrollerButton");
 
   const handleClick = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => {
@@ -337,6 +407,19 @@ export function MessageScrollerButton({
       onClick?.(event);
     },
     [behavior, onClick, scrollToEnd],
+  );
+
+  const attachRef = useCallback(
+    (element: HTMLButtonElement) => {
+      setButtonElement(element);
+      const release = assignRef(ref, element);
+
+      return () => {
+        setButtonElement(null);
+        release();
+      };
+    },
+    [ref, setButtonElement],
   );
 
   if (atEnd) {
@@ -348,6 +431,7 @@ export function MessageScrollerButton({
       className={cn("absolute bottom-4 left-1/2 -translate-x-1/2", className)}
       data-slot="message-scroller-button"
       onClick={handleClick}
+      ref={attachRef}
       size={BUTTON_SIZE.SMALL}
       variant={BUTTON_VARIANT.OUTLINE}
       {...props}

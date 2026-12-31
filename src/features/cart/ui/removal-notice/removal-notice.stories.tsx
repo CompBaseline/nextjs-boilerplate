@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useEffect } from "react";
-import { mocked, userEvent, within } from "storybook/test";
+import { expect, mocked, userEvent, within } from "storybook/test";
 
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
-import { failedActionState } from "@/model/action-state";
+import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
 
@@ -120,6 +120,23 @@ export const WithoutLines: Story = {
       <CartRemovalNoticeList presentProductIds={args.presentProductIds} />
     </div>
   ),
+};
+
+/** 戻す送信を待っている状態。応答が返るまで押せない。 */
+export const Restoring: Story = {
+  beforeEach: () => {
+    const response = Promise.withResolvers<ActionState<void>>();
+    mocked(setCartItemQuantityAction).mockReturnValue(response.promise);
+
+    return () => response.resolve(succeededActionState(undefined));
+  },
+  render: () => <LineList removed={[WATCH_LINE]} />,
+  play: async ({ canvasElement }) => {
+    const restore = await within(canvasElement).findByRole("button", { name: /をカートに戻す/ });
+
+    await userEvent.click(restore);
+    await expect(restore).toHaveAttribute("aria-disabled", "true");
+  },
 };
 
 /** 応答が返らず、戻せたか分からない場合。案内を残したまま、その下に理由を出す。 */

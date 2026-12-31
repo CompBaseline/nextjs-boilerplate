@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { RedirectType, redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 
@@ -31,6 +31,7 @@ import {
   NOTHING_TO_ORDER_MESSAGE,
   PLACE_ORDER_CONFLICT,
   type PlaceOrderFormState,
+  type RefetchedFailure,
 } from "@/features/checkout/form-state";
 import { linesDigestOf } from "@/features/checkout/lines-digest";
 import { parseShownLines } from "@/features/checkout/parse-shown-lines";
@@ -100,7 +101,8 @@ function isCouponRejected(error: unknown): boolean {
  * 確定で投げられたエラーを、画面へ返す状態に写す。
  *
  * @remarks
- * 認証が切れていればログイン画面へ送るため、戻りません。
+ * 画面に出ている内容が古いと分かる失敗では、確認画面を取り直させます。認証が切れていれば
+ * ログイン画面へ送るため、戻りません。
  *
  * @param error - 確定で投げられたエラー
  * @returns 確定の失敗。分類つき
@@ -109,17 +111,26 @@ function purchaseFailureState(error: unknown): OrderState {
   if (isUnauthenticated(error)) redirect(loginPath(CHECKOUT_PATH));
 
   if (findAppError(error)?.kind === ErrorKind.CONFLICT) {
-    return failedActionState({ formError: CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT });
+    refresh();
+
+    return {
+      status: "error",
+      formError: CONFLICT_MESSAGE,
+      kind: ErrorKind.CONFLICT,
+      refetched: true,
+    };
   }
 
   if (isCouponRejected(error)) {
-    revalidatePath(CHECKOUT_PATH);
+    refresh();
 
-    return failedActionState({
+    return {
+      status: "error",
       formError: COUPON_REJECTED_MESSAGE,
       fieldErrors: { [COUPON_ID_FIELD]: [COUPON_REJECTED_FIELD_MESSAGE] },
       kind: ErrorKind.VALIDATION,
-    });
+      refetched: true,
+    };
   }
 
   return actionStateFromError(error);
@@ -181,7 +192,8 @@ const LINES_CONTENT = "lines";
 /** 購入の記録に残す、クーポンの項目。使わないなら載せない。 */
 const COUPON_CONTENT = "coupon";
 
-type OrderState = ActionState<string, typeof COUPON_ID_FIELD>;
+type OrderState =
+  (ActionState<string, typeof COUPON_ID_FIELD> & { readonly refetched?: never }) | RefetchedFailure;
 
 /**
  * 購入を送る前に、画面で見せた内容を確かめて記録する。
@@ -258,6 +270,9 @@ export async function reserveOrderAction(
  * **クーポンを理由に拒まれたら、候補を取り直してから返します。** 拒まれたクーポンは取り直した候補に
  * 並びません（[機能要件](../../../../docs/spec/route/shop/checkout/page.function.md#submitting-the-order)）。
  *
+ * **取り直したことは、返す失敗の分類が替わっても伝えます。** 前の購入の結果が分からないままなら、
+ * クーポンの拒否も結果の分からない失敗に替わり、分類からは読めません。
+ *
  * **成立したら、積み増しではなく置き換えで完了画面へ移ります。** 確定した後の確認画面はもう見せる
  * 内容を持たず、被せた overlay の中から確定したときは、その overlay が積んだ 1 件が戻り先として残ります。
  *
@@ -274,7 +289,8 @@ export async function sendOrderAction(
     lines: readonly ShownLine[];
     purchaseId: string | null;
     unsent: UnsentOrder | null;
-  } = { lines: [], purchaseId: null, unsent: null };
+    refetched: boolean;
+  } = { lines: [], purchaseId: null, unsent: null, refetched: false };
   const result = await sendRecorded<OrderState>(ORDER, recorded, {
     run: async (send, content) => {
       const recordedContent = new Map(content);
@@ -301,6 +317,7 @@ export async function sendOrderAction(
         unstable_rethrow(error);
 
         const state = purchaseFailureState(error);
+        ordered.refetched = state.refetched === true;
         if (!send.isSent) reportUnsentFailure(ORDER.name, error);
 
         return state;
@@ -319,6 +336,10 @@ export async function sendOrderAction(
   }
 
   const reply = toSendReply(result, PLACE_ORDER_CONFLICT, CHECKOUT_PATH);
+
+  if (reply.status === "failed" && reply.state.status === "error" && ordered.refetched) {
+    return { ...reply, state: { ...reply.state, refetched: true } };
+  }
 
   if (reply.status !== "completed" || reply.state.status !== "success") {
     return reply;
@@ -392,7 +413,7 @@ async function linesToOrder(
  * @returns 違いで止まったことを伝える失敗
  */
 function contentChangedState(): ContentChangedState {
-  revalidatePath(CHECKOUT_PATH);
+  refresh();
 
   return { status: "error", formError: CONTENT_CHANGED_MESSAGE, contentChanged: true };
 }

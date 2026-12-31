@@ -24,4 +24,7 @@ export const PROFILE_TARGET = "profile";
  * 成功したときの状態は画面に現れません。成立した時点で別の画面へ送るためです。ここに現れるのは
  * 失敗だけになります。
  */
-export type WithdrawFormState = ActionState<void>;
+export type WithdrawFormState = ActionState<void> & OpenSubmissionCarrier;
+
+/** 自分の退会の送信を、結果の分からない送信の履歴で指す値。 */
+export const WITHDRAW_TARGET = "withdraw";

@@ -48,8 +48,7 @@ export function UserWithdrawDialog({ formAction, onDismiss, target }: UserWithdr
           <AlertDialogHeader>
             <AlertDialogTitle>{target?.name} を退会させますか？</AlertDialogTitle>
             <AlertDialogDescription>
-              退会させると元に戻せません。進行中の購入が残っている場合は退会できません。
-              退会が成立しても、関連データの処理や一覧への反映には時間がかかることがあります。
+              退会させると元に戻せません。進行中の購入が残っている場合は退会できません。退会が成立しても、関連データの処理や一覧への反映には時間がかかることがあります。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

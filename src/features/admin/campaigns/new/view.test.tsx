@@ -2,10 +2,11 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { Activity, type ReactNode, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import {
   type HeldFixture,
   HeldPortsFixture,
@@ -23,7 +24,7 @@ import {
   COUPON_SCOPE_CATEGORY_MISSING_MESSAGE,
   COUPON_SCOPE_KIND_MISSING_MESSAGE,
 } from "../../coupon-scope";
-import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
+import { ADMIN_CAMPAIGN_LIST_PATH, ADMIN_CAMPAIGN_NEW_PATH } from "../../paths";
 import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
 import {
   CAMPAIGN_CATEGORY_OPTIONS,
@@ -49,11 +50,11 @@ import {
 import { AdminCampaignCreateView } from "./view";
 
 const guard = vi.hoisted(() => ({ when: false }));
-const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
-  useRouter: () => ({ push }),
+  useRouter: () => router,
 }));
 
 vi.mock("@/components/app-starter/navigation-guard/navigation-guard", () => ({
@@ -79,6 +80,7 @@ const FORM_ERROR = "ただいま処理できません。時間をおいてもう
 const EXPIRY_REJECTED = "クーポンの有効期限は受け付けられませんでした。入力し直してください。";
 const AXE_OPTIONS = { rules: { "color-contrast": { enabled: false } } };
 
+const SAVED: CreateCampaignState = succeededActionState(undefined);
 const CONFLICTED = failedActionState<never, "code">({
   formError: null,
   fieldErrors: { code: [CAMPAIGN_CODE_CONFLICT_MESSAGE] },
@@ -110,9 +112,17 @@ const EARLIER: HeldContent = [
   ["scopeCategoryId", "5dd52d84-78eb-4a52-ba0b-2e11c95c2af2"],
 ];
 
+const RESTORED_MESSAGE =
+  "前の送信が届いたかを確かめられていません。同じ内容でもう一度送ると、結果を確かめられます。";
+
 /** 控えを持たないタブで描く。 */
 function Tab({ children }: { readonly children: ReactNode }) {
   return <HeldPortsFixture>{children}</HeldPortsFixture>;
+}
+
+/** 預けた送信を、初めの 1 回だけ開けないタブで描く。 */
+function TabWithheldOnce({ children }: { readonly children: ReactNode }) {
+  return <HeldPortsFixture withheldOpenings={1}>{children}</HeldPortsFixture>;
 }
 
 /** 前の送信が残ったタブで描くための包み。 */
@@ -131,7 +141,8 @@ let settlePending: (() => void) | undefined;
 
 beforeEach(() => {
   guard.when = false;
-  push.mockClear();
+  router.replace.mockReset();
+  window.history.replaceState(null, "", ADMIN_CAMPAIGN_NEW_PATH);
 });
 
 afterEach(async () => {
@@ -151,17 +162,48 @@ function sending(...results: CreateCampaignState[]) {
   return action;
 }
 
-function renderView(createAction: CreateCampaignAction = sending(), wrapper: typeof Tab = Tab) {
-  return render(
+/** 答えを {@link answer} まで保留する送信先。 */
+function holding() {
+  const waiting = Promise.withResolvers<CreateCampaignState>();
+  settlePending = () => waiting.resolve(succeededActionState(undefined));
+
+  return {
+    action: vi.fn<CreateCampaignAction>(() => waiting.promise),
+    answer: (state: CreateCampaignState) => act(async () => waiting.resolve(state)),
+  };
+}
+
+function screenOf(createAction: CreateCampaignAction, seat = SEAT) {
+  return (
     <UnsavedChangesGuard>
       <AdminCampaignCreateView
         categoryOptions={CAMPAIGN_CATEGORY_OPTIONS}
         createAction={createAction}
-        seat={SEAT}
+        seat={seat}
       />
-    </UnsavedChangesGuard>,
-    { wrapper },
+    </UnsavedChangesGuard>
   );
+}
+
+function renderView(createAction: CreateCampaignAction = sending(), wrapper: typeof Tab = Tab) {
+  return render(screenOf(createAction), { wrapper });
+}
+
+/** アプリの中で離れて戻れる画面を描く。 */
+function renderVisitable(createAction: CreateCampaignAction, wrapper: typeof Tab = Tab) {
+  const pageOf = (mode: "visible" | "hidden") => (
+    <Activity mode={mode}>{screenOf(createAction)}</Activity>
+  );
+  const { rerender } = render(pageOf("visible"), { wrapper });
+
+  return {
+    /** 開いている面を閉じて、画面を隠す。 */
+    leave: () => {
+      act(() => overlayHistoryStore.dismissAll());
+      rerender(pageOf("hidden"));
+    },
+    comeBack: () => rerender(pageOf("visible")),
+  };
 }
 
 function codeField(): HTMLElement {
@@ -705,51 +747,151 @@ describe("AdminCampaignCreateView", () => {
     expect(screen.getByRole("alertdialog")).toBe(dialog);
   });
 
-  it("送っているあいだに確認を閉じると、開いたボタンへ focus が戻り、結果が返るまで開き直せない", async () => {
-    const answer = Promise.withResolvers<CreateCampaignState>();
-    renderView(vi.fn<CreateCampaignAction>(() => answer.promise));
-    const dialog = await fillAndSend();
-    await within(dialog).findByRole("button", { name: "定義しています…" });
+  it("送っているあいだは確認を閉じさせず、欄も変えさせない", async () => {
+    const { action } = holding();
 
+    renderView(action);
+    const dialog = await fillAndSend();
+
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
 
-    const opener = await screen.findByRole("button", { name: "内容を確認する" });
-    await waitFor(() => expect(opener).toHaveFocus());
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+    expect(codeField()).toBeDisabled();
+    expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  // ----- 送信中に画面を離れたとき -----
+  it("離れた後に欄を名指ししない失敗が届いたら、確認を開き直し、やめると確認を開く操作へ戻す", async () => {
+    const { action, answer } = holding();
+
+    renderView(action);
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    const opener = screen.getByRole("button", { name: "内容を確認する" });
     expect(opener).toHaveAttribute("aria-disabled", "true");
-
-    await userEvent.keyboard("{Enter}");
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-
-    await userEvent.keyboard("[Space]");
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-
     await userEvent.click(opener);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 
-    await act(async () => answer.resolve(UNAVAILABLE));
-    await waitFor(() => expect(opener).not.toHaveAttribute("aria-disabled"));
+    await answer(UNAVAILABLE);
 
-    expect(await openConfirmation()).toBeVisible();
+    const dialog = await screen.findByRole("alertdialog");
+    const alert = within(dialog).getByRole("alert");
+
+    expect(alert).toHaveTextContent(FORM_ERROR);
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "内容を確認する" })).toHaveFocus(),
+    );
   });
 
-  // ----- 成立したとき -----
-  it("成立したら、書きかけの見張りを解いて一覧へ移る", async () => {
-    renderView();
+  it("離れた後に欄の誤りが届いたら、確認を開き直さずに欄へ出す", async () => {
+    const { action, answer } = holding();
+
+    renderView(action);
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    await answer(CONFLICTED);
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(codeField()).toHaveAccessibleDescription(
+      expect.stringContaining(CAMPAIGN_CODE_CONFLICT_MESSAGE),
+    );
+  });
+
+  // ----- 定義できたとき -----
+  it("定義できたら一覧へ 1 回だけ移し、移るまで確認を待っている姿で残して、欄も触らせない", async () => {
+    renderView(sending(SAVED));
+
+    const dialog = await fillAndSend();
+
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH),
+    );
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+    expect(within(dialog).getByRole("button", { name: "定義しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
+    expect(codeField()).toBeDisabled();
+  });
+
+  it("定義できたら、書きかけとして離れる操作を見張らせない", async () => {
+    renderView(sending(SAVED));
 
     await fillAndSend();
 
-    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledOnce());
     await waitFor(() => expect(guard.when).toBe(false));
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("成立しなければ、一覧へ移らない", async () => {
+  it("定義できなければ、一覧へ移さない", async () => {
     renderView(sending(UNAVAILABLE));
 
     const dialog = await fillAndSend();
+
     await within(dialog).findByText(FORM_ERROR);
 
-    expect(push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("StrictMode で、定義できた後に Effect が続けて 2 回動いても、一覧へは 1 回だけ移す", async () => {
+    const { action, answer } = holding();
+    const pageOf = (mode: "visible" | "hidden") => (
+      <StrictMode>
+        <Activity mode={mode}>{screenOf(action)}</Activity>
+      </StrictMode>
+    );
+    const { rerender } = render(pageOf("visible"), { wrapper: Tab });
+
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    rerender(pageOf("hidden"));
+    await answer(SAVED);
+    rerender(pageOf("visible"));
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledOnce());
+  });
+
+  it("隠れている間に定義できたら、また見えたときに 1 回だけ一覧へ移す", async () => {
+    const { action, answer } = holding();
+    const { comeBack, leave } = renderVisitable(action);
+
+    await fillAndSend();
+    leave();
+    await answer(SAVED);
+
+    expect(router.replace).not.toHaveBeenCalled();
+
+    comeBack();
+
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH),
+    );
+  });
+
+  it("定義した後にこの画面へ戻ると、一覧へ移さずに空の欄から始め、次の定義は別の冪等キーで送る", async () => {
+    const action = sending(SAVED, SAVED);
+    const { comeBack, leave } = renderVisitable(action);
+
+    await fillAndSend();
+    await waitFor(() => expect(router.replace).toHaveBeenCalledOnce());
+    leave();
+    comeBack();
+
+    await waitFor(() => expect(codeField()).toHaveValue(""));
+    expect(codeField()).toBeEnabled();
+    expect(router.replace).toHaveBeenCalledOnce();
+
+    await fillAndSend();
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledTimes(2));
+    expect(sent(action, 1).get("idempotencyKey")).not.toBe(sent(action, 0).get("idempotencyKey"));
   });
 
   it("確認が開いている間は、背面では何も伝えず、状態として伝える領域だけを置いたままにする", async () => {
@@ -765,6 +907,159 @@ describe("AdminCampaignCreateView", () => {
 
     expect(await screen.findByText(FORM_ERROR)).toBeVisible();
     for (const region of regions) expect(region).toBeInTheDocument();
+  });
+
+  // ----- 定義できる前に、ほかの画面へ向かったとき -----
+  it("ほかの画面へ向かっている間に定義できたら、行き先を替えず、この画面へ戻ったときに一覧へ移す", async () => {
+    const { action, answer } = holding();
+    const { comeBack, leave } = renderVisitable(action);
+
+    await fillAndSend();
+    window.history.replaceState(null, "", "/admin/users");
+    await answer(SAVED);
+    await waitFor(() => expect(guard.when).toBe(false));
+    leave();
+
+    expect(router.replace).not.toHaveBeenCalled();
+
+    window.history.replaceState(null, "", ADMIN_CAMPAIGN_NEW_PATH);
+    comeBack();
+
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH),
+    );
+    expect(codeField()).toHaveValue("");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("ほかの画面へ向かうのをやめて戻る操作をしたら、その場で一覧へ移す", async () => {
+    const { action, answer } = holding();
+
+    renderView(action);
+    await fillAndSend();
+    act(() => overlayHistoryStore.dismissAll());
+    window.history.replaceState(null, "", "/admin/users");
+    await answer(SAVED);
+    await waitFor(() => expect(guard.when).toBe(false));
+    expect(router.replace).not.toHaveBeenCalled();
+
+    window.history.replaceState(null, "", ADMIN_CAMPAIGN_NEW_PATH);
+    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH);
+
+    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+
+    expect(router.replace).toHaveBeenCalledOnce();
+  });
+
+  // ----- 画面を開いた人が替わったとき -----
+  it("画面を開いた人が替わったら、フォームを作り直す", async () => {
+    const { rerender } = renderView();
+    await userEvent.type(codeField(), "WELCOME");
+    const before = codeField();
+
+    rerender(screenOf(sending(), { person: "next-person", heldKey: "next-key" }));
+
+    expect(codeField()).not.toBe(before);
+    expect(codeField()).toHaveValue("");
+    expect(guard.when).toBe(false);
+  });
+
+  it("見えている間に中身を手放したら、一覧へ移さず、空の欄から始める", async () => {
+    const { action, answer } = holding();
+    const pageOf = (pair: string) => (
+      <HeldPortsFixture pair={pair}>{screenOf(action)}</HeldPortsFixture>
+    );
+    const { rerender } = render(pageOf("pair"));
+
+    await fillAndSend();
+    window.history.replaceState(null, "", "/admin/users");
+    await answer(SAVED);
+    await waitFor(() => expect(guard.when).toBe(false));
+    rerender(pageOf("next-pair"));
+    await waitFor(() => expect(codeField()).toHaveValue(""));
+    window.history.replaceState(null, "", ADMIN_CAMPAIGN_NEW_PATH);
+    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(codeField()).toBeEnabled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  // ----- 確認を開いたまま離れて戻ったとき -----
+  it("結果が分からないまま戻ると、内容を戻してから確認を開き、理由を出して、押すまで送らない", async () => {
+    const { action, answer } = holding();
+    const { comeBack, leave } = renderVisitable(action);
+
+    await fillAndSend();
+    leave();
+    await answer(UNAVAILABLE);
+    comeBack();
+
+    const dialog = await screen.findByRole("alertdialog");
+    const alert = within(dialog).getByRole("alert");
+
+    expect(alert).toHaveTextContent("結果を確認できませんでした");
+    expect(alert).toHaveTextContent(RESTORED_MESSAGE);
+    expect(screen.getAllByText(RESTORED_MESSAGE)).toHaveLength(1);
+    expect(detailOf(dialog, "キャンペーンコード")).toBe("WELCOME-2026");
+    expect(codeField()).toBeDisabled();
+    expect(action).toHaveBeenCalledOnce();
+
+    await send(dialog);
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
+
+    expect([...sent(action, 1).entries()]).toEqual([...sent(action, 0).entries()]);
+  });
+
+  it("答えが届く前に戻り、その後に定義できても、確認を開かずに 1 回だけ一覧へ移す", async () => {
+    const { action, answer } = holding();
+    const { comeBack, leave } = renderVisitable(action);
+
+    await fillAndSend();
+    leave();
+    comeBack();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await answer(SAVED);
+
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH),
+    );
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("断られたと出た直後に離れても、戻ると確認を開いて理由を出す", async () => {
+    const { comeBack, leave } = renderVisitable(
+      sending(failedActionState({ formError: FORM_ERROR, kind: ErrorKind.VALIDATION })),
+    );
+
+    await within(await fillAndSend()).findByText(FORM_ERROR);
+    leave();
+    comeBack();
+
+    expect(within(await screen.findByRole("alertdialog")).getByRole("alert")).toHaveTextContent(
+      FORM_ERROR,
+    );
+  });
+
+  it("戻って確かめられなければ確認を開かず、もう一度確かめると確認を開き、focus を理由へ移す", async () => {
+    const { action, answer } = holding();
+    const { comeBack, leave } = renderVisitable(action, TabWithheldOnce);
+
+    await fillAndSend();
+    leave();
+    await answer(UNAVAILABLE);
+    comeBack();
+
+    const recheck = await screen.findByRole("button", { name: "もう一度確かめる" });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await userEvent.click(recheck);
+
+    const alert = within(await screen.findByRole("alertdialog")).getByRole("alert");
+    expect(alert).toHaveTextContent(RESTORED_MESSAGE);
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
   });
 
   // ----- 欄の誤りで差し戻されたとき -----
@@ -831,6 +1126,34 @@ describe("AdminCampaignCreateView", () => {
     await fillAndSend();
     await screen.findByText(EXPIRY_REJECTED);
     setDateTime("クーポンの有効期限", "2027-01-31T23:59");
+
+    expect(screen.queryByText(EXPIRY_REJECTED)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      field: "値引き率",
+      change: () => userEvent.type(screen.getByRole("textbox", { name: "値引き率（%）" }), "0"),
+    },
+    {
+      field: "対象のカテゴリ",
+      change: () =>
+        userEvent.selectOptions(screen.getByRole("combobox", { name: "カテゴリ" }), "雑貨"),
+    },
+  ])("返った文言は、$field を直しても下げる", async ({ change }) => {
+    renderView(
+      sending(
+        failedActionState({
+          formError: null,
+          fieldErrors: { couponExpiresAt: [EXPIRY_REJECTED] },
+          kind: ErrorKind.VALIDATION,
+        }),
+      ),
+    );
+
+    await fillAndSend();
+    await screen.findByText(EXPIRY_REJECTED);
+    await change();
 
     expect(screen.queryByText(EXPIRY_REJECTED)).not.toBeInTheDocument();
   });
@@ -1181,30 +1504,27 @@ describe("AdminCampaignCreateView", () => {
     expect(screen.getByRole("textbox", { name: "値引き率（%）" })).toHaveValue("15");
     expect(screen.getByRole("textbox", { name: "上限額（ドル）" })).toHaveValue("20");
     expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByText(LOCKED_MESSAGE)).toBeVisible();
     expect(action).not.toHaveBeenCalled();
 
     const dialog = await openConfirmation();
     expect(detailOf(dialog, "値引きの対象")).toBe("特定のカテゴリ：家電");
     await send(dialog);
-    await waitFor(() => expect(push).toHaveBeenCalledOnce());
+    await waitFor(() => expect(router.replace).toHaveBeenCalledOnce());
 
     expect([...sent(action, 0).entries()]).toEqual(expect.arrayContaining([...EARLIER]));
     expect(sent(action, 0).get("idempotencyKey")).toBe("00000000-0000-4000-8000-000000000001");
   });
 
-  it("戻した内容を手放した後は、次に打つまで、ブラウザーの復元を止めたままにする", async () => {
-    renderView(sending(), tabWithEarlier(openedHeld(EARLIER)));
+  it("戻した内容は、画面が隠れると手放し、ブラウザーの復元も止めたままにする", async () => {
+    const { leave } = renderVisitable(sending(), tabWithEarlier(openedHeld(EARLIER)));
     await waitFor(() => expect(codeField()).toHaveValue("WELCOME-2026"));
-    await send(await openConfirmation());
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(codeField()).toHaveValue("");
-    const form = codeField().closest("form");
-    expect(form).toHaveAttribute("autocomplete", "off");
 
-    await userEvent.type(codeField(), "N");
+    leave();
 
-    expect(form).not.toHaveAttribute("autocomplete");
+    await waitFor(() => expect(codeField()).toHaveValue(""));
+    expect(codeField().closest("form")).toHaveAttribute("autocomplete", "off");
   });
 
   it("前の送信を確かめているあいだは、欄も確認へ進む操作も止める", async () => {

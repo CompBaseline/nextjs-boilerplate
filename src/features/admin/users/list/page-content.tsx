@@ -8,6 +8,7 @@ import { ADMIN_USER_PAGE_SIZE } from "./page-size";
 import { toAdminUserListLocation } from "./read-location";
 import { AdminUserResults } from "./results";
 import { AdminUserListSkeleton } from "./ui/skeleton/skeleton";
+import { UserWithdrawal } from "./ui/withdrawal/withdrawal";
 import { AdminUserListView } from "./view";
 
 /** `AdminUserListPageContent` の props。 */
@@ -36,16 +37,15 @@ export const AdminUserListPageContent = withScreenSpan(
   "features/admin/users/list/page-content",
   ({ searchParams, withdrawAction }: AdminUserListPageContentProps) => {
     const location = toAdminUserListLocation(searchParams, MANAGED_USER_PAGE_MAX);
+    const place = `${location.scope}-${location.page}`;
 
     return (
       <AdminUserListView scope={location.scope}>
-        <Suspense fallback={<AdminUserListSkeleton />} key={`${location.scope}-${location.page}`}>
-          <AdminUserResults
-            location={location}
-            perPage={ADMIN_USER_PAGE_SIZE}
-            withdrawAction={withdrawAction}
-          />
-        </Suspense>
+        <UserWithdrawal place={place} withdrawAction={withdrawAction}>
+          <Suspense fallback={<AdminUserListSkeleton />} key={place}>
+            <AdminUserResults location={location} perPage={ADMIN_USER_PAGE_SIZE} />
+          </Suspense>
+        </UserWithdrawal>
       </AdminUserListView>
     );
   },

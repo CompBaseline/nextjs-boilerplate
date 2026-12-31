@@ -2,6 +2,7 @@
 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -11,13 +12,30 @@ vi.mock("../../actions", () => ({
   setCartItemQuantityAction: vi.fn(),
 }));
 
+import type { Cart } from "@/model/cart/cart";
 import { useCartStore } from "@/stores/cart-store";
 
 import { CART, CART_WITHOUT_PURCHASABLE, EMPTY_CART } from "../../cart.fixture";
+import { CartHeaderToggle } from "../header-toggle/header-toggle";
 import { CartHeaderDrawer } from "./header-drawer";
 
 function openFromProduct() {
   useCartStore.setState({ isOpen: true });
+}
+
+/** 入口と並べて描く。 */
+function renderDrawer(cart: Cart) {
+  return render(
+    <>
+      <CartHeaderToggle count={cart.lines.length} />
+      <CartHeaderDrawer cart={cart} onReady={vi.fn()} />
+    </>,
+  );
+}
+
+/** カートの入口のボタン。 */
+function entrance(): HTMLElement {
+  return screen.getByRole("button", { name: /カート.*開く/ });
 }
 
 beforeEach(() => {
@@ -25,33 +43,26 @@ beforeEach(() => {
 });
 
 describe("CartHeaderDrawer", () => {
-  it("閉じているとき、引き手だけを出す", () => {
-    render(<CartHeaderDrawer cart={CART} />);
+  it("閉じているとき、何も出さない", () => {
+    renderDrawer(CART);
 
-    expect(screen.getByRole("button", { name: /カート.*開く/ })).toBeVisible();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toEqual([entrance()]);
   });
 
-  it("引き手に点数を出す", () => {
-    render(<CartHeaderDrawer cart={CART} />);
+  it("描かれたら、開けるようになったことを伝える", () => {
+    const onReady = vi.fn();
 
-    expect(screen.getByText(String(CART.lines.length))).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: `カート ${CART.lines.length} 点を開く` }),
-    ).toBeVisible();
+    render(<CartHeaderDrawer cart={CART} onReady={onReady} />);
+
+    expect(onReady).toHaveBeenCalledOnce();
   });
 
-  it("空のカートでは引き手の名前に点数を含めない", () => {
-    render(<CartHeaderDrawer cart={EMPTY_CART} />);
-
-    expect(screen.getByRole("button", { name: "カートを開く" })).toBeVisible();
-  });
-
-  it("押すと中身を開く", async () => {
+  it("入口を押すと中身を開く", async () => {
     const user = userEvent.setup();
 
-    render(<CartHeaderDrawer cart={CART} />);
-    await user.click(screen.getByRole("button", { name: /カート.*開く/ }));
+    renderDrawer(CART);
+    await user.click(entrance());
 
     const dialog = await screen.findByRole("dialog");
 
@@ -61,8 +72,8 @@ describe("CartHeaderDrawer", () => {
   it("開くと中身の面へ focus を移し、次の Tab で「購入手続きへ」に着く", async () => {
     const user = userEvent.setup();
 
-    render(<CartHeaderDrawer cart={CART} />);
-    await user.click(screen.getByRole("button", { name: /カート.*開く/ }));
+    renderDrawer(CART);
+    await user.click(entrance());
 
     const dialog = await screen.findByRole("dialog", { name: "カート" });
 
@@ -75,8 +86,8 @@ describe("CartHeaderDrawer", () => {
   it("明細はあっても購入できる商品が無いときは、次の Tab で「カートを見る」に着く", async () => {
     const user = userEvent.setup();
 
-    render(<CartHeaderDrawer cart={CART_WITHOUT_PURCHASABLE} />);
-    await user.click(screen.getByRole("button", { name: /カート.*開く/ }));
+    renderDrawer(CART_WITHOUT_PURCHASABLE);
+    await user.click(entrance());
 
     const dialog = await screen.findByRole("dialog", { name: "カート" });
 
@@ -86,7 +97,7 @@ describe("CartHeaderDrawer", () => {
     expect(within(dialog).getByRole("link", { name: "カートを見る" })).toHaveFocus();
   });
 
-  it("引き手の外の操作から開いたときは、閉じるとその操作へ focus を戻す", async () => {
+  it("入口の外の操作から開いたときは、閉じるとその操作へ focus を戻す", async () => {
     const user = userEvent.setup();
 
     render(
@@ -94,25 +105,81 @@ describe("CartHeaderDrawer", () => {
         <button onClick={openFromProduct} type="button">
           商品の側から開く
         </button>
-        <CartHeaderDrawer cart={CART} />
+        <CartHeaderToggle count={CART.lines.length} />
+        <CartHeaderDrawer cart={CART} onReady={vi.fn()} />
       </>,
+    );
+    const focusEntrance = vi.fn();
+    const entranceButton = entrance();
+    await user.click(screen.getByRole("button", { name: "商品の側から開く" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "カート" });
+
+    await waitFor(() => expect(dialog).toHaveFocus());
+    entranceButton.addEventListener("focus", focusEntrance);
+    await user.click(within(dialog).getByRole("button", { name: "閉じる" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "商品の側から開く" })).toHaveFocus(),
+    );
+    expect(focusEntrance).not.toHaveBeenCalled();
+  });
+
+  it("開いた操作が画面から消えていたら、閉じると入口へ focus を移す", async () => {
+    const user = userEvent.setup();
+    const screenOf = (opener: ReactNode) => (
+      <>
+        {opener}
+        <CartHeaderToggle count={CART.lines.length} />
+        <CartHeaderDrawer cart={CART} onReady={vi.fn()} />
+      </>
+    );
+    const { rerender } = render(
+      screenOf(
+        <button onClick={openFromProduct} type="button">
+          商品の側から開く
+        </button>,
+      ),
     );
     await user.click(screen.getByRole("button", { name: "商品の側から開く" }));
 
     const dialog = await screen.findByRole("dialog", { name: "カート" });
 
     await waitFor(() => expect(dialog).toHaveFocus());
+    rerender(screenOf(null));
     await user.click(within(dialog).getByRole("button", { name: "閉じる" }));
 
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "商品の側から開く" })).toHaveFocus(),
+    await waitFor(() => expect(entrance()).toHaveFocus());
+  });
+
+  it("入口から開いたときは、閉じると入口へ focus を戻す", async () => {
+    const user = userEvent.setup();
+
+    renderDrawer(CART);
+    await user.click(entrance());
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "閉じる" }),
     );
+
+    await waitFor(() => expect(entrance()).toHaveFocus());
+  });
+
+  it("開いたときに focus がどこにも無かったときは、閉じると入口へ focus を移す", async () => {
+    const user = userEvent.setup();
+
+    useCartStore.setState({ isOpen: true });
+    renderDrawer(CART);
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "閉じる" }),
+    );
+
+    await waitFor(() => expect(entrance()).toHaveFocus());
   });
 
   it("開いた中身に何点入っているかを添える", async () => {
     useCartStore.setState({ isOpen: true });
 
-    render(<CartHeaderDrawer cart={CART} />);
+    renderDrawer(CART);
 
     expect(await screen.findByText(`${CART.lines.length} 点入っています。`)).toBeVisible();
   });
@@ -120,7 +187,7 @@ describe("CartHeaderDrawer", () => {
   it("空のカートでは、入っていないことを添える", async () => {
     useCartStore.setState({ isOpen: true });
 
-    render(<CartHeaderDrawer cart={EMPTY_CART} />);
+    renderDrawer(EMPTY_CART);
 
     expect(await screen.findByText("商品が入っていません。")).toBeVisible();
   });
@@ -129,7 +196,7 @@ describe("CartHeaderDrawer", () => {
     const user = userEvent.setup();
 
     useCartStore.setState({ isOpen: true });
-    render(<CartHeaderDrawer cart={CART} />);
+    renderDrawer(CART);
 
     const dialog = await screen.findByRole("dialog");
 
@@ -141,7 +208,7 @@ describe("CartHeaderDrawer", () => {
   it("a11y 自動検査に違反しない", async () => {
     useCartStore.setState({ isOpen: true });
 
-    const { baseElement } = render(<CartHeaderDrawer cart={CART} />);
+    const { baseElement } = renderDrawer(CART);
 
     await screen.findByRole("dialog");
 

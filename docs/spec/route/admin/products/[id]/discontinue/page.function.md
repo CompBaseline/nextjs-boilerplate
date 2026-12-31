@@ -100,7 +100,9 @@ something the user can fix in place.
 
 **What is sent is the two conditions, with an idempotency key.** The first key is made each time the screen is opened, and the
 same key is resent while the outcome is open, so a resent submission folds into the first one. Once a response settles the
-submission — a refused condition, or a conflict with a purchase still in progress — the next one carries a new key. Until the outcome
+submission — a refused condition, or, on a first submission, a conflict with a purchase still in progress — the next one carries
+a new key. A conflict on a resend while the outcome is open may also mean that the first submission is still being processed, so
+the key and the conditions are kept. Until the outcome
 is known the conditions cannot be edited, so the resend carries the conditions that were sent.
 
 **On success, stay on this screen.** The counts of what the execution did — carts that now show a reason, users who received a
@@ -116,7 +118,8 @@ disappear, and the screen says so.
 
 | What happened | Handling |
 | --- | --- |
-| A purchase in progress appeared after the estimate (409) | A message only this screen can give. The screen is fetched again, so the current estimate appears, with the purchases still in progress if any remain |
+| A purchase in progress appeared after the estimate (409 on a first submission) | A message only this screen can give. The screen is fetched again, so the current estimate appears, with the purchases still in progress if any remain |
+| A conflict on a resend while the outcome is open (409) | Says that the earlier submission may still be processing or a purchase may be in progress, and keeps the key and the conditions. The screen is fetched again |
 | The backend named the conditions it refused (422) | Shown at those fields. A refusal naming no field this screen has gets the generic message |
 | The conditions do not read | Stopped before the confirmation opens |
 | The product, key or confirmation signal is missing | Asks the user to open the screen again |

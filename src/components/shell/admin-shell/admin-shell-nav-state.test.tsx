@@ -88,6 +88,26 @@ describe("AdminShellNavStateProvider", () => {
     expect(frame).toHaveAttribute("data-nav-open", "false");
   });
 
+  it("渡された系統を外枠の属性として出す", () => {
+    const { container } = render(
+      <AdminShellNavStateProvider data-surface="admin">
+        <p>本文</p>
+      </AdminShellNavStateProvider>,
+    );
+
+    expect(container.firstElementChild).toHaveAttribute("data-surface", "admin");
+  });
+
+  it("系統を渡さなければ、外枠は名乗らない", () => {
+    const { container } = render(
+      <AdminShellNavStateProvider>
+        <p>本文</p>
+      </AdminShellNavStateProvider>,
+    );
+
+    expect(container.firstElementChild).not.toHaveAttribute("data-surface");
+  });
+
   it("外枠へ class 名を渡せる", () => {
     const { container } = render(
       <AdminShellNavStateProvider className="flex">

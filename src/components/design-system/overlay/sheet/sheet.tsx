@@ -13,7 +13,7 @@ import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-o
 import { SHEET_SIDE, type SheetSide } from "./sheet.definition";
 
 const sheetContentVariants = cva(
-  "fixed z-50 flex max-h-dvh flex-col gap-4 bg-background shadow-lg outline-hidden transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
+  "fixed z-50 flex max-h-dvh flex-col gap-4 overflow-y-auto bg-background shadow-lg outline-hidden transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
   {
     variants: {
       side: {
@@ -156,8 +156,8 @@ type SheetContentProps = ComponentProps<typeof SheetPrimitive.Content> &
  *
  * @remarks
  * modal のため、開いている間は背面が操作不能になる。内容は縦方向の flex で並び、`SheetFooter` の
- * `mt-auto` によって余白があるときは下端へ寄る。内容が長い場合のスクロールは、呼び出し元が
- * `className` で overflow を指定して扱う。
+ * `mt-auto` によって余白があるときは下端へ寄る。画面の高さを超えず、入りきらなければ sheet ごと
+ * スクロールする。見出しと footer を動かさないなら、間の領域を呼び出し元がスクロールさせる。
  *
  * アクセシブルな名前として `SheetTitle` を必ず子に置く。説明が要る場合は `SheetDescription` を
  * 添え、不要な場合は `aria-describedby={undefined}` を明示する。どちらも無いと Radix が警告する。

@@ -251,6 +251,11 @@ e2e-update: BASELINE_RETAKE := 1
 e2e-update: e2e-run
 	@echo "🎞️ 撮影しました。置き場へ送るまでは手元だけの状態です（make e2e-retake なら続けて送ります）。"
 
+# 確かめ終えてから build へ進む。e2e-update の前提に並べると、-j 付きの呼び出しで順序が付かない。
+ifneq ($(filter e2e-update,$(MAKECMDGOALS)),)
+e2e-build: baseline-check
+endif
+
 # 停止中の検証。同じ立て付け（build → 起動 → コンテナのブラウザから当てる → 片付け）へ、
 # 起動の環境と当てる設定だけを差し替えて乗せる。
 #

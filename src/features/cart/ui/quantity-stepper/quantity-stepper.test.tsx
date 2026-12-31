@@ -65,6 +65,15 @@ describe("CartQuantityStepper", () => {
     expect(submitted()?.get("quantity")).toBe("2");
   });
 
+  it("2 のときは 1 まで減らせる", async () => {
+    const user = userEvent.setup();
+
+    render(<CartQuantityStepper label="イヤホン" productId={PRODUCT_ID} quantity={2} />);
+    await user.click(screen.getByRole("button", { name: "イヤホン を 1 つ減らす" }));
+
+    expect(submitted()?.get("quantity")).toBe("1");
+  });
+
   it("1 のときは減らせない", () => {
     render(<CartQuantityStepper label="イヤホン" productId={PRODUCT_ID} quantity={1} />);
 

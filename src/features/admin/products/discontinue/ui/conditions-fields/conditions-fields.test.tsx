@@ -15,6 +15,7 @@ function renderFields(
   overrides: Partial<{
     values: DiscontinueConditionValues;
     messages: Partial<Record<keyof DiscontinueConditionValues, string>>;
+    locked: boolean;
     lockedReason: string;
   }> = {},
 ) {
@@ -23,6 +24,7 @@ function renderFields(
   const { container } = render(
     <DiscontinueConditionsFields
       {...(overrides.lockedReason === undefined ? {} : { lockedReason: overrides.lockedReason })}
+      locked={overrides.locked ?? false}
       messages={overrides.messages ?? {}}
       onValuesChange={onValuesChange}
       values={overrides.values ?? EMPTY}
@@ -130,10 +132,26 @@ describe("DiscontinueConditionsFields", () => {
     expect(rateField()).not.toHaveAccessibleDescription(/日数の誤り/);
   });
 
-  it("書き換えさせない理由を渡すと、どちらの欄も書き換えられず、理由を欄の組に結ぶ", async () => {
+  it("理由を渡さずに止めても、どちらの欄も書き換えられず、欄の組に説明を結ばない", async () => {
+    const { onValuesChange } = renderFields({
+      values: { couponDiscountRate: "10", couponValidityDays: "30" },
+      locked: true,
+    });
+
+    await userEvent.type(rateField(), "5");
+    await userEvent.type(daysField(), "1");
+
+    expect(onValuesChange).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("group", { name: "代替クーポンの条件" }),
+    ).not.toHaveAccessibleDescription();
+  });
+
+  it("理由を添えて止めると、どちらの欄も書き換えられず、理由を欄の組に結ぶ", async () => {
     const reason = "前回の結果が分かるまで、条件は書き換えられません。";
     const { onValuesChange } = renderFields({
       values: { couponDiscountRate: "10", couponValidityDays: "30" },
+      locked: true,
       lockedReason: reason,
     });
 

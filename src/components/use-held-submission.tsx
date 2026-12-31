@@ -78,6 +78,12 @@ export type HeldSubmissionOptions<T, TField extends string> = {
   readonly seat: HeldSeat;
   /** 送信先が競合（409）を何に充てているか。 */
   readonly conflict: ConflictMeaning;
+  /**
+   * 送信の成立を見せた後も、送った中身を画面に残すか。残した中身は、画面が隠れるか、読み直すときに捨てる。
+   *
+   * @defaultValue false
+   */
+  readonly keepsCompleted?: boolean;
   readonly deliver: HeldDeliver<T, TField>;
 };
 
@@ -102,6 +108,8 @@ export type HeldSubmission<T, TField extends string> = {
   readonly isPending: boolean;
   /** 結果の定まらない送信が残っているか。true のあいだ、欄を変えさせない。 */
   readonly outcomeOpen: boolean;
+  /** 画面が隠れているか、まだ現れていないか。 */
+  readonly isAway: boolean;
   /** 前の送信を開けてもらっているか。 */
   readonly isChecking: boolean;
   /** 前の送信を確かめられず、送信を受けられないか。 */
@@ -141,6 +149,7 @@ export function useHeldSubmission<T, TField extends string = string>({
   target = null,
   seat: { person, heldKey },
   conflict,
+  keepsCompleted = false,
   deliver,
 }: HeldSubmissionOptions<T, TField>): HeldSubmission<T, TField> {
   const { ports, pair, subscribeSwept } = useOutside();
@@ -154,9 +163,10 @@ export function useHeldSubmission<T, TField extends string = string>({
         heldKey,
         conflict,
         ports,
+        keepsCompleted,
         onChange: setView,
       }),
-    [operation, target, person, heldKey, conflict, ports],
+    [operation, target, person, heldKey, conflict, ports, keepsCompleted],
   );
 
   const [acceptedRevision, setAcceptedRevision] = useOptimistic<number | null>(null);
@@ -201,6 +211,7 @@ export function useHeldSubmission<T, TField extends string = string>({
     state,
     isPending: phase === "sealing" || phase === "sending" || acceptedRevision === revision,
     outcomeOpen,
+    isAway: phase === "resting",
     isChecking: phase === "checking",
     isUnverifiable: phase === "unverifiable",
     fill,

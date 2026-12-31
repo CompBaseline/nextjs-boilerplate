@@ -11,9 +11,10 @@ import { failedActionState, succeededActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { toUserId } from "@/model/user/user";
 
-import type { WithdrawUserState } from "../../form-state";
+import type { WithdrawUserAction, WithdrawUserState } from "../../form-state";
 import type { AdminUserRow } from "../../row";
-import { WithdrawableUserList } from "./withdrawable-list";
+import { UserWithdrawal } from "../withdrawal/withdrawal";
+import { WithdrawableUserList, type WithdrawableUserListProps } from "./withdrawable-list";
 
 const ROW: AdminUserRow = {
   id: toUserId("0195f0c2-0000-7000-8000-000000000001"),
@@ -33,8 +34,20 @@ const OTHER: AdminUserRow = {
 
 const idle = () => Promise.resolve<WithdrawUserState>({ status: "idle" });
 
+function SendingList({
+  place = "all-1",
+  withdrawAction,
+  ...props
+}: WithdrawableUserListProps & { place?: string; withdrawAction: WithdrawUserAction }) {
+  return (
+    <UserWithdrawal place={place} withdrawAction={withdrawAction}>
+      <WithdrawableUserList {...props} />
+    </UserWithdrawal>
+  );
+}
+
 function renderList(withdrawAction: () => Promise<WithdrawUserState> = idle) {
-  return render(<WithdrawableUserList items={[ROW]} withdrawAction={withdrawAction} />);
+  return render(<SendingList items={[ROW]} withdrawAction={withdrawAction} />);
 }
 
 async function confirmWithdraw() {
@@ -161,7 +174,7 @@ describe("WithdrawableUserList", () => {
         }),
     );
 
-    render(<WithdrawableUserList items={[ROW, OTHER]} withdrawAction={withdrawAction} />);
+    render(<SendingList items={[ROW, OTHER]} withdrawAction={withdrawAction} />);
 
     await confirmWithdraw();
     await waitFor(() => expect(withdrawAction).toHaveBeenCalledTimes(1));
@@ -181,18 +194,14 @@ describe("WithdrawableUserList", () => {
   });
 
   it("下に置くページ送りをそのまま並べる", () => {
-    render(
-      <WithdrawableUserList items={[ROW]} pagination={<p>ページ送り</p>} withdrawAction={idle} />,
-    );
+    render(<SendingList items={[ROW]} pagination={<p>ページ送り</p>} withdrawAction={idle} />);
 
     expect(screen.getByText("ページ送り")).toBeInTheDocument();
   });
 
   it("結果を出した状態で a11y 検査を通る", async () => {
     const succeeding = () => Promise.resolve(succeededActionState({ name: "山田 太郎" }));
-    const { container } = render(
-      <WithdrawableUserList items={[ROW]} withdrawAction={succeeding} />,
-    );
+    const { container } = render(<SendingList items={[ROW]} withdrawAction={succeeding} />);
 
     await confirmWithdraw();
     await screen.findByText("山田 太郎 を退会させました");
@@ -211,13 +220,24 @@ describe("WithdrawableUserList", () => {
       target: { id: ROW.id, name: ROW.name },
     };
     const withdrawAction = () => Promise.resolve(answer);
-    render(<WithdrawableUserList items={[ROW]} withdrawAction={withdrawAction} />, {
+    render(<SendingList items={[ROW]} withdrawAction={withdrawAction} />, {
       wrapper: ScreenPersonBoundary,
     });
 
     await confirmWithdraw();
 
     expect(await screen.findByText(title)).toBeInTheDocument();
+  });
+
+  it("一覧が表示された場所から移ったら、そこで出ていた結果を下げる", async () => {
+    const succeeding = () => Promise.resolve(succeededActionState({ name: "山田 太郎" }));
+    const { rerender } = render(<SendingList items={[ROW]} withdrawAction={succeeding} />);
+
+    await confirmWithdraw();
+    await screen.findByText("山田 太郎 を退会させました");
+    rerender(<SendingList items={[OTHER]} place="all-2" withdrawAction={succeeding} />);
+
+    expect(screen.queryByText("山田 太郎 を退会させました")).not.toBeInTheDocument();
   });
 
   it("対象の読めない失敗では、呼び名の無い見出しを出す", async () => {

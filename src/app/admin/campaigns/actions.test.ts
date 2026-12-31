@@ -336,6 +336,9 @@ describe("createCampaignAction", () => {
 
     expect(state).toEqual({ status: "success", value: undefined });
     expect(revalidatePath).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH);
+    expect(createCampaign.mock.invocationCallOrder[0]).toBeLessThan(
+      revalidatePath.mock.invocationCallOrder[0] ?? 0,
+    );
     expect(redirect).not.toHaveBeenCalled();
   });
 

@@ -21,6 +21,12 @@ export const BULK_ISSUE_FORM_NAMES = {
   confirmed: "confirmed",
 } as const;
 
+/** 接続先へは送らない項目の名前。値は、対象に結び付けて記録に残す。 */
+export const BULK_ISSUE_LABEL_NAMES = {
+  /** 対象に選んだカテゴリか商品の、画面に出ていた名前。 */
+  scopeName: "scopeName",
+} as const;
+
 export const BULK_ISSUE_CONFIRMED_VALUE = "bulk-issue-confirmed";
 
 /**

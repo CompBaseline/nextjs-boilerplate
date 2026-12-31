@@ -1,8 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { mocked, userEvent, within } from "storybook/test";
 
+import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
+import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { withdrawAction } from "../../../actions";
+import { WITHDRAW_TARGET, type WithdrawFormState } from "../../../form-state";
 import { WithdrawButton } from "./withdraw-button";
 
 /** 確認を開く。dialog は portal で `body` の側へ出るため、canvas の内側からは辿れない。 */
@@ -10,6 +15,25 @@ async function openConfirm(canvasElement: HTMLElement) {
   await userEvent.click(within(canvasElement).getByRole("button", { name: "退会する" }));
   await within(document.body).findByRole("alertdialog");
 }
+
+/** 確認を開いて送り、出た見出しまで待つ。 */
+async function submitAndExpect(canvasElement: HTMLElement, title: string) {
+  await openConfirm(canvasElement);
+
+  const dialog = within(await within(document.body).findByRole("alertdialog"));
+  await userEvent.click(dialog.getByRole("button", { name: "退会する" }));
+  await dialog.findByText(title);
+}
+
+const CONFLICTED: WithdrawFormState = failedActionState({
+  formError: "進行中の購入が残っているため退会できません。",
+  kind: ErrorKind.CONFLICT,
+});
+
+const UNAVAILABLE: WithdrawFormState = failedActionState({
+  formError: getDefaultErrorMeta(ErrorKind.UNAVAILABLE).message,
+  kind: ErrorKind.UNAVAILABLE,
+});
 
 const meta = {
   title: "Features/Account/Mypage/WithdrawButton",
@@ -26,6 +50,13 @@ const meta = {
       },
     },
   },
+  decorators: [
+    (Story) => (
+      <ScreenPersonBoundary>
+        <Story />
+      </ScreenPersonBoundary>
+    ),
+  ],
 } satisfies Meta<typeof WithdrawButton>;
 
 export default meta;
@@ -50,18 +81,29 @@ export const Confirming: Story = {
  */
 export const Failed: Story = {
   beforeEach: () => {
-    mocked(withdrawAction).mockResolvedValue(
-      failedActionState({
-        formError: "進行中の購入が残っているため退会できません。",
-      }),
-    );
+    mocked(withdrawAction).mockResolvedValue(CONFLICTED);
   },
   play: async ({ canvasElement }) => {
-    await openConfirm(canvasElement);
+    await submitAndExpect(canvasElement, "退会できませんでした");
+  },
+};
 
-    const dialog = within(await within(document.body).findByRole("alertdialog"));
-    await userEvent.click(dialog.getByRole("button", { name: "退会する" }));
-    await dialog.findByText("退会できませんでした");
-    dialog.getByRole("button", { name: "退会する" }).focus();
+/** 応答が返らず、退会できたか分からない状態。見出しは失敗と言い切らない。 */
+export const OutcomeUnknown: Story = {
+  beforeEach: () => {
+    mocked(withdrawAction).mockResolvedValue(withOpenSubmission(UNAVAILABLE, WITHDRAW_TARGET));
+  },
+  play: async ({ canvasElement }) => {
+    await submitAndExpect(canvasElement, "結果を確認できませんでした");
+  },
+};
+
+/** 結果の分からない送信の後に断られた状態。見出しはそのままで、理由は直近のものが出る。 */
+export const RefusedAfterUnknown: Story = {
+  beforeEach: () => {
+    mocked(withdrawAction).mockResolvedValue(withOpenSubmission(CONFLICTED, WITHDRAW_TARGET));
+  },
+  play: async ({ canvasElement }) => {
+    await submitAndExpect(canvasElement, "結果を確認できませんでした");
   },
 };

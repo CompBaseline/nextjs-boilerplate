@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-
+import { MAX_RECENT_DAYS, RECENT_DAYS_OPTIONS } from "./period";
 import {
   DEFAULT_RECENT_DAYS,
   describeMissing,
@@ -55,6 +55,16 @@ describe("toAppliedPeriod", () => {
     });
   });
 
+  it.each(RECENT_DAYS_OPTIONS)("選べる日数の %i 日は、どれも条件になる", (days) => {
+    expect(toAppliedPeriod({ ...EMPTY, kind: "recent", days })).toEqual({ kind: "recent", days });
+  });
+
+  it("開始日と終了日が同じ日でも条件になる", () => {
+    expect(
+      toAppliedPeriod({ ...EMPTY, kind: "range", from: "2026-08-17", to: "2026-08-17" }),
+    ).toEqual({ kind: "range", from: "2026-08-17", to: "2026-08-17" });
+  });
+
   it("区分が使わない値が残っていても、条件には持ち越さない", () => {
     expect(toAppliedPeriod({ ...EMPTY, kind: "recent", month: "2026-07", days: 7 })).toEqual({
       kind: "recent",
@@ -81,7 +91,7 @@ describe("toAppliedPeriod", () => {
 
   it("範囲を外れた日数は条件にしない", () => {
     expect(toAppliedPeriod({ ...EMPTY, kind: "recent", days: 0 })).toBeNull();
-    expect(toAppliedPeriod({ ...EMPTY, kind: "recent", days: 366 })).toBeNull();
+    expect(toAppliedPeriod({ ...EMPTY, kind: "recent", days: MAX_RECENT_DAYS + 1 })).toBeNull();
     expect(toAppliedPeriod({ ...EMPTY, kind: "recent", days: 7.5 })).toBeNull();
   });
 });

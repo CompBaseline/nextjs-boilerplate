@@ -27,6 +27,7 @@ function renderDialog(overrides: Partial<BulkIssueConfirmDialogProps> = {}) {
   const props: BulkIssueConfirmDialogProps = {
     open: true,
     pending: false,
+    disabled: false,
     onDismiss: vi.fn(),
     formAction: vi.fn(),
     confirmation,
@@ -65,6 +66,7 @@ function Page({ open, hasOther = true }: PageProps) {
       <BulkIssueRecord actions={ACTIONS} opened={openedWith()} operation="bulk-issue">
         <BulkIssueConfirmDialog
           confirmation={confirmation}
+          disabled={false}
           failures={[]}
           formAction={pageAction}
           idempotencyKey="0195f0c2-0000-7000-9000-0000000000f1"
@@ -124,6 +126,22 @@ describe("BulkIssueConfirmDialog", () => {
     await userEvent.keyboard("{Escape}");
     expect(props.onDismiss).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("応答待ちは、待っていることを操作自身の名前で伝えて押せなくする", async () => {
+    renderDialog({ pending: true });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByRole("button", { name: "発行しています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("送信を始めさせない間は、送る操作だけを押せなくする", async () => {
+    renderDialog({ disabled: true });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByRole("button", { name: "全員へ発行する" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeEnabled();
   });
 
   it("応答待ちでも、画面を離れたら閉じたことを伝える", async () => {
