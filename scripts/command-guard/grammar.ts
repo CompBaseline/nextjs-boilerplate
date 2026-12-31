@@ -439,7 +439,7 @@ function splitOption(
   }
 
   const sign = word.slice(0, 1);
-  const letters = [...word.slice(1)];
+  const [, ...letters] = word;
   const at = attached ? letters.findIndex((letter) => valued.has(letter)) : -1;
   const value = letters.slice(at + 1).join("");
 
