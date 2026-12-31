@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import type { ActionState } from "@/model/action-state";
 import {
   type ConflictMeaning,
@@ -59,6 +60,8 @@ type RowActionState<S> = {
  *
  * 成立したか分からない送信が残る行も、結果を受けるたびにここで数えます。描かれた結果から数えると、
  * まとめて描かれた途中の結果を見落とします。
+ *
+ * 最新の結果がログインの理由で断られたものなら、囲んでいる区画に、いまの人を確かめさせます。
  *
  * 操作そのものの契約は変えません。行の識別子は送った form から読みます。
  *
@@ -119,6 +122,8 @@ export function useRowActionState<S extends ActionState<unknown>>(
       openRows: new Set(),
     },
   );
+
+  useRefusedResultRecheck(answers[0].result);
 
   return [answers, dispatch];
 }

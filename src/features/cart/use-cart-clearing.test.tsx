@@ -3,6 +3,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { startTransition } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -37,6 +38,16 @@ async function openAndSend() {
 }
 
 describe("useCartClearing", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    clearCartAction.mockResolvedValue(REFUSED_FOR_VIEWER);
+    const { result } = renderHook(() => useCartClearing(NO_OPENER), { wrapper });
+
+    await act(async () => startTransition(() => result.current.submit(new FormData())));
+
+    expect(countRefusals()).toBe(1);
+  });
+
   it("はじめは閉じていて、送っておらず、結果も無い", () => {
     const { result } = renderHook(() => useCartClearing(NO_OPENER));
 

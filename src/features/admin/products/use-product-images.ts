@@ -7,8 +7,9 @@ import {
   type AttachmentState,
 } from "@/components/app-starter/attachment/attachment.definition";
 import type { UploadPreviewItem } from "@/components/app-starter/upload-preview/upload-preview.definition";
+import { useViewerRecheck } from "@/components/personal-content";
 import { useViewerValue } from "@/components/viewer-boundary";
-import { idleActionState } from "@/model/action-state";
+import { idleActionState, isRefusedForViewer } from "@/model/action-state";
 import { newUuid } from "@/model/uuid";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { PRODUCT_FORM_NAMES } from "./form-names";
@@ -145,6 +146,8 @@ function attachmentStateOf(entry: ProductImageEntry): AttachmentState {
  * **保存済みの画像も同じ一覧に載せます。**契約は画像を集合ごと置き換えるため、載せずに送ると
  * 既にある画像が消えます。保存済みの枚は選び直したファイルを持たないので、送り直しません。
  *
+ * ログインの理由で断られたら、囲んでいる区画に、いまの人を確かめさせます。
+ *
  * @param upload - 画像を送る送信先
  * @param saved - 読み込んだ時点で保存されている画像。作る画面では空
  * @returns 画面が扱う画像の一覧と、その動かし方
@@ -154,6 +157,7 @@ export function useProductImages(
   saved: readonly ProductSavedImage[] = [],
 ): ProductImages {
   const viewer = useViewerValue();
+  const recheckViewer = useViewerRecheck();
   const [entries, setEntries] = useState<readonly ProductImageEntry[]>(() =>
     saved.map(({ imagePath, url }) => ({
       id: imagePath,
@@ -175,12 +179,14 @@ export function useProductImages(
       // 失敗として表示する。
       let failure: string | undefined;
       let imagePath: string | undefined;
+      let isRefused = false;
 
       try {
         const result = await upload(idleActionState(), formData);
 
         if (result.status === "success") imagePath = result.value;
         else failure = failureOf(result);
+        isRefused = isRefusedForViewer(result);
       } catch {
         failure = UPLOAD_FAILED_MESSAGE;
       }
@@ -189,8 +195,9 @@ export function useProductImages(
       setEntries((current) =>
         current.map((item) => (item.id === id ? { ...item, failure, imagePath } : item)),
       );
+      if (isRefused) recheckViewer();
     },
-    [upload, viewer],
+    [recheckViewer, upload, viewer],
   );
 
   const add = useCallback(

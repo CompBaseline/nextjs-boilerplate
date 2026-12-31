@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 
+import { type ActionState, isRefusedForViewer } from "@/model/action-state";
 import type {
   DiscardReason,
   PersonalDrawing,
@@ -182,6 +183,28 @@ export function useViewerRecheck(): () => void {
     hearing.refuse();
     hearing.stop();
   }, [hear]);
+}
+
+/**
+ * 届いた送信の結果が、誰がログインしているかを理由に断られたものなら、囲んでいる区画に、いまの人を確かめさせる。
+ *
+ * @remarks
+ * 新しく届いた結果 1 つにつき 1 度だけ確かめさせます。`useActionState` が返す結果を、読み替えずに渡します。
+ *
+ * 最初に描いたときに既にあった結果では、確かめさせません。画面がつながる前に送って断られた後の画面は、
+ * いまの人が開いたものだからです。
+ *
+ * @param state - `useActionState` が返す現在の結果
+ */
+export function useRefusedResultRecheck(state: ActionState<unknown>): void {
+  const recheckViewer = useViewerRecheck();
+  const seen = useRef(state);
+
+  useEffect(() => {
+    if (seen.current === state) return;
+    seen.current = state;
+    if (isRefusedForViewer(state)) recheckViewer();
+  }, [recheckViewer, state]);
 }
 
 /**

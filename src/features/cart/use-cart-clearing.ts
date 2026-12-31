@@ -1,6 +1,7 @@
 "use client";
 
 import { type RefObject, useActionState, useCallback } from "react";
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { APP_SHELL_MAIN_ID } from "@/components/shell/app-shell/app-shell.definition";
 import {
   type ConfirmationDialog,
@@ -58,6 +59,7 @@ export function useCartClearing(openerRef: RefObject<HTMLElement | null>): CartC
     closes: isSettled,
   });
   const dialog = useConfirmationDialog({ onDismiss: close, openerRef, pending });
+  useRefusedResultRecheck(state);
   const { onCloseAutoFocus } = dialog;
   const returnFocus = useCallback(
     (event: Event) => {

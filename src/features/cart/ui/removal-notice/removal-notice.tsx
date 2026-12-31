@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 
 import { Button } from "@/components/design-system/action/button/button";
 import { UndoIcon } from "@/components/icon";
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { idleActionState } from "@/model/action-state";
 import { hasOpenSubmission } from "@/model/open-submission";
 import { VIEWER_FIELD } from "@/model/viewer";
@@ -57,6 +58,7 @@ export function CartRemovalNotice({ removed }: CartRemovalNoticeProps) {
     setCartItemQuantityAction,
     idleActionState(),
   );
+  useRefusedResultRecheck(state);
 
   return (
     <div

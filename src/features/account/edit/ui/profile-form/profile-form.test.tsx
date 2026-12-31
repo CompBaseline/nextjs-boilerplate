@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { ToastProvider } from "@/components/shell/toaster/toaster";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -105,6 +106,21 @@ afterEach(async () => {
 });
 
 describe("ProfileForm", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    updateProfileAction.mockResolvedValue(REFUSED_FOR_VIEWER);
+    render(
+      <ToastProvider>
+        <ProfileForm prefectures={PREFECTURES} profile={PROFILE} />
+      </ToastProvider>,
+      { wrapper },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "保存する" }));
+
+    await waitFor(() => expect(countRefusals()).toBe(1));
+  });
+
   it("プロフィールの 9 項目を表示する", () => {
     renderForm();
 

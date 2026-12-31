@@ -3,6 +3,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { startTransition } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 
 import { ErrorKind } from "@/errors/error-kind";
 import {
@@ -44,6 +45,19 @@ async function send(dispatch: (formData: FormData) => void, formData: FormData) 
 }
 
 describe("useRowActionState", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    const { result } = renderHook(
+      () =>
+        useRowActionState<State>(() => Promise.resolve(REFUSED_FOR_VIEWER), IDLE, { row: "rowId" }),
+      { wrapper },
+    );
+
+    await send(result.current[1], formWith({ rowId: "row-1" }));
+
+    expect(countRefusals()).toBe(1);
+  });
+
   // ----- 正常系 -----
   it("まだ何も送っていなければ、どの行にも答えていない初めの結果を持つ", () => {
     const { result } = renderRowAction(() => Promise.resolve(IDLE));

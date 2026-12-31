@@ -5,6 +5,13 @@ import userEvent from "@testing-library/user-event";
 import { Activity, type ReactNode, useEffect, useLayoutEffect } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { ErrorKind } from "@/errors/error-kind";
+import {
+  type ActionState,
+  failedActionState,
+  idleActionState,
+  succeededActionState,
+} from "@/model/action-state";
 import type { PersonalView, ViewedAs, ViewerHearing, ViewerQuestion } from "@/model/viewer";
 
 import {
@@ -31,8 +38,10 @@ import {
   useDiscardReasons,
   usePersonalEnclosure,
   usePersonalVisibility,
+  useRefusedResultRecheck,
   useViewerRecheck,
 } from "./personal-content";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "./personal-content.fixture";
 
 const PERSON: ViewerQuestion = { viewer: "a", viewedAs: "person", attempt: null };
 const SHOWN: PersonalView = { kind: "shown" };
@@ -417,6 +426,64 @@ describe("useViewerRecheck", () => {
     const { result } = renderHook(useViewerRecheck);
 
     expect(() => result.current()).not.toThrow();
+  });
+});
+
+/** 届いた結果を渡す画面。 */
+function Receiver({ state }: { readonly state: ActionState<unknown> }) {
+  useRefusedResultRecheck(state);
+
+  return null;
+}
+
+describe("useRefusedResultRecheck", () => {
+  /** 結果を渡す区画を描く。結果は後から替えられる。 */
+  function receive(initialProps: ActionState<unknown>) {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    const { rerender } = renderHook(useRefusedResultRecheck, { initialProps, wrapper });
+
+    return { countRefusals, rerender };
+  }
+
+  it("ログインの理由で断られた結果が届くたびに 1 度だけ確かめさせ、描き直しただけでは確かめさせない", () => {
+    const { countRefusals, rerender } = receive(idleActionState());
+    expect(countRefusals()).toBe(0);
+
+    rerender(REFUSED_FOR_VIEWER);
+    rerender(REFUSED_FOR_VIEWER);
+    expect(countRefusals()).toBe(1);
+
+    rerender({ ...REFUSED_FOR_VIEWER });
+    expect(countRefusals()).toBe(2);
+  });
+
+  it("ほかの理由の失敗と、成立では、確かめさせない", () => {
+    const { countRefusals, rerender } = receive(idleActionState());
+
+    rerender(failedActionState({ formError: "送れません", kind: ErrorKind.UNAVAILABLE }));
+    rerender(succeededActionState(null));
+
+    expect(countRefusals()).toBe(0);
+  });
+
+  it("最初に描いたときに既にあった結果では、確かめさせない", () => {
+    expect(receive(REFUSED_FOR_VIEWER).countRefusals()).toBe(0);
+  });
+
+  it("隠れて戻った画面に残っている結果では、もう一度は確かめさせない", () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    const draw = (mode: "visible" | "hidden", state: ActionState<unknown>) => (
+      <Activity mode={mode}>
+        <Receiver state={state} />
+      </Activity>
+    );
+    const { rerender } = render(draw("visible", idleActionState()), { wrapper });
+    rerender(draw("visible", REFUSED_FOR_VIEWER));
+
+    rerender(draw("hidden", REFUSED_FOR_VIEWER));
+    rerender(draw("visible", REFUSED_FOR_VIEWER));
+
+    expect(countRefusals()).toBe(1);
   });
 });
 

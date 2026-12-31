@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
@@ -47,6 +48,18 @@ beforeEach(() => {
 });
 
 describe("DispatchGroupCard", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    shipAction.mockResolvedValue(REFUSED_FOR_VIEWER);
+    render(<DispatchGroupCard group={SINGLE_PURCHASE_GROUP} shipAction={shipAction} />, {
+      wrapper,
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "発送する" }));
+
+    await waitFor(() => expect(countRefusals()).toBe(1));
+  });
+
   it("便の鍵である宛先を、注文と見分けられる形で出す", () => {
     render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
 
