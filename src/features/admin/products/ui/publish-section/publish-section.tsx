@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
+import { useIsInBrowser } from "@/components/use-is-in-browser";
 import type { AdminSelectOption } from "../../../ui/select-field/select-field";
 import { AdminSelectField } from "../../../ui/select-field/select-field";
 import { AdminTextField } from "../../../ui/text-field/text-field";
@@ -10,32 +11,6 @@ import { instantToWallClock, wallClockToInstant } from "../../../wall-clock";
 import { PRODUCT_FORM_NAMES } from "../../form-names";
 import { controlIdOf } from "../../form-sections";
 import type { ProductFormValues } from "../../use-product-values";
-
-/**
- * 描いた場所は変わらない。購読しないので、解除も何もしない。
- *
- * @returns 何もしない解除関数。
- */
-function subscribeToNothing(): () => void {
-  return () => undefined;
-}
-
-/**
- * ブラウザで描いているか。
- *
- * @remarks
- * server の描画と最初の描画では false です。effect で後から切り替えると、mount した直後にもう
- * 1 回描き直すことになります。
- *
- * @returns ブラウザで描いていれば true
- */
-function useIsInBrowser(): boolean {
-  return useSyncExternalStore(
-    subscribeToNothing,
-    () => true,
-    () => false,
-  );
-}
 
 /**
  * 入力された公開日時を、送る瞬間へ確定させる。
