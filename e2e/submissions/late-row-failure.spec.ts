@@ -150,3 +150,21 @@ test("キャンペーンの停止: 応答を待つ間に越えたページ番号
   await expect(page).toHaveURL("/admin/campaigns");
   await expect(failure).toHaveCount(0);
 });
+
+test("キャンペーンの停止: 応答と一緒に一覧が取り直され、いまのページが無くなっても、失敗は移った先の一覧の上に出る", async ({
+  page,
+  backend,
+  signInAs,
+}) => {
+  await signInAs("admin");
+  await backend.plan({ campaignTotal: TWO_PAGES_OF_CAMPAIGNS });
+  await page.goto("/admin/campaigns?page=2");
+  await visibleButton(page, "WELCOME の操作").click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "停止する" }).click();
+  await backend.plan({ refuseWrites: 409 });
+  await confirmation(page).getByRole("button", { name: "停止する" }).click();
+
+  await expect(page).toHaveURL("/admin/campaigns");
+  await expect(visibleButton(page, "WELCOME の操作")).toBeVisible();
+  await expect(noticeOf(page, "WELCOME の配布を停止できませんでした")).toBeVisible();
+});
