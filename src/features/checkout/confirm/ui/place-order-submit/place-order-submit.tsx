@@ -73,6 +73,8 @@ export function PlaceOrderSubmit({ label, orderable, fullWidth = false }: PlaceO
  *
  * @remarks
  * 画面の内容を確かめ直してもらうときは、focus をここへ移します。利用者が別の操作へ移っていれば、移しません。
+ * 同じ器の中にある、金額の確かめを開くボタンは、別の操作に数えません。待つ間に確かめを閉じると、focus は
+ * そこへ自動で戻ります。
  */
 function PlaceOrderNotice({
   description,
@@ -91,8 +93,11 @@ function PlaceOrderNotice({
     const pressed =
       active instanceof HTMLButtonElement &&
       active.form?.elements.namedItem(IDEMPOTENCY_KEY_FIELD) instanceof HTMLInputElement;
+    const beside =
+      active instanceof HTMLButtonElement &&
+      feedback.current?.parentElement?.contains(active) === true;
 
-    if (pressed || active === document.body) {
+    if (pressed || beside || active === document.body) {
       feedback.current?.focus();
     }
   }, [recheck]);

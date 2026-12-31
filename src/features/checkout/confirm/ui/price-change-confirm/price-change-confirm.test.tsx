@@ -478,6 +478,23 @@ describe("PriceChangeConfirm", () => {
     expect(await screen.findByText("いまは確定できません。")).toBeVisible();
   });
 
+  it("応答を待つあいだに確かめから戻っていても、画面を取り直す失敗なら、理由へ focus を移す", async () => {
+    const response = Promise.withResolvers<PlaceOrderFormState>();
+    placeOrderAnswer.mockReturnValue(response.promise);
+    settle = () => response.resolve(idleActionState());
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await userEvent.click(screen.getByRole("button", { name: "確認へ戻る" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "注文を確定する" })).toHaveFocus(),
+    );
+    await act(async () => response.resolve(refusedByChanges()));
+
+    await waitFor(() => expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus());
+  });
+
   it("確かめの中で失敗を見てから閉じたら、理由を画面にも残し、開き直したら中だけに出す", async () => {
     placeOrderAnswer.mockResolvedValue(
       failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
