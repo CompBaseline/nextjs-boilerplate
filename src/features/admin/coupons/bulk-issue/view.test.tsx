@@ -416,8 +416,40 @@ describe("BulkIssueView", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.getByText("期限を直してください")).toBeInTheDocument();
     expect(screen.getByLabelText("有効期限")).toBeEnabled();
+  });
 
-    fireEvent.change(screen.getByLabelText("有効期限"), { target: { value: "2031-01-31T23:00" } });
+  it.each([
+    {
+      field: "有効期限",
+      change: async () => {
+        fireEvent.change(screen.getByLabelText("有効期限"), {
+          target: { value: "2031-01-31T23:00" },
+        });
+      },
+    },
+    {
+      field: "値引き",
+      change: () => userEvent.click(screen.getByRole("radio", { name: "定率" })),
+    },
+    {
+      field: "値引きの対象",
+      change: () => userEvent.click(screen.getByRole("radio", { name: "特定のカテゴリ" })),
+    },
+  ])("返った文言は、$field を直すと下げる", async ({ change }) => {
+    renderView(
+      sending(
+        failedActionState({
+          formError: null,
+          fieldErrors: { expiresAt: ["期限を直してください"] },
+          kind: ErrorKind.VALIDATION,
+        }),
+      ),
+    );
+    await fill();
+    await send(await confirm());
+    await screen.findByText("期限を直してください");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await change();
 
     expect(screen.queryByText("期限を直してください")).not.toBeInTheDocument();
   });
