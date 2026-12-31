@@ -113,6 +113,19 @@ describe("restoreRetryFocus", () => {
     expect(button).not.toHaveFocus();
   });
 
+  it("focus が移った知らせが届かないまま、ほかの要素が focus を持っていれば、奪わない", () => {
+    const button = retryAndRebuild();
+    const elsewhere = addButton();
+    window.addEventListener("focusin", (event) => event.stopImmediatePropagation(), {
+      capture: true,
+      once: true,
+    });
+    elsewhere.focus();
+    restoreRetryFocus(retry, button);
+
+    expect(elsewhere).toHaveFocus();
+  });
+
   it("押したボタンが残っていれば、外した focus を戻さない", () => {
     const pressed = addButton();
     pressed.focus();
