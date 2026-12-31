@@ -18,7 +18,8 @@ import { z } from "zod";
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "..");
 
-// biome を別のプロセスで起動するため、既定の 5 秒では足りない。止まった biome を先に終わらせる。
+// biome を別のプロセスで起動するため、既定の 5 秒では足りない。biome が返らないときは、
+// vitest の時間切れより先に失敗させる。
 const TIMEOUT_MS = 60_000;
 const BIOME_TIMEOUT_MS = 45_000;
 
@@ -33,12 +34,15 @@ const REPORT = z.object({
 });
 
 const REPORTED = {
+  "root.tsx": "<p>本文で、 内容そのもの</p>",
   ".storybook/outside-src.tsx": "<p>本文で、 内容そのもの</p>",
   "src/a/b/c/nested.tsx": "<p>本文で、 内容そのもの</p>",
   "src/break-after-wide-space.tsx": "<p>\n    本文\u3000\n    続き\n  </p>",
-  "src/break-between-kana.tsx": "<p>\n    本文の途中で\n    折れる\n  </p>",
+  "src/break-between-kana.tsx": "<p>\n    かな\n    だけ\n  </p>",
   "src/break-between-brackets.tsx": "<p>\n    「かっこ」\n    （全角）\n  </p>",
   "src/break-between-rare-characters.tsx": "<p>\n    𠮷\n    ㇰ\n  </p>",
+  "src/break-after-variation-selector.tsx": "<p>\n    葛\u{e0100}\n    飾\n  </p>",
+  "src/break-with-carriage-return-only.tsx": "<p>本文\r続き</p>",
   "src/break-with-carriage-return.tsx": "<p>\r\n    本文\r\n    続き\r\n  </p>",
   "src/space-after-comma.tsx": "<p>本文で、 内容そのもの</p>",
   "src/space-after-period.tsx": "<p>\n    前後に 3\n    行を残す。 この段落\n  </p>",
@@ -46,7 +50,8 @@ const REPORTED = {
 
 const ACCEPTED = {
   "src/attribute.tsx": '<p title="本文の途中で\n    折れる">本文</p>',
-  "src/break-beside-half-width-kana.tsx": "<p>\n    本文\n    ｶﾅ\n  </p>",
+  "src/break-before-half-width-kana.tsx": "<p>\n    本文\n    ｶﾅ\n  </p>",
+  "src/break-after-half-width-kana.tsx": "<p>\n    ｶﾅ\n    本文\n  </p>",
   "src/break-beside-latin.tsx": "<p>\n    段落は 1\n    行だけ、Server Action\n    を押す\n  </p>",
   "src/break-beside-tag.tsx": "<p>\n    本文\n    <b>太字</b>\n    続き\n    {1}\n    後\n  </p>",
   "src/comment.tsx": "<p>\n    {/* 本文で、 内容\n    続き */}\n  </p>",
@@ -57,34 +62,40 @@ const ACCEPTED = {
   "src/string.tsx": '<p>{"本文で、 内容"}</p>',
 } as const;
 
-let room: string;
+let room: string | undefined;
 let reported: readonly string[];
 let otherErrors: readonly unknown[];
 
 beforeAll(() => {
-  room = mkdtempSync(join(tmpdir(), "biome-plugins-"));
+  const directory = mkdtempSync(join(tmpdir(), "biome-plugins-"));
+  room = directory;
 
   const config: object = JSON.parse(readFileSync(join(REPOSITORY_ROOT, "biome.json"), "utf8"));
 
   // 写した場所は git の管理下に無いため、git の無視の設定だけを外す。
-  writeFileSync(join(room, "biome.json"), JSON.stringify({ ...config, vcs: { enabled: false } }));
-  cpSync(join(REPOSITORY_ROOT, "biome-plugins"), join(room, "biome-plugins"), { recursive: true });
+  writeFileSync(
+    join(directory, "biome.json"),
+    JSON.stringify({ ...config, vcs: { enabled: false } }),
+  );
+  cpSync(join(REPOSITORY_ROOT, "biome-plugins"), join(directory, "biome-plugins"), {
+    recursive: true,
+  });
 
   for (const [name, element] of Object.entries({ ...REPORTED, ...ACCEPTED })) {
-    mkdirSync(dirname(join(room, name)), { recursive: true });
-    writeFileSync(join(room, name), `export const Probe = () => (\n  ${element}\n);\n`);
+    mkdirSync(dirname(join(directory, name)), { recursive: true });
+    writeFileSync(join(directory, name), `export const Probe = () => (\n  ${element}\n);\n`);
   }
 
   const { error, stdout } = spawnSync(
     join(REPOSITORY_ROOT, "node_modules/.bin/biome"),
     ["lint", "--reporter=json", "--max-diagnostics=none", "."],
-    { cwd: room, encoding: "utf8", timeout: BIOME_TIMEOUT_MS },
+    { cwd: directory, encoding: "utf8", timeout: BIOME_TIMEOUT_MS },
   );
 
   if (error !== undefined) throw error;
 
   const errors = REPORT.parse(JSON.parse(stdout)).diagnostics.filter(
-    ({ severity }) => severity === "error",
+    ({ severity }) => severity === "error" || severity === "fatal",
   );
   reported = errors
     .filter(({ category }) => category === "plugin")
@@ -93,7 +104,7 @@ beforeAll(() => {
 }, TIMEOUT_MS);
 
 afterAll(() => {
-  rmSync(room, { force: true, recursive: true });
+  if (room !== undefined) rmSync(room, { force: true, recursive: true });
 });
 
 describe("no-space-in-japanese-text", () => {

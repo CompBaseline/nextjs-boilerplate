@@ -4,8 +4,8 @@ language js(typescript, jsx)
 // 決まりは src/components/README.md の "Line Breaks in Japanese Text" が持つ。
 JsxText() as $text where {
   $text <: or {
-    r"(?s).*[、-鿿豈-﫿！-｠￠-￦𠀀-𿿽]\s*\n\s*[、-鿿豈-﫿！-｠￠-￦𠀀-𿿽].*",
-    r"(?s).*[、。][ \t]+[、-鿿豈-﫿！-｠￠-￦𠀀-𿿽].*"
+    r"(?s).*[、-\u312f\u3190-\u9fff\uf900-\ufaff！-｠￠-￦\u{1b000}-\u{1b16f}\u{20000}-\u{3fffd}\u{e0100}-\u{e01ef}]\s*[\n\r\u2028\u2029]\s*[、-\u312f\u3190-\u9fff\uf900-\ufaff！-｠￠-￦\u{1b000}-\u{1b16f}\u{20000}-\u{3fffd}\u{e0100}-\u{e01ef}].*",
+    r"(?s).*[、。][ \t]+[、-\u312f\u3190-\u9fff\uf900-\ufaff！-｠￠-￦\u{1b000}-\u{1b16f}\u{20000}-\u{3fffd}\u{e0100}-\u{e01ef}].*"
   },
   register_diagnostic(span=$text, message="和文の途中に空きが出ます。全角の文字どうしの間の改行と、句読点の後の空きを取り、文を 1 行につないでください。氏名のように空きが要る文は、{\"山田 太郎\"} と文字列で書きます。", severity="error")
 }
