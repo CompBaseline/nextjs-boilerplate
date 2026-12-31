@@ -11,6 +11,7 @@ import {
   recordedActions,
   sentView,
   stoppedReply,
+  UNRECORDED_VIEW,
 } from "@/components/recorded-submission.fixture";
 import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
@@ -21,8 +22,13 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { EARPHONE_LINE, ORDERABLE_CART, WATCH_LINE } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
-import type { PlaceOrderFormState } from "../../../form-state";
-import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
+import type { PlaceOrderActions, PlaceOrderFormState } from "../../../form-state";
+import {
+  OrderStage,
+  PLACE_ORDER_ACTIONS,
+  placeOrderAnswer,
+  refetchedFailure,
+} from "../../../order-stage.fixture";
 import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { PlaceOrderStateProvider, usePlaceOrderState } from "./place-order-state";
 
@@ -338,6 +344,31 @@ describe("PlaceOrderStateProvider", () => {
 
     expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
     expect(sentKey(1)).toBe(key);
+  });
+
+  it("前の注文を終わらせる返事を待つあいだは確定を送らず、終わったら送る", async () => {
+    const ending = Promise.withResolvers<Awaited<ReturnType<PlaceOrderActions["end"]>>>();
+    settlePending = () => ending.resolve({ status: "ended", view: UNRECORDED_VIEW });
+
+    render(
+      <OrderStage
+        actions={{ ...PLACE_ORDER_ACTIONS, end: () => ending.promise }}
+        opened={openedWith(sentView())}
+      >
+        <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+          <Consumer name="脇" />
+        </PlaceOrderStateProvider>
+      </OrderStage>,
+    );
+    await click("確かめたので、新しく始める");
+    await click("脇 から送る");
+
+    expect(placeOrderAnswer).not.toHaveBeenCalled();
+
+    await act(async () => settlePending?.());
+    await click("脇 から送る");
+
+    expect(placeOrderAnswer).toHaveBeenCalledOnce();
   });
 
   it("片方の姿で選んだクーポンを、もう片方の姿も読む", async () => {
