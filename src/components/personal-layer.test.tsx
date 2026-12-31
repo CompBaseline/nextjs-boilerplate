@@ -523,14 +523,14 @@ describe("keepOpenedReadable", () => {
     expect(outer).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("開いた物を残して見張り直しても、読めていた物は読めるままにし、囲む描き先だけを戻して外し直す", async () => {
+  it("開いた物を残して見張り直しても、読めていた物は読めるままにし、囲む描き先だけを戻して外し直し、空になれば両方を戻す", async () => {
     const outer = placeLayer();
     const layer = outer.appendChild(document.createElement("div"));
     watchLayer(outer);
     const stop = watchLayer(layer);
     putBehind(outer);
     putBehind(layer);
-    openIn(layer);
+    const opened = openIn(layer);
     await mutationsDelivered();
 
     stop();
@@ -540,6 +540,11 @@ describe("keepOpenedReadable", () => {
     watchLayer(layer);
     expect(outer).not.toHaveAttribute("aria-hidden");
     expect(layer).not.toHaveAttribute("aria-hidden");
+
+    opened.remove();
+    await mutationsDelivered();
+    expect(outer).toHaveAttribute("aria-hidden", "true");
+    expect(layer).toHaveAttribute("aria-hidden", "true");
   });
 
   it("後から開いた面に隠された物は、見張り直しても隠れたままにする", async () => {

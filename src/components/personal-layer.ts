@@ -21,7 +21,7 @@ const BEHIND_ATTRIBUTE = "data-aria-hidden";
 const watchedLayers = new Set<Node>();
 /** 見張り始めた後に物が開き、まだ残っている描き先。 */
 const openedLayers = new Set<HTMLElement>();
-/** `aria-hidden` を外した描き先。 */
+/** 開いた物を読めるようにした描き先。空になったら、先の面が開いているかを見て戻す。 */
 const unhidden = new Set<Element>();
 
 /**
@@ -46,10 +46,9 @@ function isFilled(layer: HTMLElement): boolean {
 function unhide(layer: HTMLElement): void {
   openedLayers.add(layer);
   for (let place: Element | null = layer; place !== null; place = place.parentElement) {
-    if (watchedLayers.has(place) && place.hasAttribute("aria-hidden")) {
-      place.removeAttribute("aria-hidden");
-      unhidden.add(place);
-    }
+    if (!watchedLayers.has(place)) continue;
+    place.removeAttribute("aria-hidden");
+    unhidden.add(place);
   }
 }
 

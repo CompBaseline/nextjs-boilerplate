@@ -236,7 +236,9 @@ describe("AddToCartFailures", () => {
     rerender(<List beside={beside} place="c" />);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(async () => resolve());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
+    rerender(<List beside={beside} place="d" />);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
