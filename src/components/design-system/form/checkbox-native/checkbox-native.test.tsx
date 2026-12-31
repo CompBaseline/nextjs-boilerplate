@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback, useId, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { CheckboxNative } from "./checkbox-native";
@@ -123,5 +125,20 @@ describe("CheckboxNative", () => {
     screen.getByRole<HTMLFormElement>("form", { name: "設定" }).reset();
 
     expect(control).toBeChecked();
+  });
+
+  it("初期値だけを渡されたときも、画面がつながる前に入れた選択を残す", async () => {
+    const change = vi.fn();
+    const field = <CheckboxNative aria-label="通知" onChange={change} />;
+    const container = document.body.appendChild(document.createElement("div"));
+    container.innerHTML = renderToString(field);
+    onTestFinished(() => container.remove());
+
+    screen.getByRole("checkbox", { name: "通知" }).click();
+    const root = await act(async () => hydrateRoot(container, field));
+    onTestFinished(() => act(() => root.unmount()));
+
+    expect(change).toHaveBeenCalledOnce();
+    expect(screen.getByRole("checkbox", { name: "通知" })).toBeChecked();
   });
 });

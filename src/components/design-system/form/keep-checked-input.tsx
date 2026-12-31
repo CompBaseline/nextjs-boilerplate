@@ -2,6 +2,7 @@
 
 import { type ComponentProps, useImperativeHandle, useRef } from "react";
 
+import { EarlyChoiceInput } from "./early-choice-input";
 import { useKeepOnReset } from "./use-keep-on-reset";
 
 /**
@@ -22,5 +23,5 @@ export function KeepCheckedInput({ ref, ...props }: ComponentProps<"input">) {
   );
   useKeepOnReset(inputRef);
 
-  return <input {...props} ref={inputRef} />;
+  return <EarlyChoiceInput {...props} ref={inputRef} />;
 }

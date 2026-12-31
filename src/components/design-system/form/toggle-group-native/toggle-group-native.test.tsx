@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { ToggleGroupNative, ToggleGroupNativeItem } from "./toggle-group-native";
@@ -220,5 +222,24 @@ describe("ToggleGroupNativeItem", () => {
     screen.getByRole<HTMLFormElement>("form", { name: "設定" }).reset();
 
     expect(screen.getByRole("radio", { name: "甲" })).toBeChecked();
+  });
+
+  it("初期値だけを渡されたときも、画面がつながる前に入れた選択を残す", async () => {
+    const change = vi.fn();
+    const field = (
+      <ToggleGroupNativeItem onChange={change} type="checkbox">
+        通知
+      </ToggleGroupNativeItem>
+    );
+    const container = document.body.appendChild(document.createElement("div"));
+    container.innerHTML = renderToString(field);
+    onTestFinished(() => container.remove());
+
+    screen.getByRole("checkbox", { name: "通知" }).click();
+    const root = await act(async () => hydrateRoot(container, field));
+    onTestFinished(() => act(() => root.unmount()));
+
+    expect(change).toHaveBeenCalledOnce();
+    expect(screen.getByRole("checkbox", { name: "通知" })).toBeChecked();
   });
 });

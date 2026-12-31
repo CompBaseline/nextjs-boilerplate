@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/components/cn";
 
 import { toggleVariants } from "../../action/toggle/toggle";
+import { EarlyChoiceInput } from "../early-choice-input";
 import { KeepCheckedInput } from "../keep-checked-input";
 
 /** {@link ToggleGroupNative} の props。 */
@@ -74,7 +75,7 @@ export function ToggleGroupNativeItem({
   variant,
   ...props
 }: ToggleGroupNativeItemProps) {
-  const Input = props.checked === undefined ? "input" : KeepCheckedInput;
+  const Input = props.checked === undefined ? EarlyChoiceInput : KeepCheckedInput;
 
   return (
     <label
