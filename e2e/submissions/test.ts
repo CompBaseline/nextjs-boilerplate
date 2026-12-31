@@ -4,7 +4,7 @@ import type { SessionRole } from "@/model/session";
 import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
 
 import { TEST_SESSION_ISSUED_STATUS, TEST_SESSION_PATH } from "../lib/dev-session";
-import { test as base, comeBack, expect, REGION } from "../lib/test";
+import { test as base, expect, REGION } from "../lib/test";
 import {
   CONTROL_PATH,
   OPERATION,
@@ -293,15 +293,6 @@ function areRegionsReady(page: Page): Promise<boolean> {
 
     return isReady;
   }, REGION);
-}
-
-/**
- * 画面に戻ってきたことにし、見ている人を確かめた答えが返るまで待つ。
- *
- * @param page - ページ
- */
-export async function comeBackConfirmed(page: Page): Promise<void> {
-  await Promise.all([page.waitForResponse(`**${WHO_PATH}`), comeBack(page)]);
 }
 
 /**
