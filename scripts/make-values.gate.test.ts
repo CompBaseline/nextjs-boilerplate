@@ -170,7 +170,11 @@ describe("make から渡す値", () => {
     });
   });
 
-  it.each([
+  it.each<{
+    readonly how: string;
+    readonly args: readonly string[];
+    readonly given: Readonly<Record<string, string>>;
+  }>([
     { how: "引数", args: ["VRT_FORCE=1"], given: {} },
     { how: "環境変数", args: [], given: { VRT_FORCE: "1" } },
   ])("vrt は $how の VRT_FORCE があれば、省けるかを訊かずに全数を比較し、記録する", (entry) => {

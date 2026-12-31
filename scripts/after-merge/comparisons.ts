@@ -4,7 +4,7 @@ import { list, listed, record, text } from "../lib/actions-runs.ts";
 const SUCCESS = "success";
 
 /** 走らせるか、省くか。 */
-export type Answer = "run" | "skip";
+type Answer = "run" | "skip";
 
 /** 検査 1 つへの答え。 */
 export type Verdict = { readonly answer: Answer; readonly reason: string };
@@ -38,7 +38,7 @@ export const COMPARISONS: readonly Comparison[] = [
 ];
 
 /** 成功したかまで読んだ、job か step。 */
-export type Finished = { readonly name: string; readonly succeeded: boolean };
+type Finished = { readonly name: string; readonly succeeded: boolean };
 
 /** 結論まで読んだ job。 */
 export type FinishedJob = Finished & { readonly steps: readonly Finished[] };
