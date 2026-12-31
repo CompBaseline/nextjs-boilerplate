@@ -9,12 +9,13 @@ import { axe } from "vitest-axe";
 import { recordedActions, stoppedReply } from "@/components/recorded-submission.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState } from "@/model/action-state";
+import type { CartLine } from "@/model/cart/cart";
 import { type CartCoupon, type CouponId, toCouponId } from "@/model/coupon/coupon";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { PARTIALLY_ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
-import type { PlaceOrderFormState } from "../../../form-state";
+import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
 import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
 import { encodeShownLines } from "../../../shown-lines";
 import {
@@ -55,15 +56,25 @@ function SelectCouponButton({ couponId, label }: { couponId: CouponId | null; la
   );
 }
 
-function renderWithCoupon() {
-  return render(
+function treeOf({
+  coupons = [COUPON],
+  lines = PARTIALLY_ORDERABLE_CART.lines,
+}: {
+  coupons?: readonly CartCoupon[];
+  lines?: readonly CartLine[];
+} = {}) {
+  return (
     <OrderStage>
-      <PlaceOrderStateProvider coupons={[COUPON]} lines={PARTIALLY_ORDERABLE_CART.lines}>
+      <PlaceOrderStateProvider coupons={coupons} lines={lines}>
         <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
         <PriceChangeConfirm changedNames={NAMES} orderable />
       </PlaceOrderStateProvider>
-    </OrderStage>,
+    </OrderStage>
   );
+}
+
+function renderWithCoupon() {
+  return render(treeOf());
 }
 
 /** 見せた内容との違いで止まった応答。実際と同じく、呼ぶたびに別のものを返す。 */
@@ -73,6 +84,11 @@ function stoppedByChanges(): PlaceOrderFormState {
     formError: "新しい内容を確かめてください。",
     contentChanged: true,
   };
+}
+
+/** 在庫か価格の変化で拒まれた応答。実際と同じく、呼ぶたびに別のものを返す。 */
+function refusedByChanges(): PlaceOrderFormState {
+  return failedActionState({ formError: "在庫か価格が変わりました。", kind: ErrorKind.CONFLICT });
 }
 
 /** 確定の送信のうち、0 始まりで call 番目に載った中身。 */
@@ -203,6 +219,95 @@ describe("PriceChangeConfirm", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(reason).toBeVisible();
     await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+  });
+
+  it("在庫か価格の変化で拒まれたら、確かめを閉じて理由と違いを画面に出し、そこへ focus を移す", async () => {
+    placeOrderAnswer.mockImplementation(async () => refusedByChanges());
+    const { rerender } = render(treeOf());
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("在庫か価格が変わりました。");
+    rerender(
+      treeOf({
+        lines: PARTIALLY_ORDERABLE_CART.lines.map((line) =>
+          line.name === NAMES[0] ? { ...line, unitPrice: "259.00" } : line,
+        ),
+      }),
+    );
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText("注文を確定できませんでした")).toBeVisible();
+    expect(screen.getByRole("listitem")).toHaveTextContent(`${NAMES[0]}: $249.00 → $259.00`);
+    await waitFor(() => expect(screen.getByRole("alert").parentElement).toHaveFocus());
+  });
+
+  it("拒まれた後にもう一度送ってまた拒まれても、確かめを閉じる", async () => {
+    placeOrderAnswer.mockImplementation(async () => refusedByChanges());
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("在庫か価格が変わりました。");
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(placeOrderAnswer).toHaveBeenCalledTimes(2);
+  });
+
+  it("前の結果が分からないまま送り直して競合したら、確かめを開いたまま中に理由を出す", async () => {
+    placeOrderAnswer
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "いまは確定できません。", kind: ErrorKind.UNAVAILABLE }),
+      )
+      .mockResolvedValueOnce(refusedByChanges());
+    renderConfirm();
+
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+    await screen.findByText("いまは確定できません。");
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    const dialog = within(screen.getByRole("alertdialog"));
+
+    expect(await dialog.findByText(PLACE_ORDER_RESEND_CONFLICT_MESSAGE)).toBeVisible();
+    expect(dialog.getByText("結果を確認できませんでした")).toBeVisible();
+  });
+
+  it("クーポンの拒否では、確かめを開いたまま中に理由を出す", async () => {
+    placeOrderAnswer.mockResolvedValue(
+      failedActionState({
+        formError: "クーポンを使えませんでした。",
+        fieldErrors: { [COUPON_ID_FIELD]: ["選び直してください。"] },
+        kind: ErrorKind.VALIDATION,
+      }),
+    );
+    renderWithCoupon();
+
+    await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "はい" }));
+
+    expect(
+      await within(screen.getByRole("alertdialog")).findByText("クーポンを使えませんでした。"),
+    ).toBeVisible();
+  });
+
+  it("選んでいたクーポンが外れたら画面に出し、確かめを開いている間はその中だけに出す", async () => {
+    const { rerender } = renderWithCoupon();
+
+    await userEvent.click(screen.getByRole("button", { name: "クーポンを選ぶ" }));
+    rerender(treeOf({ coupons: [] }));
+
+    expect(await screen.findByText("選んでいたクーポンは外れました。")).toBeVisible();
+
+    await open();
+
+    expect(screen.getAllByText("選んでいたクーポンは外れました。")).toHaveLength(1);
+    expect(
+      within(screen.getByRole("alertdialog")).getByText("選んでいたクーポンは外れました。"),
+    ).toBeVisible();
   });
 
   it("送信の記録で止まったら、確かめを閉じて、止めた理由を画面に出す", async () => {

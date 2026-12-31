@@ -14,7 +14,7 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 import { EARPHONE_LINE } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
-import type { PlaceOrderFormState } from "../../../form-state";
+import { PLACE_ORDER_RESEND_CONFLICT_MESSAGE, type PlaceOrderFormState } from "../../../form-state";
 import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
 import { usePlaceOrderSubmission } from "./place-order-submission";
 
@@ -50,6 +50,8 @@ function Consumer() {
       <output aria-label="欄の理由">{submission.couponErrors?.join(" ") ?? "なし"}</output>
       <output aria-label="前の結果">{submission.outcomeOpen ? "不明" : "決着"}</output>
       <output aria-label="停止">{submission.contentChanged === null ? "なし" : "あり"}</output>
+      <output aria-label="確かめ直し">{submission.recheck === null ? "なし" : "あり"}</output>
+      <output aria-label="クーポンが外れた">{submission.couponDropped ? "はい" : "いいえ"}</output>
       <output aria-label="選択">{submission.couponSelection ?? "なし"}</output>
       <output aria-label="見せた明細">
         {submission.sentLines.map(({ productId }) => productId).join(" ") || "なし"}
@@ -120,6 +122,8 @@ describe("usePlaceOrderSubmission", () => {
 
     expect(read("理由")).toHaveTextContent("なし");
     expect(read("停止")).toHaveTextContent("なし");
+    expect(read("確かめ直し")).toHaveTextContent("なし");
+    expect(read("クーポンが外れた")).toHaveTextContent("いいえ");
     expect(read("前の結果")).toHaveTextContent("決着");
     expect(read("見せた明細")).toHaveTextContent("なし");
   });
@@ -136,6 +140,76 @@ describe("usePlaceOrderSubmission", () => {
     expect(read("停止")).toHaveTextContent("なし");
   });
 
+  it.each<[string, PlaceOrderFormState]>([
+    [
+      "見せた内容との違いで止まったら",
+      { status: "error", formError: "変わりました", contentChanged: true },
+    ],
+    [
+      "在庫か価格の変化で拒まれたら",
+      failedActionState({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
+    ],
+  ])("%s、画面の内容を確かめ直してもらう結果を持つ", async (_, answer) => {
+    placeOrderAnswer.mockResolvedValue(answer);
+
+    render(treeOf());
+    await click("送る");
+
+    expect(read("確かめ直し")).toHaveTextContent("あり");
+  });
+
+  it.each<[string, PlaceOrderFormState]>([
+    ["クーポンの拒否", rejectedCoupon()],
+    ["結果の定まらない失敗", failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE })],
+    ["分類を持たない失敗", failedActionState({ formError: "読めません" })],
+  ])("%sでは、確かめ直してもらう結果を持たない", async (_, answer) => {
+    placeOrderAnswer.mockResolvedValue(answer);
+
+    render(treeOf());
+    await click("送る");
+
+    expect(read("理由")).not.toHaveTextContent("なし");
+    expect(read("確かめ直し")).toHaveTextContent("なし");
+  });
+
+  it("前の結果が分からないまま送り直して競合したら、確かめ直してもらう結果を持たない", async () => {
+    placeOrderAnswer
+      .mockResolvedValueOnce(failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE }))
+      .mockResolvedValueOnce(
+        failedActionState({ formError: "在庫が変わりました", kind: ErrorKind.CONFLICT }),
+      );
+
+    render(treeOf());
+    await click("送る");
+    await click("送る");
+
+    expect(read("理由")).toHaveTextContent(PLACE_ORDER_RESEND_CONFLICT_MESSAGE);
+    expect(read("確かめ直し")).toHaveTextContent("なし");
+  });
+
+  it("選んだクーポンを手放すと外れたことを持ち、選び直すと消す", async () => {
+    render(treeOf());
+    await click("選ぶ");
+    expect(read("クーポンが外れた")).toHaveTextContent("いいえ");
+
+    await click("手放す");
+    expect(read("クーポンが外れた")).toHaveTextContent("はい");
+
+    await click("選ぶ");
+    expect(read("クーポンが外れた")).toHaveTextContent("いいえ");
+  });
+
+  it("クーポンの拒否に答えて選び直した後に、それも手放したら、外れたことを持つ", async () => {
+    placeOrderAnswer.mockResolvedValue(rejectedCoupon());
+
+    render(treeOf());
+    await click("送る");
+    await click("選ぶ");
+    await click("手放す");
+
+    expect(read("クーポンが外れた")).toHaveTextContent("はい");
+  });
+
   it("クーポンの拒否の後に選び直すと、2 つの理由を消す", async () => {
     placeOrderAnswer.mockResolvedValue(rejectedCoupon());
 
@@ -149,7 +223,7 @@ describe("usePlaceOrderSubmission", () => {
     expect(read("選択")).toHaveTextContent(COUPON_ID);
   });
 
-  it("クーポンの拒否の後に手放しても、2 つの理由は残す", async () => {
+  it("クーポンの拒否の後に手放しても、2 つの理由を残し、外れたとは別に言わない", async () => {
     placeOrderAnswer.mockResolvedValue(rejectedCoupon());
 
     render(treeOf());
@@ -160,6 +234,7 @@ describe("usePlaceOrderSubmission", () => {
     expect(read("選択")).toHaveTextContent("なし");
     expect(read("欄の理由")).toHaveTextContent("選び直してください");
     expect(read("理由")).toHaveTextContent("使えませんでした");
+    expect(read("クーポンが外れた")).toHaveTextContent("いいえ");
   });
 
   it.each([
