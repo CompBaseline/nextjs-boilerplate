@@ -63,6 +63,8 @@ export type TurnState = {
   /** これを過ぎたら、訊き直さない。 */
   readonly retryUntil: number;
   readonly lastAskId: number;
+  /** 最後に要求が断られたときの `lastAskId`。見えない区画は、これより後に送った照会の答えだけで戻す。 */
+  readonly refusedAskId: number;
 };
 
 /** 画面で起きたこと。 */
@@ -137,6 +139,7 @@ export function startTurns({ pair, now }: TurnMoment, isFront: boolean): TurnSta
     retries: [],
     retryUntil: now,
     lastAskId: 0,
+    refusedAskId: 0,
   };
 }
 
@@ -234,20 +237,19 @@ function forgetRefusals(state: TurnState): TurnState {
  * 隠すことと見せることを繰り返すので、見えなくするのは区画ごとに 1 度だけにします。
  *
  * @param state - いまの状態
- * @returns まだ断られて見えなくしたことの無い区画を見えなくし、待っている照会をやめた状態。そういう区画が無ければ、受け取った状態
+ * @returns まだ断られて見えなくしたことの無い区画を見えなくし、待っている照会をやめた状態。そういう区画が無ければ、照会は待ち続ける。どちらでも、見せる前の区画は見えないままにする
  */
 function refuse(state: TurnState): TurnState {
   const isFirst = state.regions.some(
     ({ hasHiddenOnRefusal, view }) => !hasHiddenOnRefusal && view.kind !== "discarded",
   );
-  if (!isFirst) return state;
 
   return {
     ...state,
-    waiting: [],
-    retries: [],
+    ...(isFirst && { waiting: [], retries: [] }),
+    refusedAskId: state.lastAskId,
     regions: state.regions.map((region) =>
-      region.hasHiddenOnRefusal
+      region.hasHiddenOnRefusal && region.view.kind === "shown"
         ? region
         : { ...region, hasHiddenOnRefusal: true, view: conceal(region.view) },
     ),
@@ -365,7 +367,7 @@ function follow(state: TurnState, { ask, answer, until }: TakenAnswer): TurnStat
   return changeViews(settled, (region) => {
     if (askId <= region.heedsAfter) return region.view;
     if (answer === "same") {
-      return isSame(region) && "remainingMs" in region.view
+      return askId > state.refusedAskId && isSame(region) && "remainingMs" in region.view
         ? { kind: "ready", until, remainingMs: region.view.remainingMs }
         : region.view;
     }

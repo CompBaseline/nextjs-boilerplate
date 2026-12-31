@@ -267,10 +267,46 @@ describe("decideTurn", () => {
     const screen = new Screen().arrive("r1").arrive("r2", ADMIN).on({ kind: "refused" });
     expect([screen.view("r1"), screen.view("r2")]).toEqual(["hidden", "hidden"]);
 
-    screen.answer(0, "same");
-    expect(screen.view("r1")).toBe("hidden");
+    screen.answer(0, "same").answer(1, "same", ADMIN);
+    expect([screen.view("r1"), screen.view("r2")]).toEqual(["hidden", "hidden"]);
     screen.answer(2, "same");
     expect([screen.view("r1"), screen.view("r2")]).toEqual(["shown", "hidden"]);
+  });
+
+  it("確かめている間にまた断られたら、最後に断られた後に送った照会の答えだけで戻す", () => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" }).on({ kind: "refused" });
+    screen.copy("copy").answer(1, "same");
+    expect([screen.view("r"), screen.view("copy")]).toEqual(["hidden", "hidden"]);
+
+    screen.answer(2, "same");
+
+    expect([screen.view("r"), screen.view("copy")]).toEqual(["shown", "shown"]);
+  });
+
+  it("確かめている間にまた断られても、前に送った照会で別の人だと分かれば捨てる", () => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" }).on({ kind: "refused" });
+
+    expect(screen.answer(1, "changed").view("r")).toBe("changed");
+  });
+
+  it("確かめている間にまた断られても、捨てるまでの時間を延ばさない", () => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" }).after(1000);
+    screen.on({ kind: "refused" });
+
+    expect(screen.after(TURN_LIMIT_MS - 1000).view("r")).toBe("unconfirmed");
+  });
+
+  it("同じ人と確かめても、見せる前にまた断られたら、訊き直すまで見せない", () => {
+    const screen = new Screen().arrive("r").on({ kind: "refused" });
+    screen.isSlow = true;
+    screen.answer(1, "same");
+    expect(screen.view("r")).toBe("ready");
+
+    screen.on({ kind: "refused" });
+    expect(screen.draw().view("r")).toBe("hidden");
+
+    screen.answer(3, "same");
+    expect(screen.draw().view("r")).toBe("shown");
   });
 
   it("確かめられないまま時間を過ぎたら、捨てる", () => {
@@ -997,7 +1033,9 @@ describe("decideTurn", () => {
       const changed = new Set<string>();
       const seenAt = new Map<string, number>();
       const live = new Map<number, ViewerAsk>();
+      const refusedOnce = new Set<string>();
       let lastAskId = 0;
+      let refusedAt = 0;
       const settle = () => {
         for (const ask of screen.sent.at(-1) ?? []) {
           if (ask.id <= lastAskId) continue;
@@ -1029,13 +1067,18 @@ describe("decideTurn", () => {
           changed.add(ask.question.viewer);
         }
         const views = screen.state.regions.map(({ view }) => view);
+        const hidden = screen.state.regions.filter(({ view }) => view.kind === "hidden");
         screen.on({ kind: "answered", askId, answer, validForMs });
         settle();
+        if (hidden.some(({ id }) => ["shown", "ready"].includes(screen.view(id) ?? ""))) {
+          expect(askId).toBeGreaterThan(refusedAt);
+        }
 
         expect(screen.confirmedId).toBe(isDecisive && answer === "same" ? askId : null);
         if (!isDecisive) expect(screen.state.regions.map(({ view }) => view)).toEqual(views);
         for (const [id, { question }] of live) {
-          const isEnded = isDecisive && id < askId && question.viewer === ask?.question.viewer;
+          const isEnded =
+            isDecisive && id < askId && ask !== undefined && isSameQuestion(question, ask.question);
           if (id === askId || isEnded) live.delete(id);
         }
       };
@@ -1044,6 +1087,7 @@ describe("decideTurn", () => {
           signedIn = pick(3) === 0 ? "b" : "a";
           turns += 1;
           live.clear();
+          refusedOnce.clear();
           screen.turn(String(turns));
         },
         () => {
@@ -1051,7 +1095,7 @@ describe("decideTurn", () => {
           regions += 1;
           const known = screen.state.regions.find((region) => region.id === id);
           if (known === undefined) {
-            screen.arrive(id, { ...PERSON, viewer: signedIn });
+            screen.arrive(id, { ...(pick(2) === 0 ? PERSON : ADMIN), viewer: signedIn });
           } else if (known.isOnScreen) {
             screen.on({ kind: "left", id });
           } else {
@@ -1062,18 +1106,28 @@ describe("decideTurn", () => {
           live.clear();
           screen.on({ kind: "went-back" });
         },
-        () => screen.on({ kind: "came-front" }),
+        () => {
+          refusedOnce.clear();
+          screen.on({ kind: "came-front" });
+        },
         () => {
           live.clear();
           screen.on({ kind: "page-left" });
         },
-        () => screen.on({ kind: "page-returned" }),
         () => {
-          const isFirst = screen.state.regions.some(
-            ({ hasHiddenOnRefusal, view }) => !hasHiddenOnRefusal && view.kind !== "discarded",
-          );
-          if (isFirst) live.clear();
+          refusedOnce.clear();
+          screen.on({ kind: "page-returned" });
+        },
+        () => {
+          const open = screen.state.regions.filter(({ view }) => view.kind !== "discarded");
+          const firsts = open.filter(({ id }) => !refusedOnce.has(id)).map(({ id }) => id);
+          if (firsts.length > 0) live.clear();
+          for (const id of firsts) refusedOnce.add(id);
+          refusedAt = lastAskId;
           screen.on({ kind: "refused" });
+          for (const id of firsts) {
+            expect(["shown", "ready"]).not.toContain(screen.view(id));
+          }
         },
         () => screen.after(pick(TURN_LIMIT_MS)),
         () => {
