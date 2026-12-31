@@ -11,7 +11,7 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import {
@@ -25,11 +25,26 @@ import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { readableWallClock } from "../../coupon-summary";
+import { UnsavedChangesGuard } from "../../ui/unsaved-changes-guard/unsaved-changes-guard";
 import type { BulkIssueState } from "./form-state";
 import { PREVIOUS_TERMS, recordedBulkIssue } from "./recorded-bulk-issue.fixture";
 import { BulkIssueRecord } from "./ui/bulk-issue-record/bulk-issue-record";
 
 import { BulkIssueView } from "./view";
+
+const guard = vi.hoisted(() => ({ when: false }));
+
+vi.mock("@/components/app-starter/navigation-guard/navigation-guard", () => ({
+  NavigationGuard: ({ children, when }: { children: ReactNode; when: boolean }) => {
+    guard.when = when;
+
+    return children;
+  },
+}));
+
+beforeEach(() => {
+  guard.when = false;
+});
 
 /** 送り直しへの拒否を、サーバーが結果の分からない失敗に替えたときの文言。 */
 const UNCLEAR_MESSAGE = getDefaultErrorMeta(ErrorKind.INTERNAL).message;
@@ -70,9 +85,11 @@ function renderView(
   const actions = recordedBulkIssue(answer, stops);
 
   return render(
-    <BulkIssueRecord actions={actions} opened={opened} operation="bulk-issue">
-      <BulkIssueView actions={actions} categoryOptions={categoryOptions} />
-    </BulkIssueRecord>,
+    <UnsavedChangesGuard>
+      <BulkIssueRecord actions={actions} opened={opened} operation="bulk-issue">
+        <BulkIssueView actions={actions} categoryOptions={categoryOptions} />
+      </BulkIssueRecord>
+    </UnsavedChangesGuard>,
   );
 }
 
@@ -126,6 +143,15 @@ async function send(dialog: HTMLElement) {
 /** 確認の中の、失敗の知らせを包む要素。記録の案内も同じ role を持つので、文から探す。 */
 function failureIn(dialog: HTMLElement): HTMLElement | null {
   return within(dialog).getByText("接続できません").closest<HTMLElement>("[tabindex]");
+}
+
+/** 用語とその値の組を、並んだ順に読む。 */
+function termsIn(scope: HTMLElement): [string | null, string | null][] {
+  const details = within(scope).getAllByRole("definition");
+
+  return within(scope)
+    .getAllByRole("term")
+    .map((term, index) => [term.textContent, details[index]?.textContent ?? null]);
 }
 
 function sent(action: ReturnType<typeof sending>, index: number): FormData {
@@ -191,6 +217,28 @@ describe("BulkIssueView", () => {
     expect(screen.getByText("1,204 人")).toBeInTheDocument();
     expect(screen.getByText("1,204 枚")).toBeInTheDocument();
     expect(screen.getByText(/2026\/12\/07/)).toBeInTheDocument();
+  });
+
+  it("成功結果に、確認で復唱した条件をそのまま残す", async () => {
+    renderView(sending(succeededActionState(result)));
+    await fill();
+    const dialog = await confirm();
+    const confirmed = termsIn(dialog);
+    await send(dialog);
+    await screen.findByText("一括発行が完了しました");
+
+    expect(confirmed.length).toBeGreaterThan(0);
+    expect(termsIn(document.body)).toEqual(expect.arrayContaining(confirmed));
+  });
+
+  it("打ち始めると、書きかけとして離れる操作を見張らせる", async () => {
+    renderView();
+
+    expect(guard.when).toBe(false);
+
+    await userEvent.click(screen.getByRole("radio", { name: "定額" }));
+
+    await waitFor(() => expect(guard.when).toBe(true));
   });
 
   it("成功後に新しい発行を選ぶと別の冪等キーで送る", async () => {
@@ -367,6 +415,43 @@ describe("BulkIssueView", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.getByText("期限を直してください")).toBeInTheDocument();
     expect(screen.getByLabelText("有効期限")).toBeEnabled();
+  });
+
+  it.each([
+    {
+      field: "有効期限",
+      change: async () => {
+        fireEvent.change(screen.getByLabelText("有効期限"), {
+          target: { value: "2031-01-31T23:00" },
+        });
+        expect(screen.getByLabelText("有効期限")).toHaveValue("2031-01-31T23:00");
+      },
+    },
+    {
+      field: "値引き",
+      change: () => userEvent.click(screen.getByRole("radio", { name: "定率" })),
+    },
+    {
+      field: "値引きの対象",
+      change: () => userEvent.click(screen.getByRole("radio", { name: "特定のカテゴリ" })),
+    },
+  ])("返った文言は、$field を直すと下げる", async ({ change }) => {
+    renderView(
+      sending(
+        failedActionState({
+          formError: null,
+          fieldErrors: { expiresAt: ["期限を直してください"] },
+          kind: ErrorKind.VALIDATION,
+        }),
+      ),
+    );
+    await fill();
+    await send(await confirm());
+    await screen.findByText("期限を直してください");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await change();
+
+    expect(screen.queryByText("期限を直してください")).not.toBeInTheDocument();
   });
 
   it("別の画面で一括発行が成立していれば、確認の中で止め、続けると送る", async () => {
