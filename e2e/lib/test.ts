@@ -13,6 +13,7 @@ import {
   isReportableConsoleError,
   isServerError,
   isTransportFailure,
+  isViewerCheckRefusedOnLeaving,
 } from "./browser-errors";
 import {
   type ScreenSession,
@@ -59,8 +60,12 @@ export const test = base.extend<Fixtures>({
     });
     page.on("pageerror", (error) => {
       const detail = error.stack ?? error.message;
+      const { origin } = new URL(page.url());
 
-      if (!isCancelledNavigation(detail, new URL(page.url()).origin)) {
+      if (
+        !isCancelledNavigation(detail, origin) &&
+        !isViewerCheckRefusedOnLeaving(detail, origin)
+      ) {
         problems.push({ kind: "exception", detail });
       }
     });
