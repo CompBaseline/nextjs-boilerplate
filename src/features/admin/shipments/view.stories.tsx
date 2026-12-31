@@ -25,7 +25,7 @@ import {
   shipEverything,
   shipmentCounts,
 } from "./shipments.fixture";
-import { ShipmentResults } from "./ui/shipment-results/shipment-results";
+import { ShipmentResults, useShipmentResults } from "./ui/shipment-results/shipment-results";
 import { ShipmentQueueView, type ShipmentQueueViewProps } from "./view";
 
 const NAV_GROUPS = [
@@ -124,9 +124,17 @@ export const Empty: Story = {
   globals: { viewport: { value: "desktop", isRotated: false } },
 };
 
-/** 発送の応答が返ると、送った便を一覧から除く画面。 */
+/**
+ * 発送の応答が返ると、送った便を一覧から除く画面。
+ *
+ * @remarks
+ * 出ている結果が増えるたびに中身を作り直します。描いた後に押し下げたカードは、初めからその位置に
+ * 描いたカードと文字の位置が揃わないことがあるためです。
+ */
 function DepartingQueue({ groups, shipAction, ...props }: ShipmentQueueViewProps) {
+  const { latest } = useShipmentResults();
   const [left, setLeft] = useState<readonly string[]>([]);
+  const shown = latest.filter(({ userId }) => left.includes(userId)).map(({ userId }) => userId);
   const shipAndLeave = useCallback(
     async (previous: ShipmentState, formData: FormData) => {
       const result = await shipAction(previous, formData);
@@ -144,6 +152,7 @@ function DepartingQueue({ groups, shipAction, ...props }: ShipmentQueueViewProps
 
   return (
     <ShipmentQueueView
+      key={shown.join()}
       {...props}
       groups={groups.filter(({ userId }) => !left.includes(userId))}
       shipAction={shipAndLeave}
