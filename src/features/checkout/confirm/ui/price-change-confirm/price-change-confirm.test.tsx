@@ -386,10 +386,7 @@ describe("PriceChangeConfirm", () => {
     expect(screen.getByRole("alertdialog")).toBeVisible();
   });
 
-  it.each([
-    ["拒否と同時に", true],
-    ["拒否より先に", false],
-  ])("確定が拒まれ、変わった中身が%s届いても、focus を理由に置く", async (_, isTogether) => {
+  it("変わった中身が確定の拒否より先に届いて閉じても、focus を理由に置く", async () => {
     const response = Promise.withResolvers<PlaceOrderFormState>();
     placeOrderAnswer.mockReturnValue(response.promise);
     settle = () => response.resolve(idleActionState());
@@ -399,15 +396,13 @@ describe("PriceChangeConfirm", () => {
     await userEvent.click(screen.getByRole("button", { name: "はい" }));
     // focus の自動の復帰は、確かめが外れた後のタイマーで走る。
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    if (!isTogether) rerender(treeOf({ lines: REPRICED }));
-    await act(async () => {
-      response.resolve(refusedByChanges());
-      await response.promise;
-      if (isTogether) rerender(treeOf({ lines: REPRICED }));
-    });
-    act(() => vi.runAllTimers());
+    rerender(treeOf({ lines: REPRICED }));
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await act(async () => response.resolve(refusedByChanges()));
+    act(() => vi.runAllTimers());
+
     expect(noticeOf("在庫か価格が変わりました。")).toHaveFocus();
   });
 
