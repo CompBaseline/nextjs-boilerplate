@@ -36,6 +36,7 @@ The result of the fallback is visible as the current page in the pagination, so 
 
 **A page number past the last page moves to the last page.** Rows can leave the list while someone is on its last page, and an
 empty table would say that there are none.
+The loading frames are shown until it gets there, and the page number that was past the end is not left in the history. The move needs JavaScript; without it, the frames stay.
 
 **The default is not put in the URL.** It would give the same list two addresses.
 

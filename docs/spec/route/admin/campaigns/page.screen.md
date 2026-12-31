@@ -91,6 +91,7 @@ they cannot stay inside it; one per row would leave it unclear which result is t
 until that row is sent again and answered**, so that no answer goes unnoticed. An earlier failure is
 removed when the refetched list shows its row as suspended; moving to another page removes them all. **A result that arrives after
 moving to another page appears above the list moved to.** It has not been seen yet, so moving does not discard it.
+The same holds for one that arrives while the screen moves by itself to the last page, or on a page whose list is not shown.
 
 | Outcome | What is shown |
 | --- | --- |

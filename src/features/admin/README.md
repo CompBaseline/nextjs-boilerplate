@@ -267,7 +267,8 @@ defines or issues a coupon asks for.
 | `page-window.ts` | How the page numbers listed in offset pagination are chosen, and attaching each its destination. Collapses distant ranges into an ellipsis marker; the screen supplies how a destination is built |
 | `use-confirmation-target.ts` | Which row is being confirmed, and closing the confirmation once a result for it returns. The caller decides what it holds per confirmation, and may say which row a result answers |
 | `use-row-action-state.ts` | Sending an operation on a row and keeping its results together with the rows they answer, read from the submitted form. The latest result of each row stays until a result for the same row arrives. The confirmation is closable while sending, so a result need not belong to the row open now |
-| `use-unread-answers.ts` | The results still to be shown above a list. Moving to another page lowers the ones that were on screen, and keeps one that arrives afterwards |
+| `use-unread-answers.ts` | The results still to be shown above a list. Leaving a place while its list is displayed lowers the ones that were on screen. A result that arrives after leaving, or in a place whose list is not displayed, stays |
+| `move-to-last-page.tsx` | Moving from a page number past the last page to the last page, without leaving the former in the history. Placed where the list would be, so that the results held outside the list stay |
 | `ui/offset-pagination/` | Pagination that jumps to any page. Receives the links and the accessible name as data, so it renders on either side of the client boundary |
 | `users/display-name.ts` | Lines up family and given names into the display name. The order is a presentation decision the contract leaves open |
 | `users/list/query.ts` | The user list URL contract (scope and page number) and the key names. Receives the upper bound from the caller |
