@@ -41,8 +41,8 @@ const FIX_CART_LABEL = "カートを修正する";
  * @remarks
  * **カートへ入れたときと違う金額で請求されることを、確定してから知らせるわけにいきません。**
  * 確かめるのは画面だけです。Server Action は確かめを経たかを見ず、見せた内容がいまのカートと同じかを
- * 見ます。見せた内容との違いか、送信の記録で止まったら閉じ、理由は背後の画面に出します。ほかの失敗は確かめの中に
- * 出し、閉じてあれば背後の画面に出します。
+ * 見ます。見せた内容との違いか送信の記録で止まったときと、在庫か価格の変化で拒まれたときは閉じ、理由は
+ * 背後の画面に出します。ほかの失敗は確かめの中に出し、閉じてあれば背後の画面に出します。
  *
  * 鍵も送信の状態も `../place-order-state` が 1 つだけ持ちます。確かめは閉じると木ごと外れるため、
  * ここでは持ちません。
@@ -59,9 +59,9 @@ const FIX_CART_LABEL = "カートを修正する";
 export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfirmProps) {
   const { formAction, idempotencyKey, couponId, shownLines, priceCheckOpen, setPriceCheckOpen } =
     usePlaceOrderState();
-  const { contentChanged } = usePlaceOrderSubmission();
+  const { recheck } = usePlaceOrderSubmission();
   const { halted } = useSubmissionRecord();
-  const stop = contentChanged ?? halted;
+  const stop = recheck ?? halted;
   const [open, setOpen] = useState(false);
   const [stoppedBy, setStoppedBy] = useState<object | null>(stop);
   const [closedByStop, setClosedByStop] = useState(false);

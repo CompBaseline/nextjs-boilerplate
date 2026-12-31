@@ -43,7 +43,7 @@ export type PlaceOrderState = {
   readonly couponLocked: boolean;
   /** 確定に載せる、画面で見せた明細。 */
   readonly shownLines: string;
-  /** 送ったときに見せていた内容と、いま見せている内容との違い。違いで止まっていなければ空。 */
+  /** 送ったときに見せていた内容と、いま見せている内容との違い。確かめ直してもらう結果でなければ空。 */
   readonly lineChanges: readonly LineChange[];
   /** 確定できる明細があるか。 */
   readonly orderable: boolean;
@@ -88,7 +88,7 @@ export function PlaceOrderStateProvider({
 }: PlaceOrderStateProviderProps) {
   const submission = usePlaceOrderSubmission();
   const { submit, isPending, outcomeOpen, couponSelection, chooseCoupon, dropCoupon } = submission;
-  const { contentChanged, sentLines } = submission;
+  const { recheck, sentLines } = submission;
   const send = useCallback(
     (formData: FormData) => {
       submit(formData, shownLinesOf(lines));
@@ -127,7 +127,7 @@ export function PlaceOrderStateProvider({
       },
       couponLocked,
       shownLines: encodeShownLines(lines),
-      lineChanges: contentChanged === null ? [] : changesSinceShown(sentLines, lines),
+      lineChanges: recheck === null ? [] : changesSinceShown(sentLines, lines),
       orderable: shownLinesOf(lines).length > 0,
       priceCheckOpen,
       setPriceCheckOpen,
@@ -144,7 +144,7 @@ export function PlaceOrderStateProvider({
       couponLocked,
       chooseCoupon,
       lines,
-      contentChanged,
+      recheck,
       sentLines,
       priceCheckOpen,
     ],
