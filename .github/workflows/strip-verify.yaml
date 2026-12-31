@@ -243,8 +243,8 @@ jobs:
       - name: Verify the egress allowlist of the stripped tree
         run: make egress-check
 
-      # The strip rewrites workflows too, and the linters of `actions-lint.yaml` only ever see
-      # the unstripped form.
+      # The strip rewrites workflows too, and the linters in `static` of `ci.yaml` only ever
+      # see the unstripped form.
       - name: Lint the workflows of the stripped tree
         run: make actionlint actions-required-check-lint actions-zizmor
 

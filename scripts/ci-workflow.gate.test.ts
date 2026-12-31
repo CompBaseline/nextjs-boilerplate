@@ -76,9 +76,14 @@ const step = (id: string, from: Job = staticJob): Step | undefined =>
 const checks = CHECKS.static.map((check) => ({ ...check, step: step(check.id) }));
 
 /** 検査を走らせる job と、その結果を投稿する job。 */
-const PAIRS: readonly { readonly checking: JobId; readonly posting: string }[] = [
-  { checking: "static", posting: "report" },
-  { checking: "app-build", posting: "app-report" },
+const PAIRS: readonly {
+  readonly checking: JobId;
+  readonly posting: string;
+  /** 検査の結果のほかに投稿するコメントの marker。 */
+  readonly extra: readonly string[];
+}[] = [
+  { checking: "static", posting: "report", extra: ["<!-- deferred-checks-nudge -->"] },
+  { checking: "app-build", posting: "app-report", extra: [] },
 ];
 const everyCheck = PAIRS.flatMap(({ checking }) =>
   CHECKS[checking].map((check) => ({
@@ -544,83 +549,84 @@ exit 7`;
   });
 });
 
-/** 検査の id、個別の workflow の名前、両方が走らせる命令。 */
-const SINGLE_WORKFLOWS: readonly (readonly [string, string, readonly string[]])[] = [
-  ["tokens-drift", "tokens-drift", ["pnpm check:tokens"]],
-  ["package-version", "package-version", ["make version-stamp-check"]],
-  ["component-classes", "component-classes", ["pnpm check:classes"]],
-  ["shadcn-manifest", "shadcn-drift", ["pnpm check:ui --offline"]],
-  ["actions-pin", "actions-pin", ["make actions-pin-check"]],
-  ["images-pin", "images-pin", ["make images-pin-check"]],
-  ["deferred-checks", "deferred-checks", ["pnpm exec tsx scripts/deferred-checks nudge"]],
-  ["md-lint", "md-lint", ["pnpm lint:md"]],
-  ["dead-code", "dead-code", ["pnpm knip"]],
-  ["typecheck", "typecheck", ["pnpm typecheck"]],
-  ["lint", "lint", ["pnpm lint:ci"]],
-  ["gen-drift", "gen-drift", ["make api-gen-check", "make api-gen", "-- src/adapters/gen mocks"]],
-  [
-    "lockfile-drift",
-    "lockfile-drift",
+/** 文書とエージェントの設定。どの検査の降りる差分にも含まれる。 */
+const UNREAD = ["docs/*", "*.md", ".claude/*", ".agents/*", ".cursor/*", ".gemini/*"];
+
+describe("static の検査が見る物", () => {
+  it.each([
+    ["tokens-drift", ["pnpm check:tokens"]],
+    ["package-version", ["make version-stamp-check"]],
+    ["component-classes", ["pnpm check:classes"]],
+    ["shadcn-manifest", ["pnpm check:ui --offline"]],
+    ["actions-pin", ["make actions-pin-check"]],
+    ["images-pin", ["make images-pin-check"]],
+    ["deferred-checks", ["pnpm exec tsx scripts/deferred-checks nudge"]],
+    ["md-lint", ["pnpm lint:md"]],
+    ["dead-code", ["pnpm knip"]],
+    ["typecheck", ["pnpm typecheck"]],
+    ["lint", ["pnpm lint:ci"]],
     [
-      "pnpm install --frozen-lockfile --ignore-scripts",
-      "git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml",
+      "lockfile-drift",
+      [
+        "pnpm install --frozen-lockfile --ignore-scripts",
+        "git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml",
+      ],
     ],
-  ],
-];
+    [
+      "actions-lint",
+      [
+        "make actionlint",
+        "make actions-shellcheck",
+        "make actions-comment-secret-lint",
+        "make actions-mise-pin-lint",
+        "make actions-required-check-lint",
+        "make actions-zizmor",
+        "make shellcheck",
+        "make egress-check",
+      ],
+    ],
+  ])("%s は、決めた命令を走らせる", (id, commands) => {
+    const { calls } = runStep(id, "");
 
-describe("個別の workflow との対応", () => {
-  it("照合の側が知る検査の全部に、個別の workflow がある", () => {
-    const ids = [...SINGLE_WORKFLOWS.map(([id]) => id), "actions-lint"];
-
-    expect(ids.toSorted()).toEqual(CHECKS.static.map(({ id }) => id).toSorted());
+    expect(calls).toHaveLength(commands.length);
+    for (const [index, command] of commands.entries()) expect(calls[index]).toContain(command);
   });
 
-  it.each(SINGLE_WORKFLOWS)("%s は、%s.yaml と同じ命令を走らせる", (id, file, commands) => {
-    const single = JSON.stringify(Object.values(read(file).jobs).map(({ steps }) => steps));
-
-    for (const command of commands) {
-      expect(step(id)?.run).toContain(command);
-      expect(single).toContain(command);
-    }
+  it("package-version は、PR の base の名前を渡す", () => {
+    expect(step("package-version")?.env).toEqual({
+      PACKAGE_VERSION_REF: `\${{ github.base_ref }}`,
+    });
   });
 
-  it("package-version は、個別の workflow と同じく、PR の base の名前を渡す", () => {
-    const single = Object.values(read("package-version").jobs).flatMap(({ steps }) => steps);
-    const values = [step("package-version"), ...single].flatMap(
-      (entry) => entry?.env?.["PACKAGE_VERSION_REF"] ?? [],
-    );
+  it.each([
+    ["dead-code", UNREAD],
+    ["deferred-checks", UNREAD],
+    [
+      "gen-drift",
+      [
+        ...UNREAD,
+        "vrt/*",
+        "e2e/*",
+        ".storybook/*",
+        "*.stories.tsx",
+        "public/*",
+        "tokens/*",
+        "*.css",
+      ],
+    ],
+  ])("%s が降りるのは、結論を変えない差分だけ", (id, ignored) => {
+    const written = step(`${id}-scope`)?.with?.["ignore"] ?? "";
 
-    expect(values).toEqual([`\${{ github.base_ref }}`, `\${{ github.base_ref }}`]);
+    expect(written.split("\n").filter(Boolean)).toEqual(ignored);
   });
-
-  it("actions-lint は、actions-lint.yaml と同じ検査を同じ順で走らせる", () => {
-    const single = job(read("actions-lint"), "actions-lint").steps.find(
-      ({ id }) => id === "actions-lint",
-    );
-    const targets = [...(single?.run ?? "").matchAll(/^\s+'([\w-]+)\|/gm)].map(([, name]) => name);
-    const list = /for target in([^;]+);/.exec(step("actions-lint")?.run ?? "")?.[1];
-
-    expect(targets.length).toBeGreaterThan(0);
-    expect(list?.split(/[\s\\]+/).filter(Boolean)).toEqual(targets);
-  });
-
-  it.each(["dead-code", "gen-drift", "deferred-checks"])(
-    "%s が降りる差分は、個別の workflow と同じ",
-    (id) => {
-      const single = job(read(id), id).steps.find((entry) => entry.id === "scope");
-
-      expect(single?.with?.["ignore"]).toBeDefined();
-      expect(step(`${id}-scope`)?.with?.["ignore"]).toBe(single?.with?.["ignore"]);
-    },
-  );
 });
 
-describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking, posting }) => {
+describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking, posting, extra }) => {
   const running = job(ci, checking);
   const report = job(ci, posting);
   const artifact = `${checking}-report`;
   const marker = `<!-- ${checking}-result -->`;
-  const post = report.steps.find(({ uses }) => uses === "./.github/actions/upsert-pr-comment");
+  const post = report.steps.find(({ with: input }) => input?.["marker"] === marker);
 
   it("書き込みの権限を持つので、base だけを取り出し、決めた action のほかは何も走らせない", () => {
     const uses = report.steps.flatMap(({ uses: action }) => action?.split("@")[0] ?? []);
@@ -634,7 +640,7 @@ describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking,
       "bullfrogsec/bullfrog",
       "actions/checkout",
       "actions/download-artifact",
-      "./.github/actions/upsert-pr-comment",
+      ...[marker, ...extra].map(() => "./.github/actions/upsert-pr-comment"),
     ]);
     expect(checkout?.with?.["ref"]).toBe(`\${{ github.event.pull_request.base.sha }}`);
   });
@@ -674,7 +680,12 @@ describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking,
   });
 
   it("PR の head が進んでいれば、古い結果を投稿しない", () => {
-    expect(post?.if).toBe("steps.head.outputs.current == 'true'");
+    const posts = report.steps.filter(({ uses }) => uses === "./.github/actions/upsert-pr-comment");
+
+    expect(posts.map(({ with: input }) => input?.["marker"])).toEqual([marker, ...extra]);
+    for (const { if: condition } of posts) {
+      expect(condition).toContain("steps.head.outputs.current == 'true'");
+    }
     expect(report.steps.find(({ id }) => id === "head")?.env?.["HEAD_SHA"]).toBe(
       `\${{ github.event.pull_request.head.sha }}`,
     );
@@ -732,10 +743,53 @@ describe.each(PAIRS)("$checking の結果を投稿する $posting", ({ checking,
       [
         `\${{ !cancelled()`,
         `needs.${checking}.outputs.needed != ''`,
-        `needs.${checking}.outputs.needed != '[]'`,
+        extra.length === 0
+          ? `needs.${checking}.outputs.needed != '[]'`
+          : `(needs.${checking}.outputs.needed != '[]' || needs.${checking}.outputs.nudge == 'true')`,
         "github.event.pull_request.head.repo.full_name == github.repository",
         "github.event.pull_request.user.login != 'dependabot[bot]' }}",
       ].join(" && "),
+    );
+  });
+});
+
+describe("先送りの検査を勧めるコメント", () => {
+  const report = job(ci, "report");
+  const post = report.steps.find(
+    ({ with: input }) => input?.["marker"] === "<!-- deferred-checks-nudge -->",
+  );
+  const handing = staticJob.steps.find(({ with: input }) => input?.["name"] === "static-report");
+
+  it("static が決めたことと本文を、そのまま投稿する", () => {
+    expect(staticJob.outputs?.["nudge"]).toBe(`\${{ steps.deferred-checks.outputs.comment }}`);
+    expect(staticJob.outputs?.["nudge-title"]).toBe(`\${{ steps.deferred-checks.outputs.title }}`);
+    expect(step("deferred-checks")?.run).toContain(`"\${LOGS}/deferred-checks.md"`);
+    expect(post?.with).toMatchObject({
+      title: `\${{ needs.static.outputs.nudge-title }}`,
+      "body-file": `\${{ runner.temp }}/static-report/deferred-checks.md`,
+    });
+  });
+
+  it("検査の結果に投稿するものが無くても、本文を渡す", () => {
+    expect(handing?.with?.["path"]?.split("\n").filter(Boolean)).toEqual([
+      `\${{ env.LOGS }}/report.md`,
+      `\${{ env.LOGS }}/deferred-checks.md`,
+    ]);
+    expect(handing?.if?.replaceAll(/\s+/g, " ")).toBe(
+      `\${{ !cancelled() && steps.need.outputs.needed != '' && (steps.need.outputs.needed != '[]' || steps.deferred-checks.outputs.comment == 'true') }}`,
+    );
+  });
+
+  it("勧めることが無ければ投稿せず、検査の結果とは互いに待たない", () => {
+    const result = report.steps.find(
+      ({ with: input }) => input?.["marker"] === "<!-- static-result -->",
+    );
+
+    expect(post?.if).toBe(
+      `\${{ !cancelled() && steps.head.outputs.current == 'true' && needs.static.outputs.nudge == 'true' }}`,
+    );
+    expect(result?.if).toBe(
+      "steps.head.outputs.current == 'true' && needs.static.outputs.needed != '[]'",
     );
   });
 });

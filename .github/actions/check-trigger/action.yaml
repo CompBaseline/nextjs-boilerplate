@@ -19,7 +19,7 @@ inputs:
       Newline-separated labels, ANY of which makes a pull request run now (e.g. `run-a11y`).
 
       Omit it to ask the cadence question alone. That is for a caller whose answer is per
-      label rather than one verdict — `deferred-checks.yaml` names one check at a time, so a
+      label rather than one verdict — `static` of `ci.yaml` names one check at a time, so a
       label forcing one of them must not answer for the rest.
   github-token:
     required: false
