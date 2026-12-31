@@ -26,15 +26,15 @@ describe("canCheckout", () => {
     expect(canCheckout(cart)).toBe(true);
   });
 
+  it("値が変わっただけの明細しか無くても進める", () => {
+    const cart = { lines: [PRICE_INCREASED_LINE], subtotalAmount: 0 } satisfies Cart;
+
+    expect(canCheckout(cart)).toBe(true);
+  });
+
   // ----- 異常系 -----
   it("買える明細が 1 件も無いとき進めない", () => {
     expect(canCheckout(CART_WITHOUT_PURCHASABLE)).toBe(false);
-  });
-
-  it("値が変わっただけの明細しか無いとき進めない", () => {
-    const cart = { lines: [PRICE_INCREASED_LINE], subtotalAmount: 0 } satisfies Cart;
-
-    expect(canCheckout(cart)).toBe(false);
   });
 
   it("明細が 1 件も無いとき進めない", () => {

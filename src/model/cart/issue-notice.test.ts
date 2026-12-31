@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toProductId } from "../product/product";
 import type { CartLine } from "./cart";
-import { cartIssueNotice, hasBlockingIssue, isPurchasable } from "./issue-notice";
+import { cartIssueNotice, hasBlockingIssue } from "./issue-notice";
 
 /** 事情の無い明細。 */
 const EARPHONE_LINE = {
@@ -94,26 +94,14 @@ describe("cartIssueNotice", () => {
   });
 });
 
-describe("isPurchasable", () => {
-  // ----- 正常系 -----
-  it("事情が 1 つも無い明細は小計に含まれる", () => {
-    expect(isPurchasable(EARPHONE_LINE)).toBe(true);
-  });
-
-  // ----- 異常系 -----
-  it("値が変わった明細は小計の対象外にする", () => {
-    expect(isPurchasable(PRICE_INCREASED_LINE)).toBe(false);
-  });
-
-  it("購入を妨げる事情がある明細は小計の対象外にする", () => {
-    expect(isPurchasable(NOT_FOUND_LINE)).toBe(false);
-  });
-});
-
 describe("hasBlockingIssue", () => {
   // ----- 正常系 -----
   it("在庫が足りない明細は買えない事情を持つ", () => {
     expect(hasBlockingIssue(INSUFFICIENT_LINE)).toBe(true);
+  });
+
+  it("引けなくなった商品の明細は買えない事情を持つ", () => {
+    expect(hasBlockingIssue(NOT_FOUND_LINE)).toBe(true);
   });
 
   it("事情が 1 つも無い明細は買えない事情を持たない", () => {
