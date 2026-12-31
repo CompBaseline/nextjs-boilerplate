@@ -1,12 +1,8 @@
 // 読む順と、答えの組み立て。
-import type { Run } from "../lib/actions-runs.ts";
-import { compareText } from "../lib/compare-text.ts";
 import { errorMessage } from "../lib/error-message.ts";
 import { COMPARISONS, type FinishedJob, type Verdict, verdictFor } from "./comparisons.ts";
-import { type Merge, type Origin, originOf, type Push } from "./merge.ts";
-
-/** PR の木を比べる検査を呼ぶ workflow。 */
-export const CI_WORKFLOW = ".github/workflows/ci.yaml";
+import { type Merge, originOf, type Push } from "./merge.ts";
+import { type CiRun, trustedRun } from "./runs.ts";
 
 /** 使う GitHub の操作。読むだけで、読めない答えは投げる。 */
 export type Source = {
@@ -16,7 +12,7 @@ export type Source = {
   /** head が base から遅れているコミットの数。 */
   readonly behind: (base: string, head: string) => Promise<number>;
   /** ブランチと head で絞った、PR の run。 */
-  readonly runs: (branch: string, head: string) => Promise<readonly Run[]>;
+  readonly runs: (branch: string, head: string) => Promise<readonly CiRun[]>;
   readonly jobs: (runId: number) => Promise<readonly FinishedJob[]>;
 };
 
@@ -65,32 +61,21 @@ async function jobsOnSameTree(
     return "その head の PR を、1 つに決められません";
   }
 
-  const chosen = await newestCi(source, origin);
-  if (chosen?.state !== "passed") return "PR の head のいちばん新しい CI が、通っていません";
+  /**
+   * 信じてよい run を、GitHub から読み直して選ぶ。
+   *
+   * @returns 選んだ run。選べなければ undefined
+   */
+  const read = async () => trustedRun(await source.runs(origin.headBranch, origin.head), origin);
+  const chosen = await read();
+  if (chosen === undefined) return "PR の head のいちばん新しい CI が、通ったと確かめられません";
   const jobs = await source.jobs(chosen.id);
-  const after = await newestCi(source, origin);
-  if (after?.id !== chosen.id || after.attempt !== chosen.attempt || after.state !== chosen.state) {
+  const after = await read();
+  if (after?.id !== chosen.id || after.attempt !== chosen.attempt) {
     return "読んでいる間に、CI の実行が変わりました";
   }
 
   return jobs;
-}
-
-/**
- * PR の head を調べた CI のうち、いちばん新しい run を選ぶ。
- *
- * @remarks
- * 飛ばされた run も、いちばん新しければ選ぶ。前の成功へさかのぼらない。
- *
- * @param source - GitHub の操作
- * @param origin - 選んだ PR
- * @returns 選んだ run。無ければ undefined
- * @throws GitHub の答えを読めないとき
- */
-async function newestCi(source: Source, { head, headBranch }: Origin): Promise<Run | undefined> {
-  return (await source.runs(headBranch, head))
-    .filter((run) => run.head === head && run.workflow === CI_WORKFLOW)
-    .sort((a, b) => compareText(b.createdAt, a.createdAt) || b.id - a.id)[0];
 }
 
 /**

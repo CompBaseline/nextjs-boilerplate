@@ -156,7 +156,8 @@ jobs:
           # all. Streaming also gets every line stamped with the runner's clock, which is
           # what tells apart a slow Storybook build, a slow image pull and a slow comparison.
           make vrt "VRT_SHARD=${SHARD}/${SHARDS}" 2>&1 | tee /tmp/vrt-full.log
-          code=${PIPESTATUS[0]}
+          statuses=("${PIPESTATUS[@]}")
+          code=${statuses[0]}
 
           # Green because these stories were compared, or green because the inputs had
           # already compared clean — the reader needs to be able to tell those apart, and
@@ -167,9 +168,10 @@ jobs:
             echo "gate=run" >> "$GITHUB_OUTPUT"
           fi
 
-          # `gate=run` also covers a log that does not say. Only a log that says so counts as a
-          # comparison for `after-merge.yaml`.
-          if [ "$(grep -cx 'vrt-gate: run' /tmp/vrt-full.log)" = 1 ]; then
+          # `gate=run` also covers a log that does not say. For `after-merge.yaml`, only a log that was
+          # saved whole and names a single verdict, `run`, counts as a comparison.
+          if [ "${statuses[1]}" -eq 0 ] &&
+            [ "$(grep -F 'vrt-gate:' /tmp/vrt-full.log)" = 'vrt-gate: run' ]; then
             echo "compared=true" >> "$GITHUB_OUTPUT"
           fi
 

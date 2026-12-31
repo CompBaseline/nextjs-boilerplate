@@ -17,7 +17,7 @@ export type Comparison = {
   readonly verdict: string;
   /** 比べる job の全部。 */
   readonly comparing: readonly string[];
-  /** 比べて通ったときだけ成功する step。 */
+  /** 比べたときだけ成功する step。結果が合ったかは、job の成功と合わせて読む。 */
   readonly step: string;
 };
 

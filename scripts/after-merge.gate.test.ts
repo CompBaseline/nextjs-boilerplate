@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 import { COMPARISONS } from "./after-merge/comparisons";
-import { CI_WORKFLOW } from "./after-merge/decide";
+import { CI_WORKFLOW } from "./after-merge/runs";
 
 type Step = {
   readonly id?: string;

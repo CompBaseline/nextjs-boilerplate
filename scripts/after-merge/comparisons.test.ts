@@ -82,6 +82,22 @@ describe("verdictFor", () => {
   });
 
   // ----- 走らせるとき -----
+  it.each(COMPARISONS)(
+    "$name は、job が成功しても、比べる step が成功していなければ走らせる",
+    (comparison) => {
+      const [machine = ""] = comparison.comparing;
+      const job = { ...passed(machine), steps: [{ name: comparison.step, succeeded: false }] };
+
+      expect(verdictFor([...without(machine), job], comparison).answer).toBe("run");
+    },
+  );
+
+  it("VRT の台が 1 つ欠け、別の台が 2 つあれば、走らせる", () => {
+    const jobs = [...without("vrt / vrt-shard (4)"), passed("vrt / vrt-shard (1)", VRT.step)];
+
+    expect(verdictFor(jobs, VRT).answer).toBe("run");
+  });
+
   it.each([
     { title: "起動していない", jobs: without("e2e / e2e") },
     {

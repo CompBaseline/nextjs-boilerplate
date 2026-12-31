@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { Run } from "../lib/actions-runs";
 import { COMPARISONS, type FinishedJob } from "./comparisons";
-import { CI_WORKFLOW, decide, type Source } from "./decide";
+import { decide, type Source } from "./decide";
 import type { Merge } from "./merge";
+import { CI_WORKFLOW, type CiRun } from "./runs";
 
 const MERGED = "a".repeat(40);
 const BASE = "b".repeat(40);
@@ -39,7 +39,7 @@ const COMPARED: readonly FinishedJob[] = [
   { name: "vrt / vrt", succeeded: true, steps: [] },
 ];
 
-function ciRun(overrides: Partial<Run> = {}): Run {
+function ciRun(overrides: Partial<CiRun> = {}): CiRun {
   return {
     id: 1,
     head: HEAD,
@@ -48,6 +48,7 @@ function ciRun(overrides: Partial<Run> = {}): Run {
     attempt: 1,
     createdAt: "2026-01-01T00:00:00Z",
     pullRequests: [],
+    succeeded: true,
     ...overrides,
   };
 }
@@ -71,12 +72,6 @@ async function answers(overrides: Partial<Source> = {}): Promise<Record<string, 
 
 const BOTH_RUN = { e2e: "run", vrt: "run" };
 
-describe("CI_WORKFLOW", () => {
-  it("PR の検査を呼ぶ workflow を指す", () => {
-    expect(CI_WORKFLOW).toBe(".github/workflows/ci.yaml");
-  });
-});
-
 describe("decide", () => {
   // ----- 省くとき -----
   it("同じ木を PR が比べて通していれば、どちらも省く", async () => {
@@ -97,18 +92,19 @@ describe("decide", () => {
     expect(behind).toHaveBeenCalledWith(BASE, HEAD);
   });
 
-  it("いちばん新しい CI の job を読む", async () => {
-    const jobs = vi.fn(async () => COMPARED);
-    const runs = async () => [
-      ciRun({ id: 1 }),
-      ciRun({ id: 2, createdAt: "2026-01-02T00:00:00Z" }),
-      ciRun({ id: 3, createdAt: "2026-01-03T00:00:00Z", workflow: ".github/workflows/lint.yaml" }),
-      ciRun({ id: 4, createdAt: "2026-01-04T00:00:00Z", head: OTHER }),
-    ];
+  it("run を選び、その job を読み、run をもう一度読む", async () => {
+    const order: string[] = [];
+    const runs = async () => {
+      order.push("runs");
+      return [ciRun({ id: 5 })];
+    };
+    const jobs = async (runId: number) => {
+      order.push(`jobs ${runId}`);
+      return COMPARED;
+    };
 
-    await decide(source({ jobs, runs }), PUSH);
-
-    expect(jobs.mock.calls).toEqual([[2]]);
+    expect(await answers({ runs, jobs })).toEqual({ e2e: "skip", vrt: "skip" });
+    expect(order).toEqual(["runs", "jobs 5", "runs"]);
   });
 
   // ----- 走らせるとき -----
@@ -138,31 +134,23 @@ describe("decide", () => {
     expect(await answers(overrides)).toEqual(BOTH_RUN);
   });
 
-  it.each(["skipped", "failed", "cancelled", "running"] as const)(
-    "いちばん新しい CI が %s なら、前に通った CI があってもどちらも走らせる",
-    async (state) => {
-      const runs = async () => [
-        ciRun({ id: 1 }),
-        ciRun({ id: 2, createdAt: "2026-01-02T00:00:00Z", state }),
-      ];
-
-      expect(await answers({ runs })).toEqual(BOTH_RUN);
-    },
-  );
-
-  it("同じ時刻に作られた CI は、番号の大きい方を新しいと見る", async () => {
-    const runs = async () => [ciRun({ id: 1 }), ciRun({ id: 2, state: "failed" })];
+  it("いちばん新しい CI が通っていなければ、前に通った CI があってもどちらも走らせる", async () => {
+    const runs = async () => [
+      ciRun({ id: 1 }),
+      ciRun({ id: 2, createdAt: "2026-01-02T00:00:00Z", succeeded: false }),
+    ];
 
     expect(await answers({ runs })).toEqual(BOTH_RUN);
   });
 
-  it.each<{ title: string; after: readonly Run[] }>([
+  it.each<{ title: string; after: readonly CiRun[] }>([
     {
       title: "新しい CI が始まった",
       after: [ciRun(), ciRun({ id: 2, createdAt: "2026-01-02T00:00:00Z" })],
     },
     { title: "CI がやり直された", after: [ciRun({ attempt: 2 })] },
-    { title: "CI の結論が変わった", after: [ciRun({ state: "running" })] },
+    { title: "CI の結論が変わった", after: [ciRun({ succeeded: false })] },
+    { title: "CI が別の PR のものになった", after: [ciRun({ pullRequests: [8] })] },
     { title: "CI の実行が消えた", after: [] },
   ])("job を読んでいる間に$titleときは、どちらも走らせる", async ({ after }) => {
     const runs = vi

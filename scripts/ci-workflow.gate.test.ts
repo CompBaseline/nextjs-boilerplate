@@ -1039,6 +1039,11 @@ describe("呼ばれる側の workflow", () => {
     ["vrt-gate: run", 0, "gate=run\ncompared=true\nstatus=success\n"],
     ["vrt-gate: run", 1, "gate=run\ncompared=true\nstatus=failure\n"],
     ["判定の無いログ", 0, "gate=run\nstatus=success\n"],
+    ["vrt-gate: run\nvrt-gate: run", 0, "gate=run\nstatus=success\n"],
+    ["vrt-gate: run\nvrt-gate: skip", 0, "gate=skip\nstatus=success\n"],
+    ["vrt-gate: skip\nvrt-gate: run", 0, "gate=skip\nstatus=success\n"],
+    ["前 vrt-gate: run", 0, "gate=run\nstatus=success\n"],
+    ["vrt-gate: run 後", 0, "gate=run\nstatus=success\n"],
   ])("vrt の台は、「%s」と書いて %i で終わった比較を、判定と結論にする", (line, code, written) => {
     const room = mkdtempSync(join(tmpdir(), "ci-vrt-compare-"));
     onTestFinished(() => rmSync(room, { recursive: true, force: true }));
@@ -1064,6 +1069,32 @@ describe("呼ばれる側の workflow", () => {
 
     expect(ended.status).toBe(0);
     expect(readFileSync(join(room, "output"), "utf8")).toBe(written);
+  });
+
+  it("vrt の台は、ログを保存できなければ、比べたと書かない", () => {
+    const room = mkdtempSync(join(tmpdir(), "ci-vrt-log-"));
+    onTestFinished(() => rmSync(room, { recursive: true, force: true }));
+    const comparing = step("vrt", job(calledBy(job(ci, "vrt")), "vrt-shard"));
+    const mode = { mode: 0o755 };
+    writeFileSync(join(room, "make"), "#!/bin/sh\necho 'vrt-gate: run'\n", mode);
+    writeFileSync(join(room, "tee"), '#!/bin/sh\n/usr/bin/tee "$@"\nexit 1\n', mode);
+
+    spawnSync(
+      "bash",
+      ["-c", (comparing?.run ?? "exit 1").replaceAll("/tmp/vrt-full.log", join(room, "full.log"))],
+      {
+        cwd: room,
+        env: {
+          NODE_ENV: "test",
+          PATH: `${room}:/usr/bin:/bin`,
+          SHARD: "2",
+          SHARDS: "4",
+          GITHUB_OUTPUT: join(room, "output"),
+        },
+      },
+    );
+
+    expect(readFileSync(join(room, "output"), "utf8")).toBe("gate=run\nstatus=success\n");
   });
 
   it.each<{

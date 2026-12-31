@@ -8,12 +8,13 @@ import { execFile } from "node:child_process";
 import { appendFile } from "node:fs/promises";
 import { promisify } from "node:util";
 
-import { apiReader, readBehind, readBranchRuns } from "../lib/actions-runs.ts";
+import { apiReader, readBehind } from "../lib/actions-runs.ts";
 import { errorMessage } from "../lib/error-message.ts";
 import { formatOutputLines } from "../lib/github-output.ts";
 import { readFinishedJobs } from "./comparisons.ts";
 import { decide, type Source } from "./decide.ts";
 import { HEAD_PULLS_QUERY, MERGE_QUERY, readHeadPulls, readMerge } from "./merge.ts";
+import { readCiRuns } from "./runs.ts";
 
 const TIMEOUT_MS = 60_000;
 const MAX_RESPONSE = 64 * 1024 * 1024;
@@ -61,7 +62,7 @@ function connect(repository: string): Source {
     behind: async (from, to) =>
       readBehind(await api.json([`${base}/compare/${from}...${to}?per_page=1`])),
     runs: async (branch, head) =>
-      readBranchRuns(
+      readCiRuns(
         await api.pages(
           `${base}/actions/runs?event=pull_request&head_sha=${head}&branch=${encodeURIComponent(branch)}`,
         ),
