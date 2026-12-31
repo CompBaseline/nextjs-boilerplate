@@ -1,4 +1,4 @@
-import type { Area, BarePart, EntryRule } from "./viewer-content";
+import type { Area, BarePart, EntryRule, ReceiverRule } from "./viewer-content";
 
 const PERSON_AREA: Area = {
   module: "src/app/personal-area",
@@ -245,3 +245,62 @@ export const ALWAYS_ENCLOSED: readonly string[] = [
   "src/app/(shop)/cart/page.tsx", // sample:line
   "src/app/(auth)/onboarding/page.tsx", // sample:line
 ];
+
+// sample:begin
+const BY_HELD_SUBMISSION: ReceiverRule = {
+  kind: "delegated",
+  to: "src/components/use-held-submission.tsx",
+};
+const BY_PRODUCT_FORM: ReceiverRule = {
+  kind: "delegated",
+  to: "src/features/admin/products/use-product-form.ts",
+};
+// sample:end
+
+export const RESULT_RECEIVERS: Readonly<Record<string, ReceiverRule>> = {
+  "src/components/use-held-submission.tsx": {
+    kind: "checked",
+    reason: "預けた送信の結果は `useActionState` を通らない。送る口の答えを受けた所で確かめる",
+  },
+  "src/components/use-recorded-submission.tsx": {
+    kind: "checked",
+    reason: "送る前の記録、送信、終わらせる操作の答えを、それぞれ受けた所で確かめる",
+  },
+  "src/features/dev-session/ui/session-form/session-form.tsx": {
+    kind: "exempt",
+    reason: "ログインを替える開発用の操作で、見ている人が替わることが結果そのもの",
+  },
+  "src/features/dev-session/ui/current-session/current-session.tsx": {
+    kind: "exempt",
+    reason: "ログインを捨てる開発用の操作で、見ている人が替わることが結果そのもの",
+  },
+  // sample:begin
+  "src/features/account/onboarding/view.tsx": BY_HELD_SUBMISSION,
+  "src/features/admin/campaigns/new/view.tsx": BY_HELD_SUBMISSION,
+  "src/features/admin/inquiries/detail/ui/conversation/conversation.tsx": BY_HELD_SUBMISSION,
+  "src/features/inquiry/thread/ui/conversation/conversation.tsx": BY_HELD_SUBMISSION,
+  "src/features/admin/products/new/view.tsx": BY_PRODUCT_FORM,
+  "src/features/admin/products/edit/view.tsx": BY_PRODUCT_FORM,
+  "src/features/admin/products/use-product-images.ts": {
+    kind: "checked",
+    reason: "画像は選ぶたびに 1 枚ずつ送り、`useActionState` を通らない。1 枚ごとの答えで確かめる",
+  },
+  "src/features/admin/use-row-action-state.ts": {
+    kind: "checked",
+    reason:
+      "続けて送った結果はまとめて描かれる。描かれない結果も見落とさないよう、受けた所で確かめる",
+  },
+  "src/features/admin/shipments/ui/shipment-queue/shipment-queue.tsx": {
+    kind: "delegated",
+    to: "src/features/admin/shipments/ui/dispatch-group/dispatch-group.tsx",
+  },
+  "src/features/cart/facade/add-to-cart/add-to-cart-button.tsx": {
+    kind: "exempt",
+    reason: "だれが見ても同じ商品の画面に置く操作で、断られても隠す中身が無い",
+  },
+  "src/features/cart/ui/row-results/row-results.tsx": {
+    kind: "exempt",
+    reason: "画面がつながる前に送った結果だけを受ける。その画面は、いまの人が開いた物になる",
+  },
+  // sample:end
+};

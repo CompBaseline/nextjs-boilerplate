@@ -4,9 +4,12 @@ import {
   type Area,
   checkAudience,
   checkEntry,
+  checkReceiver,
   type Enclosure,
   type EntryRule,
   isEntryFile,
+  type ReceiverRule,
+  receivesActionResult,
   toEntryUrl,
 } from "./viewer-content";
 
@@ -625,5 +628,113 @@ describe("checkAudience", () => {
     ["比べる相手を決めていない外枠", enclosed(undefined), 1],
   ])("管理者だけの経路で、%sを分ける", (_, rule, problems) => {
     expect(checkAudience(rule, "admin")).toHaveLength(problems);
+  });
+});
+
+const FORM = "src/features/member/form.tsx";
+const CHECKER = "src/features/member/use-form.ts";
+const IMPORT_STATE = 'import { useActionState } from "react";\n';
+const IMPORT_RECHECK =
+  'import { useRefusedResultRecheck, useViewerRecheck } from "@/components/personal-content";\n';
+const RECEIVE = "const [state] = useActionState(save, idle);\n";
+const RECHECK = "useRefusedResultRecheck(state);\n";
+
+describe("receivesActionResult", () => {
+  it.each([
+    ["useActionState を呼ぶ", joined(IMPORT_STATE, RECEIVE)],
+    [
+      "別名を付けた useActionState を呼ぶ",
+      'import { useActionState as useResult } from "react";\nuseResult(save, idle);',
+    ],
+    ["Server Action を直に呼ぶ", "const result = await saveAction(previous, formData);"],
+  ])("%sファイルを拾う", (_, content) => {
+    expect(receivesActionResult(FORM, content)).toBe(true);
+  });
+
+  it.each([
+    ["コメントの中だけに書いた", FORM, "/** useActionState(save, idle) と saveAction(x) */"],
+    ["送る口を呼ぶだけの", FORM, "formAction(formData);"],
+    ["コンポーネントを呼ぶだけの", FORM, "CardAction({});"],
+    ["送信に触れない", FORM, "save();"],
+    ["サーバーの", FORM, '"use server";\nawait saveAction(formData);'],
+    ["試験の", "src/features/member/form.test.tsx", "saveAction(x);"],
+    ["story の", "src/features/member/form.stories.tsx", "saveAction(x);"],
+    ["見本の", "src/features/member/form.fixture.ts", "saveAction(x);"],
+    ["差し替えの", "src/features/member/__mocks__/save.ts", "saveAction(x);"],
+    ["src の外の", "scripts/form.ts", "saveAction(x);"],
+  ])("%sファイルは拾わない", (_, path, content) => {
+    expect(receivesActionResult(path, content)).toBe(false);
+  });
+});
+
+describe("checkReceiver", () => {
+  const DELEGATED: ReceiverRule = { kind: "delegated", to: CHECKER };
+  const CHECKED: ReceiverRule = { kind: "checked", reason: "受けた所で確かめる" };
+  const EXEMPT: ReceiverRule = { kind: "exempt", reason: "隠す中身が無い" };
+  const IMPORT_CHECKER = 'import { useForm } from "./use-form";\n';
+  const DELEGATING = joined(IMPORT_STATE, IMPORT_CHECKER, RECEIVE, "useForm(state);");
+  const check = (content: string, rule?: ReceiverRule, checker?: string) =>
+    checkReceiver(
+      FORM,
+      rule,
+      from({ [FORM]: content, ...(checker !== undefined && { [CHECKER]: checker }) }),
+    );
+
+  it("受けた結果をすべて hook に渡していれば、一覧に無くてもよい", () => {
+    expect(check(joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, RECHECK, RECEIVE, RECHECK))).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    ["hook に渡していない", joined(IMPORT_STATE, RECEIVE)],
+    [
+      "2 つのうち 1 つしか渡していない",
+      joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, RECEIVE, RECHECK),
+    ],
+    ["同じ名前の別の関数に渡した", joined(IMPORT_STATE, RECEIVE, RECHECK)],
+    [
+      "Server Action を直に呼ぶ",
+      joined(IMPORT_STATE, IMPORT_RECHECK, RECEIVE, RECHECK, "await saveAction(formData);"),
+    ],
+  ])("%sファイルが一覧に無ければ落とす", (_, content) => {
+    expect(check(content)).toEqual([expect.stringContaining("か所で受けていますが")]);
+  });
+
+  it.each([RECHECK, "const recheck = useViewerRecheck();\n"])(
+    "ほかのファイルが確かめる分類は、そのファイルが確かめていればよい: %s",
+    (call) => {
+      expect(check(DELEGATING, DELEGATED, joined(IMPORT_RECHECK, call))).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["確かめる側のファイルが無い", DELEGATING, undefined, "がありません"],
+    [
+      "確かめる側を import していない",
+      joined(IMPORT_STATE, RECEIVE),
+      joined(IMPORT_RECHECK, RECHECK),
+      "を import していません",
+    ],
+    ["確かめる側が確かめていない", DELEGATING, IMPORT_RECHECK, "確かめていません"],
+  ])("ほかのファイルが確かめる分類で、%sなら落とす", (_, content, checker, problem) => {
+    expect(check(content, DELEGATED, checker)).toEqual([expect.stringContaining(problem)]);
+  });
+
+  it("自分で確かめる分類は、確かめる hook を呼んでいなければ落とす", () => {
+    expect(check(joined(IMPORT_RECHECK, "useViewerRecheck();"), CHECKED)).toEqual([]);
+    expect(check(IMPORT_RECHECK, CHECKED)).toEqual([expect.stringContaining("呼んでいません")]);
+  });
+
+  it("確かめない分類は、送信の結果を受けている間だけ認める", () => {
+    expect(check(joined(IMPORT_STATE, RECEIVE), EXEMPT)).toEqual([]);
+    expect(check("save();", EXEMPT)).toEqual([expect.stringContaining("受けていません")]);
+    expect(check("save();", DELEGATED)).toEqual([expect.stringContaining("受けていません")]);
+  });
+
+  it("一覧にあるファイルが無ければ落とす", () => {
+    expect(checkReceiver(FORM, EXEMPT, from({}))).toEqual([
+      expect.stringContaining("ファイルがありません"),
+    ]);
   });
 });
