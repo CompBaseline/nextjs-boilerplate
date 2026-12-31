@@ -15,7 +15,7 @@ const DAYS = toConversationDays(HISTORY.messages);
 
 describe("InquiryMessageList", () => {
   it("やり取りを本文として並べる", () => {
-    render(<InquiryMessageList days={DAYS} pending={[]} />);
+    render(<InquiryMessageList announcedFrom={1} days={DAYS} pending={[]} />);
 
     for (const message of MESSAGES) {
       expect(screen.getByText(message.body)).toBeVisible();
@@ -23,21 +23,26 @@ describe("InquiryMessageList", () => {
   });
 
   it("会話が複数日にわたるときは両方の日付を表示する", () => {
-    render(<InquiryMessageList days={DAYS} pending={[]} />);
+    render(<InquiryMessageList announcedFrom={1} days={DAYS} pending={[]} />);
 
     expect(screen.getByText("2026/09/01")).toBeVisible();
     expect(screen.getByText("2026/09/02")).toBeVisible();
   });
 
-  it("誰の発言かを、向きに頼らず文字で示す", () => {
-    render(<InquiryMessageList days={DAYS} pending={[]} />);
+  it("どの発言にも、誰がいつ送ったかを文字で示す", () => {
+    const { container } = render(<InquiryMessageList announcedFrom={1} days={DAYS} pending={[]} />);
+    const rows = [...container.querySelectorAll('[data-slot="message"]')];
 
-    expect(screen.getAllByText(/あなた/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/サポート/).length).toBeGreaterThan(0);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      `あなた 10:00${MESSAGES[0]?.body}`,
+      `サポート 10:05${MESSAGES[1]?.body}`,
+      `サポート 11:10${MESSAGES[2]?.body}`,
+      `あなた 11:12${MESSAGES[3]?.body}`,
+    ]);
   });
 
   it("自分の発言を右へ、サポートを左へ寄せる", () => {
-    const { container } = render(<InquiryMessageList days={DAYS} pending={[]} />);
+    const { container } = render(<InquiryMessageList announcedFrom={1} days={DAYS} pending={[]} />);
     const messages = container.querySelectorAll('[data-slot="message"]');
 
     expect(messages[0]).toHaveAttribute("data-align", "end");
@@ -47,6 +52,7 @@ describe("InquiryMessageList", () => {
   it("送信中の 1 通に本文と送信中の表示を添える", () => {
     render(
       <InquiryMessageList
+        announcedFrom={1}
         days={DAYS}
         pending={[{ id: "draft-1", body: "追跡番号を教えてください。" }]}
       />,
@@ -61,6 +67,7 @@ describe("InquiryMessageList", () => {
   it("送信中の 1 通を、確定した自分の発言と同じ面で描く", () => {
     render(
       <InquiryMessageList
+        announcedFrom={1}
         days={DAYS}
         pending={[{ id: "draft-1", body: "追跡番号を教えてください。" }]}
       />,
@@ -75,7 +82,7 @@ describe("InquiryMessageList", () => {
   });
 
   it("送信中が無ければ、その区画を描かない", () => {
-    render(<InquiryMessageList days={DAYS} pending={[]} />);
+    render(<InquiryMessageList announcedFrom={1} days={DAYS} pending={[]} />);
 
     expect(screen.queryByText("送信中")).not.toBeInTheDocument();
   });
@@ -83,6 +90,7 @@ describe("InquiryMessageList", () => {
   it("同じ本文を続けて送っても、それぞれ並ぶ", () => {
     render(
       <InquiryMessageList
+        announcedFrom={1}
         days={[]}
         pending={[
           { id: "draft-1", body: "確認します" },
@@ -103,22 +111,43 @@ describe("InquiryMessageList", () => {
       createdAt: new Date("2026-09-01T01:00:00.000Z"),
     };
 
-    render(<InquiryMessageList days={toConversationDays([multiline])} pending={[]} />);
+    render(
+      <InquiryMessageList announcedFrom={1} days={toConversationDays([multiline])} pending={[]} />,
+    );
 
     expect(screen.getByText(/1 行目/)).toHaveClass("whitespace-pre-wrap");
   });
 
   it("確定済みと送信中がどちらも空なら表示する文言はない", () => {
-    const { container } = render(<InquiryMessageList days={[]} pending={[]} />);
+    const { container } = render(<InquiryMessageList announcedFrom={1} days={[]} pending={[]} />);
 
     expect(container.textContent).toBe("");
   });
 
   it("a11y 自動検査に違反しない", async () => {
     const { container } = render(
-      <InquiryMessageList days={DAYS} pending={[{ id: "draft-1", body: "送信中の本文" }]} />,
+      <InquiryMessageList
+        announcedFrom={1}
+        days={DAYS}
+        pending={[{ id: "draft-1", body: "送信中の本文" }]}
+      />,
     );
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("読み上げを始める位置より前の分は、足しても読み上げさせない", () => {
+    const { container } = render(<InquiryMessageList announcedFrom={3} days={DAYS} pending={[]} />);
+
+    expect(
+      [...container.querySelectorAll('[data-slot="message"]')]
+        .slice(0, 3)
+        .map((message) => message.getAttribute("aria-live")),
+    ).toEqual(["off", "off", null]);
+    expect(
+      [...container.querySelectorAll('[data-slot="marker"]')].map((marker) =>
+        marker.getAttribute("aria-live"),
+      ),
+    ).toEqual(["off", null]);
   });
 });

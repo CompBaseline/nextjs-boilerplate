@@ -1,3 +1,5 @@
+import type { RefObject } from "react";
+
 import { MEDIA_IMAGE_PRIORITY } from "@/components/design-system/display/media-image/media-image.definition";
 import type { ProductListItem } from "@/model/product/product";
 import { withPartSpan } from "@/observability/render-span";
@@ -7,6 +9,8 @@ import { ProductCard } from "../card/card";
 export type ProductGridProps = {
   /** 表示する商品。空なら空状態を描く。 */
   items: readonly ProductListItem[];
+  /** 一覧の並びに付ける ref。足された項目へ focus を移す側が渡す。 */
+  listRef?: RefObject<HTMLUListElement | null>;
 };
 
 /** 一覧の先頭何件を LCP 候補として扱うか。折り返し前に見える範囲に合わせる。 */
@@ -27,7 +31,7 @@ const LEADING_COUNT = 3;
  */
 export const ProductGrid = withPartSpan(
   "features/products/list/ui/grid/grid",
-  ({ items }: ProductGridProps) => {
+  ({ items, listRef }: ProductGridProps) => {
     if (items.length === 0) {
       return (
         <div className="rounded-lg border border-dashed p-12 text-center">
@@ -41,7 +45,11 @@ export const ProductGrid = withPartSpan(
 
     return (
       <div className="@container/list">
-        <ul aria-label="商品の一覧" className="grid grid-cols-1 gap-4 @4xl/list:grid-cols-2">
+        <ul
+          aria-label="商品の一覧"
+          className="grid grid-cols-1 gap-4 @4xl/list:grid-cols-2"
+          ref={listRef}
+        >
           {items.map((item, index) => (
             <li key={item.id}>
               <ProductCard

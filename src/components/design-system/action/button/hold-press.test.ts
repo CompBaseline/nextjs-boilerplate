@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
 
 import { fireEvent } from "@testing-library/dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { holdPress } from "./hold-press";
 
 const onClick = vi.fn();
@@ -54,6 +63,13 @@ function wait(): () => void {
 /** ポインターを離したときに届く click。キーや支援技術の click と違い、押した回数を持つ。 */
 function clickByPointer(): boolean {
   return fireEvent.click(button, { detail: 1 });
+}
+
+/** window に付けた Enter の監視が、付けた順に、まだ続いているか。 */
+function enterWatches(listen: MockInstance<typeof window.addEventListener>): boolean[] {
+  return listen.mock.calls
+    .filter(([type]) => type === "keydown")
+    .map(([, , options]) => typeof options === "object" && options.signal?.aborted === false);
 }
 
 describe("holdPress", () => {
@@ -221,7 +237,46 @@ describe("holdPress", () => {
     expect(fireEvent.keyUp(button, { key: "Tab" })).toBe(true);
   });
 
+  // ----- ボタンが外れたとき -----
+  it("待つ間にボタンが外れたら、画面全体で聞く Enter の監視をやめる", async () => {
+    const listen = vi.spyOn(window, "addEventListener");
+    onTestFinished(() => listen.mockRestore());
+    wait();
+
+    button.remove();
+    release();
+    await Promise.resolve();
+
+    expect(enterWatches(listen)).toEqual([false]);
+  });
+
+  it("待ちが終わった後にボタンが外れても、押し続けている Enter の繰り返しを妨げず、監視をやめる", async () => {
+    const listen = vi.spyOn(window, "addEventListener");
+    onTestFinished(() => listen.mockRestore());
+    const outside = document.createElement("input");
+    document.body.append(outside);
+    wait()();
+    await Promise.resolve();
+    expect(enterWatches(listen)).toEqual([true]);
+
+    button.remove();
+
+    expect(fireEvent.keyDown(outside, { key: "Enter", repeat: true })).toBe(true);
+    expect(enterWatches(listen)).toEqual([false]);
+  });
+
   // ----- 待ちが続けて起きたとき -----
+  it("待ちを繰り返しても、画面全体で聞く Enter の監視は 1 つだけ残す", () => {
+    const listen = vi.spyOn(window, "addEventListener");
+    onTestFinished(() => listen.mockRestore());
+
+    wait()();
+    wait()();
+    wait();
+
+    expect(enterWatches(listen)).toEqual([false, false, true]);
+  });
+
   it("2 回目の待ちでも、待つ間に押し始めた押下だけを受け付けない", () => {
     wait()();
     fireEvent.pointerDown(button);

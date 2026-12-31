@@ -17,6 +17,10 @@ export type ProductLoadMoreListProps = {
   loadMore: LoadMoreState;
   /** 末尾到達を見張る目印を置く先。scroll で読み進める側が渡す。 */
   sentinelRef?: RefObject<HTMLDivElement | null>;
+  /** 一覧の並びに付ける ref。足された項目へ focus を移す側が渡す。 */
+  listRef?: RefObject<HTMLUListElement | null>;
+  /** 件数の文に付ける ref。読み終えた後に focus を移す側が渡す。 */
+  countRef?: RefObject<HTMLParagraphElement | null>;
 };
 
 /**
@@ -32,15 +36,20 @@ export type ProductLoadMoreListProps = {
  */
 export const ProductLoadMoreList = withPartSpan(
   "features/products/list/ui/load-more-list/load-more-list",
-  ({ items, total, loadMore, sentinelRef }: ProductLoadMoreListProps) => {
+  ({ items, total, loadMore, sentinelRef, listRef, countRef }: ProductLoadMoreListProps) => {
     return (
       <div className="space-y-6">
-        <p aria-live="polite" className="text-muted-foreground text-sm">
+        <p
+          aria-live="polite"
+          className="text-muted-foreground text-sm outline-hidden"
+          ref={countRef}
+          tabIndex={-1}
+        >
           {total === undefined
             ? `${items.length} 件を表示中`
             : `全 ${total} 件中 ${items.length} 件を表示中`}
         </p>
-        <ProductGrid items={items} />
+        <ProductGrid items={items} listRef={listRef} />
         <LoadMore
           placeholder={<ProductListSkeleton />}
           sentinelRef={sentinelRef}

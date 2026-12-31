@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ContentBoundary } from "@/app/content-boundary";
 import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
 import {
@@ -36,6 +37,7 @@ async function AdminCampaignListContent({
   return (
     <ScreenViewer>
       <AdminCampaignListPageContent
+        ListBoundary={ContentBoundary}
         now={getClockConfig().now()}
         searchParams={resolved}
         suspendAction={suspendCampaignAction}

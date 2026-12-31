@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { userEvent, within } from "storybook/test";
 
+import { useHeldText } from "@/components/use-held-text";
 import { failedActionState, idleActionState } from "@/model/action-state";
 
 import { INQUIRY_BODY_FIELD } from "../../../form-names";
@@ -13,7 +14,7 @@ const meta = {
     docs: {
       description: {
         component: [
-          "送信欄です。書きかけはこの部品が持ち、**成立したときだけ片付けます** ——",
+          "送信欄です。書きかけは囲む側が持ち、**成立したときだけ片付けます** ——",
           "通らなかった送信で本文が消えると、打ち直しになります。",
           "`⌘Enter` / `Ctrl+Enter` でも送信できます。",
         ].join(""),
@@ -23,7 +24,7 @@ const meta = {
   args: {
     action: () => Promise.resolve(),
     bodyError: null,
-    fill: null,
+    body: { text: "", keep: () => undefined, keepSent: () => undefined },
     formProps: {
       ref: { current: null },
       autoComplete: undefined,
@@ -35,6 +36,9 @@ const meta = {
     outcomeOpen: false,
     pending: false,
     state: idleActionState(),
+  },
+  render: function Render(args) {
+    return <InquiryComposer {...args} body={useHeldText(null, INQUIRY_BODY_FIELD)} />;
   },
 } satisfies Meta<typeof InquiryComposer>;
 

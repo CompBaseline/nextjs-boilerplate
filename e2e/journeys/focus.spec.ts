@@ -118,6 +118,47 @@ test.describe("モーダル", () => {
   });
 });
 
+test.describe("ドロワーの上に開いた確認", () => {
+  test.use({
+    viewport: { width: (loadBreakpoints().get("md") as number) - 1, height: VIEWPORT_HEIGHT },
+  });
+
+  const cart = (page: Page) => page.getByRole("dialog", { name: "カート" });
+
+  test.beforeEach(async ({ page, signIn }) => {
+    await signIn();
+    await page.goto("/mypage");
+    await page
+      .getByRole("button", { name: /^カート .+を開く$/ })
+      .filter({ visible: true })
+      .click();
+    await expect(cart(page)).toBeVisible();
+  });
+
+  test("開くと焦点が確認へ入り、Escape で確認だけが閉じて導線へ戻る", async ({ page }) => {
+    await expectsFocusEntersAndReturns(
+      page,
+      cart(page).getByRole("button", { name: "カートを空にする" }),
+      page.getByRole("alertdialog"),
+    );
+
+    await expect(cart(page)).toBeVisible();
+  });
+
+  test("開いている間、Tab がドロワーへ抜けない", async ({ page }) => {
+    const surface = page.getByRole("alertdialog");
+
+    await cart(page).getByRole("button", { name: "カートを空にする" }).click();
+    await expect(surface).toBeVisible();
+
+    for (let step = 0; step < TAB_COUNT; step += 1) {
+      await page.keyboard.press("Tab");
+
+      expect(await focusIsInside(surface)).toBe(true);
+    }
+  });
+});
+
 test.describe("メニュー", () => {
   // 行操作の trigger は、操作を持つ行が 1 行も無いと描かれない。契約から生成したモックは
   // 要求ごとに固定の応答を返すので（`mocks/stable-responses.ts`）、行の顔ぶれは実行のたびに

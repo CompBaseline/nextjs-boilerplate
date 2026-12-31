@@ -207,6 +207,33 @@ describe("createEventHold", () => {
     expect(deliver).toHaveBeenLastCalledWith(["5"]);
   });
 
+  it("大きさの無い物は、越えた後でも 1 つだけため、続けて届いた物はためない", () => {
+    const { deliver, onAsked, onConfirmed, push } = open();
+    push(["123", "4", "", "", "5"]);
+    onAsked(1);
+    onConfirmed(1);
+
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(["123", "あふれた", ""]);
+
+    push([""]);
+    onAsked(2);
+    onConfirmed(2);
+
+    expect(deliver).toHaveBeenLastCalledWith([""]);
+  });
+
+  it("大きさの無い物は、訊いた後に別の物を挟んで届いても、渡すまで 1 つだけためる", () => {
+    const { deliver, onAsked, onConfirmed, push } = open();
+    push([""]);
+    onAsked(1);
+    push(["1", ""]);
+    onConfirmed(1);
+    onAsked(2);
+    onConfirmed(2);
+
+    expect(deliver.mock.calls).toEqual([[[""]], [["1"]]]);
+  });
+
   it("1 つで上限を越える物は、ほかに無ければ渡す", () => {
     const { deliver, onAsked, onConfirmed, push } = open();
     push(["1234"]);

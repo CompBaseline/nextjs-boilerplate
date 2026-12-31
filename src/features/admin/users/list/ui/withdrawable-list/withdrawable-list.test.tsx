@@ -13,7 +13,7 @@ import { toUserId } from "@/model/user/user";
 
 import type { WithdrawUserAction, WithdrawUserState } from "../../form-state";
 import type { AdminUserRow } from "../../row";
-import { UserWithdrawal } from "../withdrawal/withdrawal";
+import { UserWithdrawal, useUserWithdrawal } from "../withdrawal/withdrawal";
 import { WithdrawableUserList, type WithdrawableUserListProps } from "./withdrawable-list";
 
 const ROW: AdminUserRow = {
@@ -48,6 +48,14 @@ function SendingList({
 
 function renderList(withdrawAction: () => Promise<WithdrawUserState> = idle) {
   return render(<SendingList items={[ROW]} withdrawAction={withdrawAction} />);
+}
+
+const succeed = () => Promise.resolve(succeededActionState({ name: ROW.name }));
+
+function ListUntilAnswered() {
+  const { answer } = useUserWithdrawal();
+
+  return answer.result.status === "idle" ? <WithdrawableUserList items={[ROW]} /> : null;
 }
 
 async function confirmWithdraw() {
@@ -163,6 +171,20 @@ describe("WithdrawableUserList", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "山田 太郎 の操作" })).toHaveFocus(),
     );
+  });
+
+  it("結果が返ると同時に一覧が外れたら、結果を囲む枠へ focus を戻す", async () => {
+    render(
+      <UserWithdrawal place="all-1" withdrawAction={succeed}>
+        <ListUntilAnswered />
+      </UserWithdrawal>,
+    );
+
+    await confirmWithdraw();
+
+    await waitFor(() => expect(screen.getByRole("region", { name: "利用者一覧" })).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent("山田 太郎 を退会させました");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("送信中に閉じて別の行を開いても、先に送った行の結果ではその確認を閉じない", async () => {

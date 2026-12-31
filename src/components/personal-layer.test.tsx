@@ -71,7 +71,17 @@ import {
   TooltipTrigger,
 } from "./design-system/overlay/tooltip/tooltip";
 import { PersonalContent } from "./personal-content";
-import { keepOpenedReadable, PersonalLayer, usePersonalLayer } from "./personal-layer";
+import {
+  isUnfocused,
+  keepOpenedReadable,
+  type PersonalFocus,
+  PersonalFocusContext,
+  PersonalLayer,
+  registerPersonalFocus,
+  runWhenElementShown,
+  usePersonalFocus,
+  usePersonalLayer,
+} from "./personal-layer";
 
 beforeAll(() => {
   // Radix と vaul が開くときに使う API を、jsdom は持たない。
@@ -237,6 +247,46 @@ describe("PersonalLayer", () => {
 
     expect(outer).toHaveTextContent(/^外の中身$/);
     expect(inner).toHaveTextContent(/^内の中身$/);
+  });
+});
+
+describe("isUnfocused", () => {
+  it.each([
+    { name: "要素が無い", read: () => null, expected: true },
+    { name: "body", read: () => document.body, expected: true },
+    { name: "欄", read: () => document.createElement("input"), expected: false },
+  ])("$name なら $expected", ({ read, expected }) => {
+    expect(isUnfocused(read())).toBe(expected);
+  });
+});
+
+describe("PersonalFocusContext", () => {
+  it("内側で配り直したら、その中では内側の口を使う", () => {
+    const outer: PersonalFocus = { runWhenShown: vi.fn(), readFocused: () => null };
+    const inner: PersonalFocus = { runWhenShown: vi.fn(), readFocused: () => null };
+    const { result } = renderHook(usePersonalFocus, {
+      wrapper: ({ children }) => (
+        <PersonalFocusContext value={outer}>
+          <PersonalFocusContext value={inner}>{children}</PersonalFocusContext>
+        </PersonalFocusContext>
+      ),
+    });
+
+    expect(result.current).toBe(inner);
+  });
+});
+
+describe("usePersonalFocus", () => {
+  it("囲まれていなければ、渡された処理をその場で行い、フォーカスのある要素をそのまま答える", () => {
+    render(<input aria-label="検索" />);
+    const { runWhenShown, readFocused } = renderHook(usePersonalFocus).result.current;
+    const field = screen.getByLabelText("検索");
+    const move = vi.fn((_isDelayed: boolean) => field.focus());
+    runWhenShown(move);
+
+    expect(move.mock.calls).toEqual([[false]]);
+    expect(field).toHaveFocus();
+    expect(readFocused()).toBe(field);
   });
 });
 
@@ -571,5 +621,51 @@ describe("keepOpenedReadable", () => {
     await mutationsDelivered();
 
     expect(layer).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
+describe("runWhenElementShown", () => {
+  it("要素を囲む区画のうち、最も近い区画へ預ける", () => {
+    const outer = placeLayer();
+    const inner = outer.appendChild(document.createElement("div"));
+    const link = inner.appendChild(document.createElement("a"));
+    const { readFocused } = renderHook(usePersonalFocus).result.current;
+    const near = vi.fn();
+    const far = vi.fn();
+    onTestFinished(registerPersonalFocus([outer], { readFocused, runWhenShown: far }));
+    onTestFinished(registerPersonalFocus([inner], { readFocused, runWhenShown: near }));
+    const move = vi.fn();
+
+    runWhenElementShown(link, move);
+
+    expect(near).toHaveBeenCalledExactlyOnceWith(move);
+    expect(far).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { where: "区画の外の要素", find: () => placeLayer() },
+    { where: "無い要素", find: () => null },
+  ])("$whereなら、その場で行う", ({ find }) => {
+    const move = vi.fn();
+
+    runWhenElementShown(find(), move);
+
+    expect(move).toHaveBeenCalledExactlyOnceWith(false);
+  });
+});
+
+describe("registerPersonalFocus", () => {
+  it("引けなくしたら、その区画へは預けない", () => {
+    const region = placeLayer();
+    const runWhenShown = vi.fn();
+    const { readFocused } = renderHook(usePersonalFocus).result.current;
+    const stop = registerPersonalFocus([region], { readFocused, runWhenShown });
+    stop();
+    const move = vi.fn();
+
+    runWhenElementShown(region, move);
+
+    expect(runWhenShown).not.toHaveBeenCalled();
+    expect(move).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

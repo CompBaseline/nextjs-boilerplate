@@ -209,6 +209,39 @@ describe("checkEntry", () => {
     expect(checkPage(pageWith(heading, imports))).toEqual([expect.stringContaining("見出し")]);
   });
 
+  const TARGET = "src/features/member/focus-target.ts";
+  const IMPORT_TARGET = 'import { HEADING_ID } from "@/features/member/focus-target";\n';
+  const checkTarget = (heading: string, target: string | null) =>
+    checkEntry(
+      PAGE,
+      PERSONAL,
+      from({
+        [PAGE]: pageWith(heading, IMPORT_TARGET),
+        ...(target === null ? {} : { [TARGET]: target }),
+      }),
+    );
+  const FIXED_TARGET = 'export const HEADING_ID = "member-heading";';
+
+  it("見出しの属性に、数と、固定の文を入れた定数を渡していれば、通す", () => {
+    expect(checkTarget("<h1 id={HEADING_ID} tabIndex={-1}>題</h1>", FIXED_TARGET)).toEqual([]);
+  });
+
+  it.each([
+    ["計算した値を入れた名前", "<h1 id={HEADING_ID} />", "export const HEADING_ID = readId();"],
+    ["読み込み元に無い名前", "<h1 id={HEADING_ID} />", 'export const OTHER = "member-heading";'],
+    ["読み込み元を読めない名前", "<h1 id={HEADING_ID} />", null],
+    ["読み込んでいない名前", "<h1 id={headingId} />", FIXED_TARGET],
+    ["計算した値", "<h1 id={HEADING_ID + name} />", FIXED_TARGET],
+  ])("見出しの属性に%sを渡していれば、落とす", (_, heading, target) => {
+    expect(checkTarget(heading, target)).toEqual([expect.stringContaining("見出し")]);
+  });
+
+  it("定数でも、見出しの子に置いていれば、落とす", () => {
+    expect(checkTarget("<h1>{HEADING_ID}</h1>", FIXED_TARGET)).toEqual([
+      expect.stringContaining("見出し"),
+    ]);
+  });
+
   it("見出しに置いてよいと決めた部品は通し、区画に入れると決めた部品は中まで見る", () => {
     const rule: EntryRule = {
       kind: "personal",

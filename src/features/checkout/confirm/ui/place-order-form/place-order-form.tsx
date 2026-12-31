@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { COUPON_ID_FIELD, SHOWN_LINES_FIELD } from "../../../form-fields";
 import { usePlaceOrderState } from "../place-order-state/place-order-state";
@@ -34,10 +35,15 @@ export function PlaceOrderForm({ orderable }: PlaceOrderFormProps) {
     usePlaceOrderState();
   const [replacesCheck] = useState(priceCheckOpen);
   const form = useRef<HTMLFormElement>(null);
+  const { runWhenShown } = usePersonalFocus();
 
   useLayoutEffect(() => {
-    if (replacesCheck && document.activeElement === document.body) form.current?.focus();
-  }, [replacesCheck]);
+    if (!replacesCheck) return;
+
+    runWhenShown(() => {
+      if (isUnfocused(document.activeElement)) form.current?.focus();
+    });
+  }, [replacesCheck, runWhenShown]);
 
   return (
     <form

@@ -117,6 +117,7 @@ pure logic (the selection criterion is "does the subject use the hook API"; [004
 | [`use-online-status`](use-online-status.ts) | Whether the connection is up (subscribing to `navigator.onLine`) |
 | [`use-scroll-direction`](use-scroll-direction.ts) | Which way the most recent scroll went |
 | [`use-on-visible`](use-on-visible.ts) | That an element became visible (subscribing to `IntersectionObserver`) |
+| [`use-replaced-query`](use-replaced-query.ts) | Writing one query parameter of the current URL without adding a history entry or rebuilding the screen |
 | [`use-viewer-pair`](use-viewer-pair.ts) | The marks that change at every login and logout, as one pair, and that they changed. Not read yet and read but absent are different values. It does not listen for the change; it follows whoever reads the marks again. It does not tell who is signed in |
 
 Not a hook, called from an event or an effect:

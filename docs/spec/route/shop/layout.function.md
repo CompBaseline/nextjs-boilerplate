@@ -39,10 +39,10 @@ the cart screen to their empty form, so holding it inside the container would lo
 
 What is remembered and how it is returned is owned by [`cart/page.function.md`](cart/page.function.md).
 
-**It is lost when leaving this layout shell.** Moving to the three informational pages ([`../site-info/`](../site-info/layout.function.md))
-swaps out the whole layout shell, and the memory does not remain. It is a convenience that only means something inside shopping, so it is treated as
-something that may be lost once the user leaves shopping ([0013](../../../adr/0013-layout-shell-mount.md)). If it ever needs to survive the crossing,
-the two are grouped under a parent route group.
+**Do not rely on it after leaving this layout shell.** After moving to the three informational pages ([`../site-info/`](../site-info/layout.function.md))
+and back, the memory may still be there, because the router can keep the previous layout shell hidden, or it may be gone. It is a convenience that only
+means something inside shopping, so it is treated as something that may be lost once the user leaves shopping
+([0013](../../../adr/0013-layout-shell-mount.md)). If it ever has to survive the crossing, the two are grouped under a parent route group.
 
 **It is also lost when the person's content is removed because the viewer changed** ([`../layout.function.md`](../layout.function.md)).
 

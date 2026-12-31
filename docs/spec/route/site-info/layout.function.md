@@ -32,9 +32,9 @@ not showing it is the safe side ([0045](../../../adr/0045-auth-frontend-seam.md)
 
 ## Boundary with Shopping
 
-**Client state is not carried over to or from `(shop)`.** The layout shells are separate, so a navigation across the boundary replaces the whole
-layout shell. Coming to read the site information in the middle of shopping loses state that means something only inside shopping — the memory of a cancellation
-([`../shop/layout.function.md`](../shop/layout.function.md)).
+**Client state is not shared with `(shop)`, and nothing relies on it surviving the crossing.** The layout shells are separate. State that means
+something only inside shopping, such as the memory of a cancellation ([`../shop/layout.function.md`](../shop/layout.function.md)), may be lost when
+someone comes to read the site information in the middle of shopping.
 
 **This is an accepted consequence.** Reading the site information is not a continuation of shopping but an action that leaves it
 ([0013](../../../adr/0013-layout-shell-mount.md)). If something ever needs to survive the crossing, group this layout shell and

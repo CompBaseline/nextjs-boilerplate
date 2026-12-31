@@ -8,6 +8,7 @@ import {
   PageHeaderDescription,
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
+import { COUPON_NEW_HEADING_ID } from "@/features/admin/users/coupon-new/focus-target";
 import { IssueRecord } from "@/features/admin/users/coupon-new/ui/issue-record/issue-record";
 import { AdminUserCouponNewSkeleton } from "@/features/admin/users/coupon-new/ui/skeleton/skeleton";
 
@@ -46,7 +47,9 @@ const AdminUserCouponNewLayout = personalPage({
   heading: (
     <PageHeader>
       <div>
-        <PageHeaderTitle>クーポンの発行</PageHeaderTitle>
+        <PageHeaderTitle className="outline-hidden" id={COUPON_NEW_HEADING_ID} tabIndex={-1}>
+          クーポンの発行
+        </PageHeaderTitle>
         <PageHeaderDescription>
           利用者 1 人に、クーポンを 1 枚発行します。発行は取り消せません。
         </PageHeaderDescription>

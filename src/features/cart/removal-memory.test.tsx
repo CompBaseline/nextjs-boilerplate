@@ -367,6 +367,106 @@ describe("usePendingRemovals", () => {
     expect(screen.getByTestId("pending")).toBeEmptyDOMElement();
   });
 
+  it("一度戻った商品は、別の理由でカートを離れても、戻せる明細にしない", async () => {
+    const screenOf = (present: readonly string[]) => (
+      <CartRemovalNoticeProvider>
+        <NotifyButton line={EARPHONE} displayedOrder={["p-1", "p-2"]} />
+        <NotifyButton line={KEYBOARD} displayedOrder={["p-1", "p-2"]} />
+        <PendingProbe present={present} />
+      </CartRemovalNoticeProvider>
+    );
+    const { rerender } = render(screenOf(["p-1", "p-2"]));
+    await userEvent.click(
+      screen.getByRole("button", { name: "ワイヤレスイヤホンを 2 個で取り除く" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "キーボードを 1 個で取り除く" }));
+    rerender(screenOf([]));
+    expect(screen.getByTestId("pending")).toHaveTextContent("ワイヤレスイヤホン:2,キーボード:1");
+
+    rerender(screenOf(["p-1"]));
+    rerender(screenOf([]));
+
+    expect(screen.getByTestId("pending").textContent).toBe("キーボード:1");
+  });
+
+  it("戻るところを見る画面が無くても、現れた画面に居れば、その後は戻せる明細にしない", async () => {
+    const screenOf = (present: readonly string[] | null) => (
+      <CartRemovalNoticeProvider>
+        <NotifyButton line={EARPHONE} displayedOrder={["p-1"]} />
+        {present === null ? null : <PendingProbe present={present} />}
+      </CartRemovalNoticeProvider>
+    );
+    const { rerender } = render(screenOf(["p-1"]));
+    await userEvent.click(screen.getByRole("button"));
+    rerender(screenOf([]));
+    expect(screen.getByTestId("pending")).toHaveTextContent("ワイヤレスイヤホン:2");
+
+    rerender(screenOf(null));
+    rerender(screenOf(["p-1"]));
+    rerender(screenOf([]));
+
+    expect(screen.getByTestId("pending").textContent).toBe("");
+  });
+
+  it("取り除いた答えを待つ間に現れた画面に居ても、カートを離れたら戻せる", async () => {
+    const screenOf = (present: readonly string[] | null) => (
+      <CartRemovalNoticeProvider>
+        <NotifyButton line={EARPHONE} displayedOrder={["p-1"]} />
+        {present === null ? null : <PendingProbe present={present} />}
+      </CartRemovalNoticeProvider>
+    );
+    const { rerender } = render(screenOf(null));
+    await userEvent.click(screen.getByRole("button"));
+
+    rerender(screenOf(["p-1"]));
+    rerender(screenOf([]));
+
+    expect(screen.getByTestId("pending").textContent).toBe("ワイヤレスイヤホン:2");
+  });
+
+  it("別の人のカートに同じ商品が入っても、取り除いた人は戻せる", async () => {
+    const screenOf = (viewer: string, present: readonly string[]) => (
+      <CartRemovalNoticeProvider>
+        <ViewerBoundary viewer={viewer}>
+          <NotifyButton line={{ ...EARPHONE, viewer: "person-1" }} displayedOrder={["p-1"]} />
+          <PendingProbe present={present} />
+        </ViewerBoundary>
+      </CartRemovalNoticeProvider>
+    );
+    const { rerender } = render(screenOf("person-1", ["p-1"]));
+    await userEvent.click(screen.getByRole("button"));
+    rerender(screenOf("person-1", []));
+
+    rerender(screenOf("person-2", []));
+    rerender(screenOf("person-2", ["p-1"]));
+    rerender(screenOf("person-1", []));
+
+    expect(screen.getByTestId("pending").textContent).toBe("ワイヤレスイヤホン:2");
+  });
+
+  it("戻った商品をもう一度取り除いたら、新しい数量で戻せる", async () => {
+    const screenOf = (present: readonly string[]) => (
+      <CartRemovalNoticeProvider>
+        <NotifyButton line={EARPHONE} displayedOrder={["p-1"]} />
+        <NotifyButton line={{ ...EARPHONE, quantity: 5 }} displayedOrder={["p-1"]} />
+        <PendingProbe present={present} />
+      </CartRemovalNoticeProvider>
+    );
+    const { rerender } = render(screenOf(["p-1"]));
+    await userEvent.click(
+      screen.getByRole("button", { name: "ワイヤレスイヤホンを 2 個で取り除く" }),
+    );
+    rerender(screenOf([]));
+    rerender(screenOf(["p-1"]));
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "ワイヤレスイヤホンを 5 個で取り除く" }),
+    );
+    rerender(screenOf([]));
+
+    expect(screen.getByTestId("pending").textContent).toBe("ワイヤレスイヤホン:5");
+  });
+
   it("器の外では常に空を返す", () => {
     render(<PendingProbe present={[]} />);
 

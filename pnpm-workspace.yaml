@@ -206,6 +206,14 @@ overrides:
   # GHSA-25qv-j4h4-x525 / GHSA-8862-65x6-997w (high): フレームの解析と展開による DoS。8.23.4 で塞ぐ。
   # 宣言 ^8.21.1 の内側。storybook が 8.23.4 以上を要求したら撤去する。
   "ws@>=8 <8.23.4": ">=8.23.4 <9"
+  # vaul 1.1.2 の推移的依存。脆弱性ではなく、radix-ui が使う版と揃えるための行なので、範囲ではなく版を書く。
+  # 版が分かれると、背面の印、重なりの順、focus の閉じ込めを別々に数え、引き出しの上に開いた確認を操作できない。
+  # radix-ui を上げて版が分かれたら scripts/dialog-version.gate.test.ts が落ちるので、cmdk の行と一緒に合わせる。
+  # vaul の宣言は ^1.1.1 で 1.3.6 はその内側。vaul を外したら撤去する。
+  "vaul>@radix-ui/react-dialog": "1.3.6"
+  # cmdk 1.1.1 の推移的依存。使っていない部品（Command.Dialog）が引く。理由と合わせ方は vaul の行と同じ。
+  # cmdk の宣言は ^1.1.6 で 1.3.6 はその内側。cmdk を外したら撤去する。
+  "cmdk>@radix-ui/react-dialog": "1.3.6"
 
 # 依存状態が lockfile と一致しないままスクリプトを実行しない。
 # 例外は base-branch / base-merge の 2 つだけ（.makefiles/github/operation/release-branch.mk）。

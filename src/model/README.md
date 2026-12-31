@@ -54,7 +54,7 @@ The pure kernel that holds display Value Objects, formatters, unit conversion, d
 | `cart/` | Display types for the cart the sample screens handle, and how conditions raised on line items are shown <!-- sample:line --> |
 | `coupon/` | The coupon identifier, display types for the coupons the sample screens handle (a held coupon, a coupon usable on the cart, an applied one, the discount), and their wording (face value, cap, scope) <!-- sample:line --> |
 | `dashboard/dashboard.ts` | Display types for the admin-side cross-cutting aggregates the sample screens handle <!-- sample:line --> |
-| `inquiry/` | Display types for the inquiries the sample screens handle, and folding in what arrived through the subscription <!-- sample:line --> |
+| `inquiry/` | Display types for the inquiries the sample screens handle, folding in what arrived through the subscription, and joining what was read before to a refetched copy <!-- sample:line --> |
 | `product/product.ts` | Display types for the products the sample screens handle <!-- sample:line --> |
 | `purchase/purchase.ts` | Display types for the purchase history the sample screens handle <!-- sample:line --> |
 | `purchase/purchase-status.ts` | Business keys for the purchase statuses the sample screens handle. Branching uses these values <!-- sample:line --> |

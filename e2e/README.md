@@ -79,7 +79,7 @@ shell shows the same text, so it also checks **that the layout shell remains** (
 
 Three things are checked — focus enters the surface when it opens, `Tab` does not escape to the background
 while it is open, and focus returns to the opener when it closes. It is not exhaustive; **one spec per
-mechanism (drawer / modal / menu)** is kept.
+mechanism (drawer / modal / menu / a confirmation opened over a drawer)** is kept.
 
 - **Entering and returning are one spec.** The order itself is the check; looking at the return target
   without focus having entered cannot tell whether it returned or never moved

@@ -29,7 +29,7 @@ When the user has to see what was sent before settling it, give the provider `re
 
 ## How It Reaches Assistive Technology
 
-It is an `Alert`, so its appearance is announced. When a submission is stopped, focus moves to the notice if it was on a button or on nothing. It is not taken from a field the user is typing in.
+It is an `Alert`, so its appearance is announced. When a submission is stopped, focus moves to the notice if it was on a button or on nothing. It is not taken from a field the user is typing in. When the action the user pressed disappears and focus would be lost, it moves to the notice, or to the heading of the screen given by `headingId` when the notice is gone too. A notice inside a dialog does not do this.
 
 ## Responsibility Boundaries
 

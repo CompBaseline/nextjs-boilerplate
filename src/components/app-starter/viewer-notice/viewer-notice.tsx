@@ -38,18 +38,22 @@ export type ViewerNoticeProps = {
  * 見ている人が替わったか、確かめられなかったことを伝え、次の操作を 1 つ置く。
  *
  * @remarks
- * どこにもフォーカスが無いときだけ、見出しへ移します。
+ * 出たときと、操作が替わったときに、どこにもフォーカスが無ければ、見出しへ移します。
  *
  * @see Storybook `Feedback/ViewerNotice`
  */
 export function ViewerNotice({ reason, signInHref, onReload, onAppear }: ViewerNoticeProps) {
   const [heading, setHeading] = useState<HTMLElement | null>(null);
+  const [operation, setOperation] = useState<HTMLElement | null>(null);
   const { title, description } = MESSAGES[reason];
 
   useEffect(() => {
-    if (heading === null) return;
+    if (heading === null || operation === null) return;
     if (document.activeElement === document.body) heading.focus();
-    onAppear?.(heading);
+  }, [heading, operation]);
+
+  useEffect(() => {
+    if (heading !== null) onAppear?.(heading);
   }, [heading, onAppear]);
 
   return (
@@ -64,10 +68,12 @@ export function ViewerNotice({ reason, signInHref, onReload, onAppear }: ViewerN
     >
       {reason === "signed-out" ? (
         <Button asChild size="sm" variant="outline">
-          <a href={signInHref}>ログインする</a>
+          <a href={signInHref} ref={setOperation}>
+            ログインする
+          </a>
         </Button>
       ) : (
-        <Button onClick={onReload} size="sm" type="button" variant="outline">
+        <Button onClick={onReload} ref={setOperation} size="sm" type="button" variant="outline">
           読み込み直す
         </Button>
       )}

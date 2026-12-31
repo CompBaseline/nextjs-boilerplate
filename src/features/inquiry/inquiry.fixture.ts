@@ -46,8 +46,40 @@ export const MESSAGES: readonly InquiryMessage[] = [
 export const HISTORY: InquiryHistory = {
   inquiryId: INQUIRY_ID,
   messages: MESSAGES,
-  nextAfterSequence: null,
+  startedAt: new Date("2026-09-01T01:00:00.000Z"),
   streamCursor: 4,
+  isEarlierUnread: false,
+};
+
+/** 以前の分が残っている履歴。 */
+export const LATEST_HISTORY: InquiryHistory = { ...HISTORY, messages: MESSAGES.slice(2) };
+
+/**
+ * 何度も読み足せる長さのやり取り。先頭は {@link MESSAGES} と同じ。
+ *
+ * @remarks
+ * 120 通を置きます。最新の 50 通から開いて 2 度読み足すと、最初の 1 通まで届きます。
+ */
+export const MANY_MESSAGES: readonly InquiryMessage[] = [
+  ...MESSAGES,
+  ...Array.from({ length: 116 }, (_, index): InquiryMessage => {
+    const sequence = MESSAGES.length + 1 + index;
+
+    return {
+      id: `0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f5${String(sequence).padStart(3, "0")}`,
+      authorKind: index % 2 === 0 ? INQUIRY_AUTHOR_KIND.operator : INQUIRY_AUTHOR_KIND.user,
+      body: `${sequence} 通目のメッセージです。${"配送の状況を確認しています。".repeat(index % 4)}`,
+      sequence,
+      createdAt: new Date(Date.UTC(2026, 8, 2, 3 + index * 3)),
+    };
+  }),
+];
+
+/** {@link MANY_MESSAGES} の、最新の 50 通だけを読んだ履歴。 */
+export const MANY_HISTORY: InquiryHistory = {
+  ...HISTORY,
+  messages: MANY_MESSAGES.slice(-50),
+  streamCursor: MANY_MESSAGES.length,
 };
 
 /**
@@ -60,8 +92,9 @@ export const HISTORY: InquiryHistory = {
 export const EMPTY_HISTORY: InquiryHistory = {
   inquiryId: null,
   messages: [],
-  nextAfterSequence: null,
+  startedAt: null,
   streamCursor: 0,
+  isEarlierUnread: false,
 };
 
 /** 折り返しを確かめるための、区切りの無い長い本文。 */
@@ -83,6 +116,7 @@ export const LONG_BODY_HISTORY: InquiryHistory = {
       createdAt: new Date("2026-09-02T03:05:00.000Z"),
     },
   ],
-  nextAfterSequence: null,
+  startedAt: new Date("2026-09-02T03:00:00.000Z"),
   streamCursor: 2,
+  isEarlierUnread: false,
 };

@@ -46,6 +46,9 @@ export type CampaignSuspensionProps = {
  * 停止の送信と結果を、一覧の作り直しより外で持つ。
  *
  * @remarks
+ * 結果と一覧を囲む枠は focus を受けられます。確認が閉じると同時に一覧が外れたとき、focus が戻る先に
+ * なります。
+ *
  * 一覧が停止済みと並べた行の失敗は、直近の結果でなければ下げます。成立した行も一覧は停止済みと
  * 並べるので、成立は下げません。
  *
@@ -73,7 +76,7 @@ export function CampaignSuspension({ children, place, suspendAction }: CampaignS
 
   return (
     <CampaignSuspensionContext value={controls}>
-      <div className="space-y-4">
+      <section aria-label="キャンペーン一覧" className="space-y-4 outline-hidden" tabIndex={-1}>
         <SuspendFeedback
           answers={unread.filter(
             ({ order, result, row }) =>
@@ -81,7 +84,7 @@ export function CampaignSuspension({ children, place, suspendAction }: CampaignS
           )}
         />
         {children}
-      </div>
+      </section>
     </CampaignSuspensionContext>
   );
 }
