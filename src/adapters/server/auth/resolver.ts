@@ -69,7 +69,7 @@ function createSessionResolver(): SessionResolver {
  * 実行文脈まで一緒に引き込みます。
  *
  * 一度作った Resolver を使い回します。呼ぶたびに作り直すと、Resolver が抱える Discovery と
- * 鍵の取得結果も毎回捨てることになります。署名鍵の登録も、組み立てるときの 1 度だけです。
+ * 鍵の取得結果も毎回捨てることになります。
  *
  * @returns 環境に応じて選ばれた Session Resolver
  */

@@ -74,6 +74,7 @@ describe("getSessionResolver", () => {
     getSessionResolver();
 
     expect(taintUniqueValue).toHaveBeenCalledWith(expect.any(String), config, config.sessionSecret);
+    expect(taintUniqueValue.mock.calls[0]?.[1]).toBe(config);
   });
 
   // sample:begin
