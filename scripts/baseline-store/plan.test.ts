@@ -5,10 +5,12 @@ import {
   isNotFound,
   isSameSnapshot,
   isSnapshotRef,
+  judgeFreshness,
   needsPrune,
   parseDefaultBranch,
   planPrune,
   planSnapshot,
+  readStorePointer,
   type SnapshotRef,
   selectLiveBranches,
   selectRetainedTags,
@@ -246,5 +248,60 @@ describe("planSnapshot", () => {
   // ----- 異常系 -----
   it("別の一式が在り、上書きを禁じられていれば断る", () => {
     expect(planSnapshot({ isSame: false, createOnly: true })).toBe("refuse");
+  });
+});
+
+describe("readStorePointer", () => {
+  // ----- 正常系 -----
+  it("指す版を読む", () => {
+    expect(readStorePointer("160000 abc123 0\tbaseline/images")).toEqual({
+      kind: "single",
+      sha: "abc123",
+    });
+  });
+
+  it("指していなければ none", () => {
+    expect(readStorePointer("")).toEqual({ kind: "none" });
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    [
+      "両側が動かした",
+      "160000 a1 1\tbaseline/images\n160000 b2 2\tbaseline/images\n160000 c3 3\tbaseline/images",
+    ],
+    ["片側だけが残した", "160000 b2 2\tbaseline/images"],
+  ])("%s衝突なら conflicted", (_, stagedEntries) => {
+    expect(readStorePointer(stagedEntries)).toEqual({ kind: "conflicted" });
+  });
+});
+
+describe("judgeFreshness", () => {
+  const OLD_STORE = {
+    pointer: { kind: "single", sha: "new" },
+    head: "old",
+    isFromEmpty: false,
+    isPointedSet: false,
+  } as const;
+
+  // ----- 正常系 -----
+  it.each([
+    ["手元の版が指す版と同じ", { head: "new" }],
+    ["送る一式が指す版の一式と同じ", { isPointedSet: true }],
+    ["指す版が失われ、画像の無い版から撮り直している", { isFromEmpty: true }],
+    ["まだ何も指していない", { pointer: { kind: "none" } }],
+  ] as const)("%sなら current", (_, difference) => {
+    expect(judgeFreshness({ ...OLD_STORE, ...difference })).toBe("current");
+  });
+
+  // ----- 異常系 -----
+  it("手元の版が指す版と違い、空からの撮り直しでもなく、送る一式も違えば stale", () => {
+    expect(judgeFreshness(OLD_STORE)).toBe("stale");
+  });
+
+  it("指す版が衝突していれば、空からの撮り直しでも conflicted", () => {
+    expect(
+      judgeFreshness({ ...OLD_STORE, pointer: { kind: "conflicted" }, isFromEmpty: true }),
+    ).toBe("conflicted");
   });
 });

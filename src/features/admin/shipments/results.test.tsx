@@ -17,6 +17,7 @@ vi.mock("@/adapters/server/api/purchases", async (importOriginal) => ({
 
 import { ShipmentQueueResults } from "./results";
 import { DISPATCH_GROUPS, SHIPPED_PURCHASES } from "./shipments.fixture";
+import { ShipmentResults } from "./ui/shipment-results/shipment-results";
 
 const shipAction = vi.fn();
 const deliverAction = vi.fn();
@@ -29,19 +30,25 @@ beforeEach(() => {
 
 describe("ShipmentQueueResults", () => {
   it("取得した便をそのまま描く", async () => {
-    render(await ShipmentQueueResults({ shipAction, deliverAction }));
+    render(await ShipmentQueueResults({ shipAction, deliverAction }), {
+      wrapper: ShipmentResults,
+    });
 
     expect(screen.getByText(DISPATCH_GROUPS[0]?.userId ?? "")).toBeVisible();
   });
 
   it("a11y 自動検査に違反しない", async () => {
-    const { container } = render(await ShipmentQueueResults({ shipAction, deliverAction }));
+    const { container } = render(await ShipmentQueueResults({ shipAction, deliverAction }), {
+      wrapper: ShipmentResults,
+    });
 
     expect((await axe(container)).violations).toEqual([]);
   });
 
   it("取得した発送済みの注文もそのまま描く", async () => {
-    render(await ShipmentQueueResults({ shipAction, deliverAction }));
+    render(await ShipmentQueueResults({ shipAction, deliverAction }), {
+      wrapper: ShipmentResults,
+    });
 
     expect(screen.getByText(SHIPPED_PURCHASES[0]?.code ?? "")).toBeVisible();
   });
@@ -51,7 +58,9 @@ describe("ShipmentQueueResults", () => {
     getShippedPurchases.mockResolvedValueOnce({ items: [newer], nextCursor: "cursor-1" });
     getShippedPurchases.mockResolvedValueOnce({ items: [older], nextCursor: null });
 
-    render(await ShipmentQueueResults({ shipAction, deliverAction }));
+    render(await ShipmentQueueResults({ shipAction, deliverAction }), {
+      wrapper: ShipmentResults,
+    });
 
     expect(getShippedPurchases.mock.calls).toEqual([[200], [200, "cursor-1"]]);
     expect(
@@ -66,7 +75,9 @@ describe("ShipmentQueueResults", () => {
       nextCursor: String(Number(after) + 1),
     }));
 
-    render(await ShipmentQueueResults({ shipAction, deliverAction }));
+    render(await ShipmentQueueResults({ shipAction, deliverAction }), {
+      wrapper: ShipmentResults,
+    });
 
     expect(getShippedPurchases).toHaveBeenCalledTimes(10);
     expect(screen.getByText(/新しい 10 件だけを古い順に並べています/)).toBeVisible();
@@ -81,7 +92,9 @@ describe("ShipmentQueueResults", () => {
       nextCursor: after === "9" ? null : String(Number(after) + 1),
     }));
 
-    render(await ShipmentQueueResults({ shipAction, deliverAction }));
+    render(await ShipmentQueueResults({ shipAction, deliverAction }), {
+      wrapper: ShipmentResults,
+    });
 
     expect(screen.getAllByText(/^order-/)).toHaveLength(10);
     expect(screen.queryByText(/これより古い注文は/)).not.toBeInTheDocument();

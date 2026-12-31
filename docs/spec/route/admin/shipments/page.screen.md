@@ -49,8 +49,8 @@ pressing.
 
 ## How Results Are Shown
 
-Results are shown per shipment. The submission unit is the shipment, so gathering results at the top of the screen would make it
-impossible to read which shipment a result belongs to.
+Results are shown per shipment. The submission unit is the shipment, so gathering them into one would make it impossible to read
+which shipment a result belongs to. While a shipment is in the list, its result is shown inside it.
 
 | Result | Text shown |
 | --- | --- |
@@ -67,8 +67,19 @@ can go through partway. Folding it into a single success or failure would hide w
 
 **Shipments that went through disappear from the list** ([`page.function.md`](page.function.md)). A shipment where everything went
 through disappears along with its result text, but the shipment's disappearance itself shows it went through. A shipment where only
-some went through remains, and the breakdown of counts appears there. If the orders that did not go through have also left the list,
-the whole shipment disappears, and the breakdown does not remain.
+some went through remains while its other orders are in the list, and the breakdown of counts appears there.
+
+**When a shipment leaves the list while some of its orders have not gone through, its result is shown above the list.** If even one
+order could not go through, has a result that is not known, or was not sent, the shipment's disappearance does not mean that it was
+shipped. The result carries the same heading as the shipment (the recipient and the buyer's identifier) and says that its orders are
+no longer in the list awaiting shipment. When there are several, all are shown, newest first.
+
+**The next dispatch does not clear it.** Someone who keeps dispatching the shipments below may not have seen it yet. It goes away on
+reloading, when the screen changes to a different person, or when that shipment returns to the list.
+
+**The result of a shipment that has left the list does not suggest retrying.** The orders are no longer in the list, so there is
+nothing to retry from. If the result of any order is not known, it points to the list of shipped orders and to the person in charge of
+operations.
 
 ## How Shipped Orders Look
 
@@ -100,7 +111,8 @@ confirmation exists on this screen at all.
 
 ## When there is nothing to list
 
-**Only when both regions are empty**, show just 「発送を待っている注文はありません。」 (no orders are awaiting shipment). The contract
+**Only when both regions are empty**, show 「発送を待っている注文はありません。」 (no orders are awaiting shipment). If there is a
+result of a shipment that has left the list, this comes below it. The contract
 returns this not as a failure but as an empty sequence, so the screen treats it as normal too. No next destination is placed (there is
 nothing to do but wait).
 

@@ -2,8 +2,8 @@ import type { PurchaseDispatchGroup, PurchaseHistoryEntry } from "@/model/purcha
 import { withScreenSpan } from "@/observability/render-span";
 import type { DeliveryAction, ShipmentAction } from "./form-state";
 import { DeliveryListCard } from "./ui/delivery-list/delivery-list";
-import { DispatchGroupCard } from "./ui/dispatch-group/dispatch-group";
 import { ShipmentQueueEmpty } from "./ui/empty/empty";
+import { ShipmentQueue } from "./ui/shipment-queue/shipment-queue";
 
 /** `ShipmentQueueView` の props。 */
 export type ShipmentQueueViewProps = {
@@ -33,7 +33,7 @@ export type ShipmentQueueViewProps = {
  * から配達へ続けて進みます。画面を分けると、発送した直後の注文を見るために移動が要ります。
  *
  * **どちらも空のときだけ「何もない」と言います。** 片方だけが空なのは仕事が片付いた状態で、
- * 画面から何も無くなるわけではありません。
+ * 画面から何も無くなるわけではありません。消えた便の結果が残っていれば、その下に言います。
  *
  * 便も注文も、受け取った並びのまま出します。便を並べ直さない理由は
  * [機能要件](../../../../docs/spec/route/admin/shipments/page.function.md#fetching)。
@@ -47,20 +47,18 @@ export const ShipmentQueueView = withScreenSpan(
     shipAction,
     deliverAction,
   }: ShipmentQueueViewProps) => {
-    if (groups.length === 0 && shipped.length === 0) {
-      return <ShipmentQueueEmpty />;
-    }
-
     return (
       <div className="flex flex-col gap-4">
-        {groups.map((group) => (
-          <DispatchGroupCard group={group} key={group.userId} shipAction={shipAction} />
-        ))}
-        <DeliveryListCard
-          deliverAction={deliverAction}
-          partial={shippedPartial}
-          purchases={shipped}
-        />
+        <ShipmentQueue groups={groups} shipAction={shipAction} />
+        {groups.length === 0 && shipped.length === 0 ? (
+          <ShipmentQueueEmpty />
+        ) : (
+          <DeliveryListCard
+            deliverAction={deliverAction}
+            partial={shippedPartial}
+            purchases={shipped}
+          />
+        )}
       </div>
     );
   },
