@@ -14,6 +14,7 @@ import { submissionFailureTitle } from "@/model/submission-title";
 import { useCartStore } from "@/stores/cart-store";
 import { addToCartAction } from "./add-to-cart";
 import { useAddToCartFailures } from "./add-to-cart-failures";
+import { useAddToCartMemory } from "./add-to-cart-memory";
 import { type AddToCartState, isAdditionOpen } from "./form-state";
 
 /** `AddToCartButton` の props。 */
@@ -79,8 +80,8 @@ function AddSubmit({ disabled, placement }: { disabled: boolean; placement: "det
  *
  * 送信を受け付けた時点でカートを開きます。結果を待って開くと、往復のあいだ何も起きていないように
  * 見えます。失敗した場合はボタンの下に理由が出ます。届く前に一覧が替わってボタンが消えていれば、
- * 一覧の側（`AddToCartFailures`）が出します。理由は操作した人の物なので、見ている人が替われば、
- * 操作を残して理由だけを捨てます。ログインの理由で断られたら、画面に出ている人ごとの中身を隠してから、
+ * 一覧の側（`AddToCartFailures`）が出します。カートの引き出しが開いている間に届いた失敗は、その中にも
+ * 出ます。理由は操作した人の物なので、見ている人が替われば、操作を残して理由だけを捨てます。ログインの理由で断られたら、画面に出ている人ごとの中身を隠してから、
  * いまの人を確かめさせます。商品とこの操作は、隠しません。
  *
  * 詳細と一覧の両方から使うため、置き場所は呼び出し元が決めます。
@@ -94,20 +95,22 @@ export function AddToCartButton({
   placement = "detail",
 }: AddToCartButtonProps) {
   const failures = useAddToCartFailures();
+  const memory = useAddToCartMemory();
   const recheckScreen = useScreenRecheck();
   const [row] = useState(() => Symbol(productId));
   const [discarded, setDiscarded] = useState<AddToCartState | null>(null);
   const [state, dispatch, pending] = useActionState<AddToCartState, FormData>(
     async (previous, formData) => {
       const result = await addToCartAction(previous, formData);
-
-      failures?.report({
+      const answer = {
         result,
         productId,
         productName,
         isOutcomeOpen: isAdditionOpen(result, productId),
-        row,
-      });
+      };
+
+      failures?.report({ ...answer, row });
+      memory?.report(answer);
       if (isRefusedForViewer(result)) recheckScreen();
 
       return result;
