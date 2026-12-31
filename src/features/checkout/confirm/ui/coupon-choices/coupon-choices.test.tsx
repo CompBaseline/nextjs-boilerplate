@@ -11,7 +11,7 @@ import type { CartLine } from "@/model/cart/cart";
 import { type CartCoupon, toCouponId } from "@/model/coupon/coupon";
 import { ORDERABLE_CART } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
-import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
 import { PlaceOrderForm } from "../place-order-form/place-order-form";
 import { PlaceOrderStateProvider } from "../place-order-state/place-order-state";
 import { CouponChoice, CouponChoices, CouponLockedNotice } from "./coupon-choices";
@@ -89,7 +89,7 @@ function radio(name: string) {
 
 async function rejectSelected() {
   placeOrderAnswer.mockResolvedValue(
-    failedActionState({
+    refetchedFailure({
       formError: "選んだクーポンを使えなかったため、注文は確定していません。",
       fieldErrors: { [COUPON_ID_FIELD]: [REJECTED_FIELD_ERROR] },
       kind: ErrorKind.VALIDATION,

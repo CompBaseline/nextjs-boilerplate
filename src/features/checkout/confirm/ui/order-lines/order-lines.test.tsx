@@ -43,6 +43,25 @@ describe("OrderLines", () => {
     );
   });
 
+  it("10 件ちょうどなら畳まない", () => {
+    render(<OrderLines lines={LONG_CART.lines.slice(0, 10)} />);
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(10);
+    expect(screen.queryByRole("button", { name: /残り|折りたたむ/ })).not.toBeInTheDocument();
+  });
+
+  it("11 件なら、最後の 1 件だけを畳み、開くと出す", async () => {
+    render(<OrderLines lines={LONG_CART.lines.slice(0, 11)} />);
+
+    expect(screen.getByText("サンプル商品 1")).toBeVisible();
+    expect(screen.getByText("サンプル商品 10")).toBeVisible();
+    expect(screen.queryByText("サンプル商品 11")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "残り 1 件を表示" }));
+
+    expect(screen.getByText("サンプル商品 11")).toBeVisible();
+  });
+
   it("開くと残りが出て、操作が畳む側へ変わる", async () => {
     render(<OrderLines lines={LONG_CART.lines} />);
 

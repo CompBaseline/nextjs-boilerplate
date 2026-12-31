@@ -30,7 +30,7 @@ describe("ProfileEditPageContent", () => {
 
     expect(screen.getByLabelText("名字")).toHaveValue("山田");
     expect(within(screen.getByLabelText("都道府県")).getAllByRole("option")).toHaveLength(
-      PREFECTURES.length,
+      PREFECTURES.length + 1,
     );
   });
 

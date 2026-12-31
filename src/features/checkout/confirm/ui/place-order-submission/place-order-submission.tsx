@@ -45,8 +45,15 @@ export type PlaceOrderSubmissionState = {
   readonly chooseCoupon: (couponId: CouponId | null) => void;
   /** 選択を、まだ選んでいない状態へ戻す。拒まれた理由は残す。 */
   readonly dropCoupon: () => void;
+  /** 選んでいたクーポンが、拒まれたのではなく外れたか。選び直すと false に戻る。 */
+  readonly couponDropped: boolean;
   /** 見せた内容との違いで止まった結果。止まるたびに別の値になる。ほかの結果なら null。 */
   readonly contentChanged: ContentChangedState | null;
+  /**
+   * 画面の内容を取り直させ、確かめ直してもらう結果。見せた内容との違いで止まったか、在庫か価格の変化か
+   * クーポンで拒まれた。そのたびに別の値になる。ほかの結果なら null。
+   */
+  readonly recheck: object | null;
   /** 最後に送信したときに見せていた明細。 */
   readonly sentLines: readonly ShownLine[];
 };
@@ -81,6 +88,7 @@ export function PlaceOrderSubmission({ actions, children }: PlaceOrderSubmission
   const { withdraw } = useSubmissionRecord();
   const [sentLines, setSentLines] = useState<readonly ShownLine[]>([]);
   const [couponSelection, setCouponSelection] = useState<CouponId | null | undefined>(undefined);
+  const [couponDropped, setCouponDropped] = useState(false);
   const [answeredState, setAnsweredState] = useState<PlaceOrderFormState | null>(null);
 
   const answered = state === answeredState;
@@ -88,6 +96,7 @@ export function PlaceOrderSubmission({ actions, children }: PlaceOrderSubmission
   const contentChanged = state.status === "error" && state.contentChanged === true ? state : null;
   const couponErrors = answered ? undefined : failed?.fieldErrors?.[COUPON_ID_FIELD];
   const couponRejected = failed?.fieldErrors?.[COUPON_ID_FIELD] !== undefined;
+  const recheck = contentChanged ?? (failed?.refetched === true ? failed : null);
   const returnedError = failed === null || (couponRejected && answered) ? null : failed.formError;
   const formError = conflictOpen ? PLACE_ORDER_RESEND_CONFLICT_MESSAGE : returnedError;
 
@@ -106,14 +115,18 @@ export function PlaceOrderSubmission({ actions, children }: PlaceOrderSubmission
       couponSelection,
       chooseCoupon: (next: CouponId | null) => {
         setCouponSelection(next);
+        setCouponDropped(false);
         setAnsweredState(state);
         withdraw();
       },
       dropCoupon: () => {
         setCouponSelection(undefined);
+        setCouponDropped(couponErrors === undefined);
         withdraw();
       },
+      couponDropped,
       contentChanged,
+      recheck,
       sentLines,
     }),
     [
@@ -127,7 +140,9 @@ export function PlaceOrderSubmission({ actions, children }: PlaceOrderSubmission
       formError,
       couponErrors,
       couponSelection,
+      couponDropped,
       contentChanged,
+      recheck,
       sentLines,
     ],
   );

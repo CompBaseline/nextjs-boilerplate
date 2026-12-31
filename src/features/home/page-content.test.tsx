@@ -61,12 +61,16 @@ describe("HomePageContent", () => {
     expect(screen.getByText("スマートウォッチ")).toBeVisible();
   });
 
-  it("新着を公開日時の新しい順で取る", async () => {
+  it("新着を公開日時の新しい順で 8 件取る", async () => {
     render(await HomePageContent());
 
-    expect(getProductListPage).toHaveBeenCalledWith(
-      expect.objectContaining({ sort: "-publishedAt" }),
-    );
+    expect(getProductListPage).toHaveBeenCalledExactlyOnceWith({ first: 8, sort: "-publishedAt" });
+  });
+
+  it("売れ筋を上位 5 件で取る", async () => {
+    render(await HomePageContent());
+
+    expect(getProductRanking).toHaveBeenCalledExactlyOnceWith({ limit: 5 });
   });
 
   it("2 系統を直列にせず、どちらも解決を待たずに始める", async () => {

@@ -2,7 +2,7 @@
 
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -17,7 +17,7 @@ import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { EARPHONE_LINE, ORDERABLE_CART, WATCH_LINE } from "../../../checkout.fixture";
 import { COUPON_ID_FIELD } from "../../../form-fields";
 import type { PlaceOrderFormState } from "../../../form-state";
-import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
 import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import { PlaceOrderStateProvider, usePlaceOrderState } from "./place-order-state";
 
@@ -80,6 +80,14 @@ function CouponConsumer({ name }: { name: string }) {
   );
 }
 
+/** 描画が画面へ出るたびに、クーポンが外れたかを書き留める。 */
+function DroppedProbe({ onCommit }: { onCommit: (dropped: boolean) => void }) {
+  const { couponDropped } = usePlaceOrderState();
+  useLayoutEffect(() => onCommit(couponDropped));
+
+  return null;
+}
+
 /** クーポンを選び直す引き手。 */
 function SelectCouponButton({ couponId, label }: { couponId: CouponId | null; label: string }) {
   const { selectCoupon } = usePlaceOrderState();
@@ -97,7 +105,7 @@ function unavailable(formError = UNAVAILABLE_FORM_ERROR): PlaceOrderFormState {
 }
 
 function rejectedCoupon(): PlaceOrderFormState {
-  return failedActionState({
+  return refetchedFailure({
     formError: REJECTED_FORM_ERROR,
     fieldErrors: { [COUPON_ID_FIELD]: [REJECTED_FIELD_ERROR] },
     kind: ErrorKind.VALIDATION,
@@ -272,7 +280,7 @@ describe("PlaceOrderStateProvider", () => {
   it("続けて確定を送っても 1 回目だけを送り、結果が定まらなければ同じ鍵で送り直させる", async () => {
     placeOrderAnswer
       .mockResolvedValueOnce(failedActionState({ kind: ErrorKind.UNAVAILABLE }))
-      .mockResolvedValue(failedActionState({ kind: ErrorKind.CONFLICT }));
+      .mockResolvedValue(refetchedFailure({ formError: null, kind: ErrorKind.CONFLICT }));
 
     const { container } = render(
       <OrderStage>
@@ -452,6 +460,26 @@ describe("usePlaceOrderState", () => {
     expect(screen.getByText("帯:選択 未選択")).toBeVisible();
   });
 
+  it("選んだクーポンが候補から消えたら、消えたのと同じ描画で外れたことを読む", async () => {
+    const seen: boolean[] = [];
+    const record = (dropped: boolean) => seen.push(dropped);
+    const treeWith = (coupons: readonly CartCoupon[]) => (
+      <OrderStage>
+        <PlaceOrderStateProvider coupons={coupons} lines={ORDERABLE_CART.lines}>
+          <SelectCouponButton couponId={COUPON.id} label="クーポンを選ぶ" />
+          <DroppedProbe onCommit={record} />
+        </PlaceOrderStateProvider>
+      </OrderStage>
+    );
+    const { rerender } = render(treeWith([COUPON, OTHER_COUPON]));
+    await click("クーポンを選ぶ");
+    seen.length = 0;
+    rerender(treeWith([OTHER_COUPON]));
+
+    expect(seen[0]).toBe(true);
+    expect(seen.at(-1)).toBe(true);
+  });
+
   it("別の画面で注文が成立していて止まった後に、選んだクーポンが候補から消えたら、止めた注文を続けさせない", async () => {
     const actions = recordedActions(placeOrderAnswer, { stoppedBy: stoppedReply("outdated") });
     const treeWith = (coupons: readonly CartCoupon[]) => (
@@ -554,7 +582,7 @@ describe("usePlaceOrderState", () => {
 
   it("確定が衝突で拒まれたら、次の送信を別の鍵で送る", async () => {
     placeOrderAnswer.mockResolvedValue(
-      failedActionState({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT }),
+      refetchedFailure({ formError: "在庫が変わりました。", kind: ErrorKind.CONFLICT }),
     );
 
     const { container } = render(
@@ -715,7 +743,7 @@ describe("usePlaceOrderState", () => {
 
   it("衝突で拒まれた後にクーポンを選び直しても、フォーム全体の文言を残す", async () => {
     placeOrderAnswer.mockResolvedValue(
-      failedActionState({ formError: CONFLICT_FORM_ERROR, kind: ErrorKind.CONFLICT }),
+      refetchedFailure({ formError: CONFLICT_FORM_ERROR, kind: ErrorKind.CONFLICT }),
     );
 
     renderCouponFlow();
@@ -731,7 +759,7 @@ describe("usePlaceOrderState", () => {
   // ----- 確定の結果が定まらないとき -----
   it("結果が定まらない失敗のあとの送り直しが続けて衝突しても、どちらとも読める文言を出し、同じ鍵のままクーポンを選び直させない", async () => {
     const conflicted = (): PlaceOrderFormState =>
-      failedActionState({ formError: CONFLICT_FORM_ERROR, kind: ErrorKind.CONFLICT });
+      refetchedFailure({ formError: CONFLICT_FORM_ERROR, kind: ErrorKind.CONFLICT });
 
     placeOrderAnswer
       .mockResolvedValueOnce(unavailable())

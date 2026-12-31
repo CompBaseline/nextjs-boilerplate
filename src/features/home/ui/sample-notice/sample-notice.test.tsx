@@ -28,6 +28,12 @@ describe("SampleNotice", () => {
     expect(screen.getByRole("alert")).toBeVisible();
   });
 
+  it("同意したとみなす利用規約へ進める", () => {
+    render(<SampleNotice />);
+
+    expect(screen.getByRole("link", { name: "利用規約" })).toHaveAttribute("href", "/terms");
+  });
+
   it("閉じる操作を持たない", () => {
     render(<SampleNotice />);
 
