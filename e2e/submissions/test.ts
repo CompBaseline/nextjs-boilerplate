@@ -36,7 +36,10 @@ export type Screen = {
 /** アプリへ送り直す回数。使い回しの接続が切れる瞬間に送ると、アプリに届かないまま失敗する。 */
 export const RESET_RETRIES = 1;
 
-const TURN_COOKIE_NAMES: readonly string[] = [AUTH_TURN_COOKIE_NAME, AUTH_LAST_TURN_COOKIE_NAME];
+const TURN_COOKIE_NAMES: ReadonlySet<string> = new Set([
+  AUTH_TURN_COOKIE_NAME,
+  AUTH_LAST_TURN_COOKIE_NAME,
+]);
 const RECORD_NAME = /^submission_/;
 const SHOWN_RECORD_NAME = /^submission_[^_]+_v_/;
 
@@ -143,7 +146,7 @@ export const test = base.extend<Fixtures>({
       expect(response.status()).toBe(TEST_SESSION_ISSUED_STATUS);
 
       const { cookies } = await elsewhere.storageState();
-      await context.addCookies(cookies.filter(({ name }) => !TURN_COOKIE_NAMES.includes(name)));
+      await context.addCookies(cookies.filter(({ name }) => !TURN_COOKIE_NAMES.has(name)));
       await elsewhere.dispose();
     });
   },

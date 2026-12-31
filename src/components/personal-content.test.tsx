@@ -251,6 +251,19 @@ describe("usePersonalVisibility", () => {
     expect([isShown, readIsShown(), readIsConfirmed()]).toEqual([true, true, true]);
   });
 
+  it("見張りの外の区画では、いつも見えていて、確かめ終えていると答える", () => {
+    const answers: boolean[] = [];
+    const keep = ({ isShown, readIsShown, readIsConfirmed }: PersonalVisibility) =>
+      void answers.push(isShown, readIsShown(), readIsConfirmed());
+    render(
+      <PersonalContent {...PERSON} pair="x">
+        <Probe onDrawn={keep} />
+      </PersonalContent>,
+    );
+
+    expect(answers).toEqual([true, true, true]);
+  });
+
   it("描いた見え方と、いまの見え方を、別々に答える", () => {
     const visibility = { current: { isShown: false, readIsShown: () => false } };
     const keep = (read: PersonalVisibility) => {

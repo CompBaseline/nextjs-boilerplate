@@ -56,7 +56,7 @@ function watch({ isListening = true, isSlow = false } = {}) {
     watcher,
     views,
     reasons: () => reasons.at(-1),
-    view: (id: string) => views.at(-1)?.get(id)?.kind,
+    view: (id: string) => views.at(-1)?.get(id)?.kind ?? "shown",
     place: async (id: string, question = PERSON, pair = cookies.pair) => {
       const element = document.body.appendChild(document.createElement("div"));
       watcher.arrive(id, { question, pair, origin: null }, element);
@@ -285,13 +285,25 @@ describe("ViewerWatcher", () => {
     expect(reasons()).toEqual([]);
   });
 
+  it("見えている区画が増えても、同じ人だと分かっても、減っても、配らない", async () => {
+    const { watcher, place, views } = watch();
+    await place("r1");
+    await sent.current[0]?.answer("same");
+    const gone = await place("r2");
+    watcher.leave("r2");
+    gone.remove();
+    await settle();
+
+    expect(views).toEqual([]);
+  });
+
   it("見え方が変わらなければ、配り直さない", async () => {
     const { place, views } = watch();
-    await place("r");
+    await place("r", PERSON, "w");
     const count = views.length;
 
-    await sent.current[0]?.answer("same");
     window.dispatchEvent(new Event("focus"));
+    await settle();
 
     expect(views).toHaveLength(count);
   });
@@ -403,8 +415,8 @@ describe("ViewerWatcher", () => {
   // ----- 区画が外れたとき -----
   it("画面から外れても残っている区画は覚え、無くなった区画は忘れる", async () => {
     const { watcher, place, views } = watch();
-    const kept = await place("kept");
-    const gone = await place("gone");
+    const kept = await place("kept", PERSON, "w");
+    const gone = await place("gone", PERSON, "w");
     watcher.leave("kept");
     watcher.leave("gone");
     gone.remove();
@@ -436,7 +448,11 @@ describe("ViewerWatcher", () => {
       expect([view("new"), view("copy")]).toEqual(["shown", "hidden"]);
       await settle();
 
-      expect([...(views.at(-1)?.keys() ?? [])]).toEqual(["new", "copy"]);
+      expect([...(views.at(-1)?.keys() ?? [])]).toEqual(["copy"]);
+
+      cookies.pair = "y";
+      window.dispatchEvent(new Event("focus"));
+      expect(view("new")).toBe("hidden");
     },
   );
 
@@ -460,6 +476,10 @@ describe("ViewerWatcher", () => {
       watcher.arrive("copy", { question: PERSON, pair: "x", origin: "r" }, document.body);
 
       expect(view("copy")).toBe("shown");
+
+      cookies.pair = "y";
+      window.dispatchEvent(new Event("focus"));
+      expect(view("copy")).toBe("hidden");
     },
   );
 

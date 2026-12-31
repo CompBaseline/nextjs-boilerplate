@@ -189,13 +189,23 @@ export function usePersonalEnclosure(): PersonalEnclosure {
 }
 
 /**
+ * 描き終えた後に在る要素だけを並べる。
+ *
+ * @param elements - 要素。まだ描いていなければ null
+ * @returns 在る要素
+ */
+function existing(elements: readonly (HTMLElement | null)[]): readonly HTMLElement[] {
+  return elements.filter((element) => element !== null);
+}
+
+/**
  * 見えなくした中身への操作を止める。ダイアログが開いたままなら、画面の全部で止める。
  *
  * @param elements - 見えなくした要素
  * @param layer - 中身が開いた層の描き先
  * @returns 止めるのをやめる関数
  */
-function shut(elements: readonly HTMLElement[], layer: HTMLElement): () => void {
+function shut(elements: readonly HTMLElement[], layer: HTMLElement | null): () => void {
   /**
    * 見えなくした中身に向いた操作なら、届く前に止める。
    *
@@ -204,7 +214,7 @@ function shut(elements: readonly HTMLElement[], layer: HTMLElement): () => void 
   const stop = (event: Event) => {
     const { target } = event;
     const isInside = target instanceof Node && elements.some((element) => element.contains(target));
-    if (!isInside && layer.querySelector(MODAL_SELECTOR) === null) return;
+    if (!isInside && !layer?.querySelector(MODAL_SELECTOR)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
@@ -265,10 +275,8 @@ function useHiding(
   );
 
   useLayoutEffect(() => {
-    if (root.current === null || layer === null) return;
-
     const { kind } = views.views.get(id) ?? SHOWN;
-    const elements = [root.current, layer];
+    const elements = existing([root.current, layer]);
     if (kind === "hidden" || (kind !== "discarded" && !watcher.reveal(id))) {
       if (reopen.current !== null) return;
       focused.current = focusedWithin(elements) ?? focused.current;
@@ -287,7 +295,7 @@ function useHiding(
     const isUnfocused = document.activeElement === null || document.activeElement === document.body;
     if (kind !== "discarded" && isUnfocused) focused.current?.focus({ preventScroll: true });
     focused.current = null;
-    root.current.getBoundingClientRect();
+    root.current?.getBoundingClientRect();
     for (const element of elements) element.removeAttribute(VIEW_ATTRIBUTE);
   }, [id, layer, root, views, watcher]);
 }
@@ -400,16 +408,20 @@ function PersonalRegion({
   );
 
   useLayoutEffect(() => {
-    if (layer === null) return;
-    (outer ?? document.body).append(layer);
+    (outer ?? document.body).append(...existing([layer]));
 
-    return () => layer.remove();
+    return () => layer?.remove();
   }, [layer, outer]);
 
   useLayoutEffect(() => {
-    if (root.current === null) return;
-    const question = { viewer, viewedAs, attempt };
-    watcher.arrive(id, { question, pair, renderId, origin, startsHidden }, root.current);
+    const drawing = {
+      question: { viewer, viewedAs, attempt },
+      pair,
+      renderId,
+      origin,
+      startsHidden,
+    };
+    for (const element of existing([root.current])) watcher.arrive(id, drawing, element);
 
     return () => watcher.leave(id);
   }, [watcher, id, viewer, viewedAs, attempt, pair, renderId, origin, startsHidden]);

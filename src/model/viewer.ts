@@ -84,7 +84,7 @@ export type PersonalView =
 
 /** 見張っている、人ごとの中身の全部の様子。 */
 export type PersonalViews = {
-  /** 区画ごとの見え方。 */
+  /** 区画ごとの見え方。見えている区画は載せない。 */
   readonly views: ReadonlyMap<string, PersonalView>;
   /** いまの画面で中身を捨てた理由。答えがそろうまでは、増やさない。 */
   readonly reasons: ReadonlySet<DiscardReason>;

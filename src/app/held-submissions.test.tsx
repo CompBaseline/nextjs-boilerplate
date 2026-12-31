@@ -116,12 +116,12 @@ describe("HeldSubmissions", () => {
   });
 
   it("窓を選んだとき、組が替わっていれば、前の送信が届いていた知らせを消す。同じ組なら残す", async () => {
-    putHeld(1000);
+    putHeld(2000);
     openHeld.mockResolvedValueOnce({ kind: "settled" });
     render(
       <ViewerWatch>
         <HeldSubmissions>
-          <Earlier index={1000} />
+          <Earlier index={2000} />
         </HeldSubmissions>
       </ViewerWatch>,
     );

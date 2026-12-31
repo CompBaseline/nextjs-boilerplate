@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { formatDiagnosis, readDiagnosis, runFilesOf } from "./diagnosis";
-import { isShardFile } from "./shard";
+import { shardIndexOf } from "./shard";
 
 const OUTPUT_DIR = "tmp/lighthouse";
 
@@ -15,7 +15,7 @@ const OUTPUT_DIR = "tmp/lighthouse";
 // 先頭だけを読む。
 const FIRST_RUN = /^(.+)-1\.json$/;
 
-const names = readdirSync(OUTPUT_DIR).filter((name) => !isShardFile(name));
+const names = readdirSync(OUTPUT_DIR).filter((name) => shardIndexOf(name) === undefined);
 const files = names.filter((name) => FIRST_RUN.test(name));
 
 /**
