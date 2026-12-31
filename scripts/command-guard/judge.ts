@@ -1011,7 +1011,7 @@ function hits(segment: string, got: CommandShape, literal: Literal, want: Comman
 }
 
 /**
- * コマンド行が、塞がれた綴りをコマンド位置に持つか。
+ * コマンド行 1 つが、塞がれた綴りをコマンド位置に持つか。読み取りが返した `handed` は照合しない。
  *
  * @remarks
  * 直後が行末か区切りであることを求めるので、`make tag-patch-dry` は `make tag-patch` で止まりません。
@@ -1023,7 +1023,7 @@ function hits(segment: string, got: CommandShape, literal: Literal, want: Comman
  * @param read - 文法の読み取り。無ければ綴りだけで判定する
  * @returns 当たった綴り。入れ子が深すぎれば {@link UNDECIDABLE}。当たらなければ undefined
  */
-export function judge(
+function judgeWritten(
   commandLine: string,
   literals: readonly Literal[],
   read?: GrammarReader,
@@ -1038,6 +1038,46 @@ export function judge(
     const got = parseShape(segment);
     const hit = shapes.find(({ literal, want }) => hits(segment, got, literal, want));
     if (hit) return hit.literal.source;
+  }
+
+  return undefined;
+}
+
+/**
+ * コマンド行と、その引数から取り出したコマンド行が、塞がれた綴りをコマンド位置に持つか。
+ *
+ * @remarks
+ * 取り出した行も、直接書いた行と同じ判定に掛ける。元の行が当たれば、その綴りを返す。
+ *
+ * @param commandLine - 判定するコマンド行
+ * @param literals - 照合する宣言
+ * @param read - 文法の読み取り。無ければ綴りだけで判定する
+ * @returns 当たった綴り。入れ子が深すぎれば {@link UNDECIDABLE}。当たらなければ undefined
+ */
+export function judge(
+  commandLine: string,
+  literals: readonly Literal[],
+  read?: GrammarReader,
+): string | undefined {
+  const lines = new Set([commandLine]);
+  /**
+   * 文法で読み、取り出したコマンド行を、後で判定するものに加える。
+   *
+   * @param args - 文法の読み取りへ渡す引数
+   * @returns 読んだ結果。文法として読めなければ `undefined`
+   */
+  const noting: GrammarReader | undefined =
+    read &&
+    ((...args) => {
+      const reading = read(...args);
+      for (const handed of reading?.handed ?? []) lines.add(handed);
+
+      return reading;
+    });
+
+  for (const line of lines) {
+    const hit = judgeWritten(line, literals, noting);
+    if (hit !== undefined) return hit;
   }
 
   return undefined;

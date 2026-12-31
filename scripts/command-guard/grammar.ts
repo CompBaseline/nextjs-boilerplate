@@ -145,6 +145,61 @@ const SHELL_NAME = /^(?:.*\/)?(?:(?:ba|da|k|mk|z|a|hu|c|tc)?sh|fish|source|eval|
 /** パスで呼んでも、入れてある実行ファイルとみなす綴り。同じ行で書いたファイルかどうかは確かめない。 */
 const INSTALLED_COMMAND = /^[/$].*\/(?:python3|node)$|(?:^|\/)node_modules\/\.bin\/[\w.-]+$/;
 
+/** 1 つのコマンドの、指定の書き方。 */
+type OptionRule = {
+  /** 値を取る指定。短い指定は文字だけ、長い指定は `--` から書く。 */
+  readonly valued: ReadonlySet<string>;
+  /** 短い指定の値を、続けて書けるか。書けなければ、後ろの文字も束ねた指定として読む。 */
+  readonly attached: boolean;
+};
+
+/** 読み取った指定。値を取らないか、値が無ければ `value` は `undefined`。 */
+type Option = { readonly flag: string; readonly value: string | undefined };
+
+/** 短い指定の値を、必ず次の語から取るシェル（`-oc pipefail`）。 */
+const BUNDLED_SHELL: OptionRule = {
+  valued: new Set(["o", "O", "--rcfile", "--init-file"]),
+  attached: false,
+};
+
+/** 短い指定の値を、続けても次の語にも書けるシェル（`-opipefail`）。 */
+const ATTACHED_SHELL: OptionRule = {
+  valued: new Set(["o", "R", "--emulate"]),
+  attached: true,
+};
+
+const FISH: OptionRule = {
+  valued: new Set([
+    ..."cCdopf",
+    "--command",
+    "--init-command",
+    "--debug",
+    "--debug-output",
+    "--profile",
+    "--profile-startup",
+    "--features",
+  ]),
+  attached: true,
+};
+
+/** `fish` の、値をコマンド行として実行する指定。 */
+const FISH_RUNS: ReadonlySet<string> = new Set(["-c", "-C", "--command", "--init-command"]);
+
+const SSH: OptionRule = { valued: new Set("BDEFIJLOPQRSWbceilmopw"), attached: true };
+
+/** 引数をコマンド行として読むコマンドの名前と、後ろの語からその行を取り出す関数。 */
+const HANDS_OVER: ReadonlyMap<string, (words: readonly string[]) => readonly string[]> = new Map([
+  ...["sh", "bash", "dash", "ash", "hush", "csh", "tcsh"].map(
+    (name) => [name, (words: readonly string[]) => givenToShell(words, BUNDLED_SHELL)] as const,
+  ),
+  ...["zsh", "ksh", "mksh"].map(
+    (name) => [name, (words: readonly string[]) => givenToShell(words, ATTACHED_SHELL)] as const,
+  ),
+  ["fish", givenToFish],
+  ["ssh", givenToSsh],
+  ["eval", givenToEval],
+]);
+
 /** コマンド行を読んだ結果。 */
 type Reading = {
   /** 実行されるコマンドの綴り。置換の中も含み、リダイレクトは含まない。 */
@@ -153,6 +208,8 @@ type Reading = {
   readonly plain: readonly string[];
   /** コマンド行として実行されうる本体。 */
   readonly executed: readonly string[];
+  /** 引数から取り出したコマンド行の候補。引用は 1 層外し、展開は元の綴りのまま残す。 */
+  readonly handed: readonly string[];
   /** 引用した区切り語の本体を抜いた綴り。本体を文として扱うコマンドだけの行でなければ `undefined`。 */
   readonly withoutProse: string | undefined;
 };
@@ -358,6 +415,139 @@ function plainWords({ node }: Placed): readonly string[] {
   const name = bareName(node);
 
   return [[/^[\w.:@%+,~-]+$/.test(name) ? name : "_", ...args].join(" ")];
+}
+
+/**
+ * 指定 1 語を、束ねた指定ごとに分ける。
+ *
+ * @param word - `-` か `+` で始まる語
+ * @param rule - 指定の書き方
+ * @returns 指定の並び。`takesNext` は、次の語を値に取ること
+ */
+function splitOption(
+  word: string,
+  { valued, attached }: OptionRule,
+): readonly (Option & { readonly takesNext: boolean })[] {
+  if (word.startsWith("--")) {
+    const at = word.indexOf("=");
+
+    return at < 0
+      ? [{ flag: word, value: undefined, takesNext: valued.has(word) }]
+      : [{ flag: word.slice(0, at), value: word.slice(at + 1), takesNext: false }];
+  }
+
+  const sign = word.slice(0, 1);
+  const letters = [...word.slice(1)];
+  const at = attached ? letters.findIndex((letter) => valued.has(letter)) : -1;
+  const value = letters.slice(at + 1).join("");
+
+  return letters.slice(0, at < 0 ? undefined : at + 1).map((letter, index) => {
+    const joined = index === at && value !== "";
+
+    return {
+      flag: sign + letter,
+      value: joined ? value : undefined,
+      takesNext: !joined && valued.has(letter),
+    };
+  });
+}
+
+/**
+ * 語の並びの先頭に立つ指定を読む。
+ *
+ * @param words - 引用を外した語の並び
+ * @param rule - 指定の書き方
+ * @returns 指定と、残りの語。`ended` は、`--` か `-` で指定が終わったこと
+ */
+function readOptions(
+  words: readonly string[],
+  rule: OptionRule,
+): {
+  readonly options: readonly Option[];
+  readonly rest: readonly string[];
+  readonly ended: boolean;
+} {
+  const options: Option[] = [];
+  const rest = [...words];
+
+  for (let word = rest.shift(); word !== undefined; word = rest.shift()) {
+    if (word === "--" || word === "-") return { options, rest, ended: true };
+    if (!/^[-+]/.test(word)) return { options, rest: [word, ...rest], ended: false };
+
+    for (const { flag, value, takesNext } of splitOption(word, rule)) {
+      options.push({ flag, value: takesNext ? rest.shift() : value });
+    }
+  }
+
+  return { options, rest, ended: false };
+}
+
+/**
+ * シェルの `-c` へ渡したコマンド行を返す。
+ *
+ * @param words - シェルの名前の後ろの語
+ * @param rule - 指定の書き方
+ * @returns 指定の後ろの最初の語。`-c` が無ければ空
+ */
+function givenToShell(words: readonly string[], rule: OptionRule): readonly string[] {
+  const { options, rest } = readOptions(words, rule);
+
+  return options.some(({ flag }) => flag === "-c") ? rest.slice(0, 1) : [];
+}
+
+/**
+ * `fish` の指定へ渡したコマンド行を返す。
+ *
+ * @param words - `fish` の後ろの語
+ * @returns コマンド行の並び
+ */
+function givenToFish(words: readonly string[]): readonly string[] {
+  return readOptions(words, FISH).options.flatMap(({ flag, value }) =>
+    FISH_RUNS.has(flag) && value !== undefined ? [value] : [],
+  );
+}
+
+/**
+ * `ssh` の相手側へ渡したコマンド行を返す。
+ *
+ * @param words - `ssh` の後ろの語
+ * @returns ホストの後ろの語を繋いだ 1 行。ホストの前に `--` が無ければ、続く指定は除く
+ */
+function givenToSsh(words: readonly string[]): readonly string[] {
+  const { rest, ended } = readOptions(words, SSH);
+  const after = rest.slice(1);
+
+  return [(ended ? after : readOptions(after, SSH).rest).join(" ")];
+}
+
+/**
+ * `eval` へ渡したコマンド行を返す。
+ *
+ * @param words - `eval` の後ろの語
+ * @returns 語を繋いだ 1 行
+ */
+function givenToEval(words: readonly string[]): readonly string[] {
+  return [words.slice(words[0] === "--" ? 1 : 0).join(" ")];
+}
+
+/**
+ * コマンドの語から、引数で渡したコマンド行の候補を取り出す。
+ *
+ * @remarks
+ * 候補が実際に実行されるかは確かめない。
+ *
+ * @param node - コマンド
+ * @returns コマンド行の並び。空の行は含まない
+ */
+function handedBy({ name, args }: Command): readonly string[] {
+  const words = [...(name === undefined ? [] : [name]), ...args].map(({ value }) => value);
+
+  return words
+    .flatMap(
+      (word, at) =>
+        HANDS_OVER.get(word.slice(word.lastIndexOf("/") + 1))?.(words.slice(at + 1)) ?? [],
+    )
+    .filter((line) => line.trim() !== "");
 }
 
 /**
@@ -860,6 +1050,7 @@ export function readGrammar(
         ...writtenThenRun(root, commands, readsCommands, namesOf),
       ]),
     ],
+    handed: commands.flatMap(({ node }) => handedBy(node)),
     withoutProse: readsOnlyText(nodes, commands) ? removeProse(nodes, commandLine) : undefined,
   };
 }

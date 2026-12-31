@@ -318,4 +318,55 @@ describe("readGrammar", () => {
   ])("bash に無い綴りでも、後ろのコマンドを落とさない: %s", (commandLine, commands) => {
     expect(read(commandLine)?.commands).toEqual(commands);
   });
+
+  // ----- 正常系: 別のシェルへ渡したコマンド行 -----
+  it.each([
+    ["bash -c 'a b' c", ["a b"]],
+    ["/bin/sh -ec a", ["a"]],
+    ["bash -c -e a", ["a"]],
+    ["bash -c -- -a", ["-a"]],
+    ["bash -c - -a", ["-a"]],
+    ["bash -o pipefail -c a", ["a"]],
+    ["bash -oc pipefail a", ["a"]],
+    ["bash +O extglob --rcfile b --norc -c a", ["a"]],
+    ["zsh -opipefail -c a", ["a"]],
+    ["zsh --emulate sh -c a", ["a"]],
+    ["ksh -R b -c a", ["a"]],
+    ["fish -c a -C'b c' --command=d --init-command e f", ["a", "b c", "d", "e"]],
+    ["ssh -p 22 -vl b host 'a b' \"c\"", ["a b c"]],
+    ["ssh host -t -p22 a b", ["a b"]],
+    ["ssh -- host -t a", ["-t a"]],
+    ["eval a 'b c'", ["a b c"]],
+    ["eval -- a", ["a"]],
+    ["env A=1 nohup bash -c a", ["a"]],
+    ["busybox sh -c a", ["a"]],
+    ["find . -exec bash -c 'a b' \\;", ["a b"]],
+    ["xargs -n 1 bash -c 'a b'", ["a b"]],
+    ['"$D/bash" -c a', ["a"]],
+    ['echo "$(bash -c a)"; if true; then eval b; fi', ["a", "b"]],
+    ['bash -c "a $(b) \\"c\\""', ['a $(b) "c"']],
+  ])("C: 別のシェルへ渡したコマンド行を、引用を外して返す（%#）", (commandLine, expected) => {
+    expect(read(commandLine)?.handed).toEqual(expected);
+  });
+
+  it.each([
+    "A=1",
+    "bash",
+    "bash -c",
+    "bash -c ''",
+    "bash -c '' a",
+    "bash +c a",
+    "bash - -c a",
+    "bash a.sh -c b",
+    "zsh -oc a",
+    "fish -c",
+    "fish a -c b",
+    "ssh host",
+    "ssh -o 'a b' host",
+    "eval",
+    "eval ''",
+    "echo 'bash -c a'",
+  ])("C: コマンド行を渡さない行では、何も返さない（%#）", (commandLine) => {
+    expect(read(commandLine)?.handed).toEqual([]);
+  });
 });
