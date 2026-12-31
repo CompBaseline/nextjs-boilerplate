@@ -257,7 +257,7 @@ export function SubmissionRecordProvider({
       setFailure(null);
       if (formData !== null) setCompletedRef(null);
       if (reply.view !== null) setView(reply.view);
-      if (VIEWER_STOPS.has(reply.stop)) recheckViewer();
+      if (VIEWER_STOPS.has(reply.stop) || reply.viewerRefused === true) recheckViewer();
     },
     [recheckViewer],
   );

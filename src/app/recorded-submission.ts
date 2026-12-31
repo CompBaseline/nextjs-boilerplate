@@ -58,6 +58,9 @@ export const COUPON_BULK_ISSUE = {
 /** 画面から届いた値を読めなかったときの返事。 */
 export const UNREADABLE: StoppedReply = { status: "stopped", stop: "record-missing", view: null };
 
+/** 役割を失った人へ、終わらせる操作を断る返事。記録があるかは伝えない。 */
+export const ROLE_REFUSED: StoppedReply = { ...UNREADABLE, viewerRefused: true };
+
 const SETTLED = z.literal(true).brand<"submissionSettled">().parse(true);
 
 const contextSchema = z.object({

@@ -555,6 +555,7 @@ describe("endBulkIssueAction", () => {
 
     expect(await endBulkIssueAction(SCREEN.person, [ref])).toMatchObject({
       stop: "record-missing",
+      viewerRefused: true,
     });
 
     verifySession.mockResolvedValue(ADMIN_SESSION);
