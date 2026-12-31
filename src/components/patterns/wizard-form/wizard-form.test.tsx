@@ -670,6 +670,27 @@ describe("WizardForm", () => {
     expect(screen.getByRole("group", { name: "申請者" })).toBeVisible();
   });
 
+  it("途中の段階の中に送信のボタンがあっても、Enter では送信も移動もしない", async () => {
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    const content = (
+      <>
+        <input aria-label="氏名" name="name" />
+        <button type="submit">下書きを保存</button>
+      </>
+    );
+    render(
+      <form onSubmit={onSubmit}>
+        <WizardFixture steps={[{ ...STEPS[0], content }, STEPS[2]]} />
+      </form>,
+    );
+
+    await userEvent.type(screen.getByRole("textbox", { name: "氏名" }), "田中{Enter}");
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "申請者" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "次へ" })).toBeEnabled();
+  });
+
   it("最後の段階では、入力欄の Enter で送信できる", async () => {
     const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
     render(

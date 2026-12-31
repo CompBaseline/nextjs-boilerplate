@@ -16,7 +16,13 @@ import { useLatched } from "@/components/use-latched";
 
 /** 入力の段階 1 つ。 */
 export type WizardStep = {
-  /** 段階を識別する値。 */
+  /**
+   * 段階を識別する値。
+   *
+   * @remarks
+   * 並びの中で重複させず、同じ段階には同じ値を与え続ける。終えた段階をこの値で覚えるので、別の段階に
+   * 使い回すと、その段階を見せないまま送信できてしまう。
+   */
   id: string;
   /** 進捗と見出しに出す段階の名前。 */
   title: string;
@@ -189,7 +195,8 @@ export type WizardFormProps = {
  * 段階が変わったら、その段階の領域へ focus を移す（最初の表示では移さない）。進捗の表示は
  * `Stepper` を横に並べて合成する。
  *
- * 最後の段階より前では、入力欄で Enter を押しても form を送信しない。
+ * 最後の段階より前では、入力欄で Enter を押しても form を送信しない。form の最初の submit が Enter を
+ * 受け取るので、この部品より前に別の submit を置かない。
  *
  * @example
  * ```tsx
