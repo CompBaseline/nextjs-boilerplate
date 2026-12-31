@@ -24,7 +24,7 @@ import type {
   ViewerQuestion,
 } from "@/model/viewer";
 
-import { PersonalLayer } from "./personal-layer";
+import { keepOpenedReadable, PersonalLayer } from "./personal-layer";
 
 /** 人ごとの中身を見張る側。見張りが無ければ、中身は見せたままになる。 */
 export type PersonalWatcher = {
@@ -382,9 +382,14 @@ function PersonalRegion({
   );
 
   useLayoutEffect(() => {
-    (outer ?? document.body).append(...existing([layer]));
+    const layers = existing([layer]);
+    (outer ?? document.body).append(...layers);
+    const stops = layers.map((placed) => keepOpenedReadable(placed));
 
-    return () => layer?.remove();
+    return () => {
+      for (const stop of stops) stop();
+      layer?.remove();
+    };
   }, [layer, outer]);
 
   useLayoutEffect(() => {

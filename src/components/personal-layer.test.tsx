@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -70,7 +70,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "./design-system/overlay/tooltip/tooltip";
-import { PersonalLayer, usePersonalLayer } from "./personal-layer";
+import { keepOpenedReadable, PersonalLayer, usePersonalLayer } from "./personal-layer";
 
 beforeAll(() => {
   // Radix と vaul が開くときに使う API を、jsdom は持たない。
@@ -280,5 +280,174 @@ describe("usePersonalLayer", () => {
 
     expect(layer).toContainElement(screen.getByText("面の中身"));
     expect(layer).toContainElement(screen.getByText("奥の中身"));
+  });
+});
+
+type StackProps = {
+  /** 確認の描き先。 */
+  readonly layer: HTMLElement;
+  readonly isDrawerOpen: boolean;
+  readonly isConfirming: boolean;
+};
+
+/** 引き出しと、描き先の中に開く確認。 */
+function Stack({ layer, isDrawerOpen, isConfirming }: StackProps) {
+  return (
+    <>
+      <button type="button">画面の操作</button>
+      <Drawer open={isDrawerOpen}>
+        <DrawerContent>
+          <DrawerTitle>引き出し</DrawerTitle>
+          <DrawerDescription>引き出しの中身</DrawerDescription>
+        </DrawerContent>
+      </Drawer>
+      <PersonalLayer value={layer}>
+        <AlertDialog open={isConfirming}>
+          <AlertDialogContent>
+            <AlertDialogTitle>確認</AlertDialogTitle>
+            <AlertDialogDescription>確認の中身</AlertDialogDescription>
+          </AlertDialogContent>
+        </AlertDialog>
+      </PersonalLayer>
+    </>
+  );
+}
+
+/** 描き先を見張り、試験の終わりにやめる。 */
+function watchLayer(layer: HTMLElement): () => void {
+  const stop = keepOpenedReadable(layer);
+  onTestFinished(stop);
+
+  return stop;
+}
+
+/** ほかの面が開いて、背後に回った要素にする。 */
+function putBehind(element: HTMLElement): void {
+  element.setAttribute("aria-hidden", "true");
+  element.setAttribute("data-aria-hidden", "true");
+}
+
+/** 描き先に、中身のある物を開く。 */
+function openIn(layer: HTMLElement): HTMLElement {
+  const opened = document.createElement("div");
+  opened.append("開いた物");
+  layer.append(opened);
+
+  return opened;
+}
+
+/** 見張りに、要素の増減が届くまで待つ。 */
+const mutationsDelivered = () => new Promise((resolve) => setTimeout(resolve));
+
+describe("keepOpenedReadable", () => {
+  it("引き出しの上に開いた確認を読めるようにし、閉じれば引き出しの中だけを、引き出しも閉じれば画面を読めるように戻す", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    const { rerender } = render(<Stack isConfirming={false} isDrawerOpen layer={layer} />);
+    await waitFor(() => expect(layer).toHaveAttribute("aria-hidden", "true"));
+
+    rerender(<Stack isConfirming isDrawerOpen layer={layer} />);
+    expect(await screen.findByRole("alertdialog", { name: "確認" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "引き出し" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "画面の操作" })).not.toBeInTheDocument();
+
+    rerender(<Stack isConfirming={false} isDrawerOpen layer={layer} />);
+    await waitFor(() => expect(layer).toHaveAttribute("aria-hidden", "true"));
+    expect(screen.getByRole("dialog", { name: "引き出し" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "画面の操作" })).not.toBeInTheDocument();
+
+    rerender(<Stack isConfirming={false} isDrawerOpen={false} layer={layer} />);
+    expect(await screen.findByRole("button", { name: "画面の操作" })).toBeInTheDocument();
+    expect(document.querySelector("[aria-hidden], [data-aria-hidden]")).toBeNull();
+  });
+
+  it("引き出しが先に閉じたら、確認を閉じても隠さない", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    putBehind(layer);
+    const opened = openIn(layer);
+    await mutationsDelivered();
+    expect(layer).not.toHaveAttribute("aria-hidden");
+
+    layer.removeAttribute("data-aria-hidden");
+    opened.remove();
+    await mutationsDelivered();
+
+    expect(layer).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("描き先を囲む要素が隠れていれば、それも読めるようにし、空になれば戻す", async () => {
+    const outer = placeLayer();
+    const inner = outer.appendChild(document.createElement("div"));
+    watchLayer(inner);
+    putBehind(outer);
+    const opened = openIn(inner);
+    await mutationsDelivered();
+    expect(outer).not.toHaveAttribute("aria-hidden");
+
+    opened.remove();
+    await mutationsDelivered();
+
+    expect(outer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("2 つ開いていれば、片方を閉じても読めるままにする", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    putBehind(layer);
+    const first = openIn(layer);
+    const second = openIn(layer);
+    await mutationsDelivered();
+
+    first.remove();
+    await mutationsDelivered();
+    expect(layer).not.toHaveAttribute("aria-hidden");
+
+    second.remove();
+    await mutationsDelivered();
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("中身の無い物が加わっただけでは、隠れたままにする", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    putBehind(layer);
+
+    layer.append(document.createElement("div"));
+    await mutationsDelivered();
+
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("人を確かめる間の隠し方と、ほかの部品が付けた aria-hidden には触らない", async () => {
+    const outer = placeLayer();
+    const layer = outer.appendChild(document.createElement("div"));
+    watchLayer(layer);
+    outer.setAttribute("aria-hidden", "true");
+    layer.setAttribute("data-personal", "hidden");
+    putBehind(layer);
+
+    openIn(layer);
+    await mutationsDelivered();
+
+    expect(layer).not.toHaveAttribute("aria-hidden");
+    expect(layer).toHaveAttribute("data-personal", "hidden");
+    expect(outer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("見張るのをやめたら、外した aria-hidden を戻し、後から開いた物では外さない", async () => {
+    const layer = placeLayer();
+    const stop = watchLayer(layer);
+    putBehind(layer);
+    openIn(layer);
+    await mutationsDelivered();
+    expect(layer).not.toHaveAttribute("aria-hidden");
+
+    stop();
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+
+    openIn(layer);
+    await mutationsDelivered();
+    expect(layer).toHaveAttribute("aria-hidden", "true");
   });
 });
