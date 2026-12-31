@@ -173,7 +173,11 @@ function HeldInput({
   return <Input {...props} onChange={keep} value={value} />;
 }
 
-/** 打った文を持つ複数行の欄。空で始まる。値を欄ごとに持つ理由は {@link HeldInput} と同じ。 */
+/**
+ * 打った文を持つ複数行の欄。空で始まる。値を欄ごとに持つ理由は {@link HeldInput} と同じ。
+ *
+ * @param props - 欄へそのまま渡す属性。
+ */
 function HeldTextarea(
   props: Omit<ComponentProps<typeof Textarea>, "defaultValue" | "onChange" | "value">,
 ) {
