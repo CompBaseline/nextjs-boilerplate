@@ -12,6 +12,7 @@ const {
   getSignedInCart,
   identifyPerson,
   redirect,
+  refresh,
   removeMyCartItem,
   revalidatePath,
   unstable_rethrow,
@@ -23,6 +24,7 @@ const {
   redirect: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
   }),
+  refresh: vi.fn(),
   removeMyCartItem: vi.fn(),
   revalidatePath: vi.fn(),
   unstable_rethrow: vi.fn((error: unknown) => {
@@ -31,7 +33,7 @@ const {
   warn: vi.fn(),
 }));
 
-vi.mock("next/cache", () => ({ revalidatePath }));
+vi.mock("next/cache", () => ({ refresh, revalidatePath }));
 vi.mock("next/navigation", () => ({
   RedirectType: { push: "push", replace: "replace" },
   redirect,
@@ -292,7 +294,7 @@ describe("reserveOrderAction", () => {
       formError: "注文はまだ確定していません。新しい内容を確かめてから、もう一度確定してください。",
       contentChanged: true,
     });
-    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/checkout");
+    expect(refresh).toHaveBeenCalledOnce();
     expect(createPurchase).not.toHaveBeenCalled();
     expect(removeMyCartItem).not.toHaveBeenCalled();
   });
@@ -458,7 +460,7 @@ describe("sendOrderAction", () => {
       view: { state: "none" },
     });
     expect(createPurchase).not.toHaveBeenCalled();
-    expect(revalidatePath).toHaveBeenCalledWith("/checkout");
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("記録した後にカートを読めなければ、送らずに記録を消し、理由を分類を付けずに返す", async () => {
@@ -536,7 +538,7 @@ describe("sendOrderAction", () => {
       formError: expect.stringContaining("在庫か価格"),
       kind: ErrorKind.CONFLICT,
     });
-    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith("/checkout");
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("在庫や価格の衝突は、クーポンを名指ししていてもクーポンの拒否として扱わない", async () => {
@@ -560,7 +562,7 @@ describe("sendOrderAction", () => {
 
     await run(formDataOf({ [COUPON_ID_FIELD]: COUPON_ID }));
 
-    expect(revalidatePath).toHaveBeenCalledWith("/checkout");
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("クーポンを名指しして拒まれたら、クーポンの欄とフォームの両方へ理由を返す", async () => {
@@ -601,7 +603,7 @@ describe("sendOrderAction", () => {
       status: "error",
     });
     expect(state).not.toHaveProperty("fieldErrors.couponId");
-    expect(revalidatePath).not.toHaveBeenCalledWith("/checkout");
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("クーポン以外の項目を名指しした拒否は、分類ごとの文言で返し候補を取り直させない", async () => {
@@ -616,7 +618,7 @@ describe("sendOrderAction", () => {
       status: "error",
     });
     expect(state).not.toHaveProperty("fieldErrors.couponId");
-    expect(revalidatePath).not.toHaveBeenCalledWith("/checkout");
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("それ以外の失敗は、分類とその文言を付けて返す", async () => {
@@ -635,6 +637,7 @@ describe("sendOrderAction", () => {
     );
 
     expect(await run(formDataOf())).toEqual({ to: "/login?returnUrl=%2Fcheckout" });
+    expect(refresh).not.toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 

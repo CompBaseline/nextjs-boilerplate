@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { RedirectType, redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 
@@ -110,13 +110,13 @@ function purchaseFailureState(error: unknown): OrderState {
   if (isUnauthenticated(error)) redirect(loginPath(CHECKOUT_PATH));
 
   if (findAppError(error)?.kind === ErrorKind.CONFLICT) {
-    revalidatePath(CHECKOUT_PATH);
+    refresh();
 
     return failedActionState({ formError: CONFLICT_MESSAGE, kind: ErrorKind.CONFLICT });
   }
 
   if (isCouponRejected(error)) {
-    revalidatePath(CHECKOUT_PATH);
+    refresh();
 
     return failedActionState({
       formError: COUPON_REJECTED_MESSAGE,
@@ -395,7 +395,7 @@ async function linesToOrder(
  * @returns 違いで止まったことを伝える失敗
  */
 function contentChangedState(): ContentChangedState {
-  revalidatePath(CHECKOUT_PATH);
+  refresh();
 
   return { status: "error", formError: CONTENT_CHANGED_MESSAGE, contentChanged: true };
 }
