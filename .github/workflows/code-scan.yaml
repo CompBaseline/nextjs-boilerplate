@@ -399,10 +399,12 @@ jobs:
           checkout_path: ${{ github.workspace }}/scanned
           category: opengrep
 
-      # A result of a commit that is no longer the head would overwrite the comment.
+      # A result of a commit that is no longer the head would overwrite the comment. Like the comment
+      # itself, it is not a verdict.
       - name: Check that the pull request still points at this commit
         id: head
         if: ${{ !cancelled() && !contains(fromJSON('["", "[]"]'), needs.code-scan.outputs.comment) }}
+        continue-on-error: true
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

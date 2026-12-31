@@ -14,11 +14,13 @@ type Step = {
   readonly with?: Readonly<Record<string, string>>;
   readonly env?: Readonly<Record<string, string>>;
   readonly "continue-on-error"?: boolean;
+  readonly "timeout-minutes"?: number;
 };
 
 type Job = {
   readonly if?: string;
   readonly needs?: string | readonly string[];
+  readonly "timeout-minutes"?: number;
   readonly permissions?: Readonly<Record<string, string>>;
   readonly outputs?: Readonly<Record<string, string>>;
   readonly steps: readonly Step[];
@@ -126,6 +128,15 @@ describe("走査する job", () => {
     }
   });
 
+  it("走査の上限を合わせても、報告を渡す時間が job に残る", () => {
+    const limits = ["devskim", "bearer", "sast", "opengrep"].map(
+      (id) => step(id)?.["timeout-minutes"] ?? Number.POSITIVE_INFINITY,
+    );
+    const total = limits.reduce((sum, limit) => sum + limit, 0);
+
+    expect(total).toBeLessThan(scanning["timeout-minutes"] ?? 0);
+  });
+
   it.each([
     ["exit 0", 0],
     ["echo 所見; exit 2", 2],
@@ -171,7 +182,7 @@ describe("走査ごとの結論", () => {
   it("報告の一覧を作れなければ、空の一覧で通さずに落ちる", () => {
     const { status, outputs } = runStep("settle", PASSED, { jq: "exit 1" });
 
-    expect(status).not.toBe(0);
+    expect(status).toBe(1);
     expect(outputs).not.toHaveProperty("sarif");
   });
 
@@ -249,6 +260,7 @@ describe("送る job", () => {
 
     expect(post?.with?.["marker"]).toBe("<!-- sast-result -->");
     expect(post?.["continue-on-error"]).toBe(true);
+    expect(sending.steps.find(({ id }) => id === "head")?.["continue-on-error"]).toBe(true);
   });
 });
 
