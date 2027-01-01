@@ -302,13 +302,14 @@ test("カートに戻す: 別の人がログインした後の古い画面から
     (await backend.report(as)).written.filter((written) => CART_SCREEN.write.test(written));
   await backend.plan({ firstLine: { productId: OTHER_PRODUCT_ID } });
   await signInAs("user");
-  await openConfirmed(page, CART_SCREEN.path);
-  await backend.plan({});
-  await page
-    .getByRole("button", { name: /を削除する$/ })
-    .first()
-    .click();
-  await expect(restore).toBeVisible();
+  await openConfirmed(page, CART_SCREEN.path, async () => {
+    await backend.plan({});
+    await page
+      .getByRole("button", { name: /を削除する$/ })
+      .first()
+      .click();
+    await expect(restore).toBeVisible();
+  });
 
   await replaceSession("user", other);
   await restore.click();
@@ -399,7 +400,7 @@ test("購入履歴の画面は、画面を開いた人のときだけ続きを�
     });
   await backend.plan({ endlessHistory: true });
   await signInAs("user");
-  await page.goto("/purchases");
+  await openConfirmed(page, "/purchases");
   await expect(orders.first()).toBeVisible();
   const opened = await shownOrders();
   expect(opened).toEqual(pageFrom(0));
