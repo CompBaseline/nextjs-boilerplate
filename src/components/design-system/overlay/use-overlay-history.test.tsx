@@ -83,6 +83,18 @@ function Owner({ failures }: { failures: number }) {
   );
 }
 
+function goBelow() {
+  const { overlayHistory } = window.history.state;
+  window.history.replaceState({ overlayHistory: { ...overlayHistory, step: 0 } }, "");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+function Notice({ notify }: { notify?: () => void }) {
+  useLayoutEffect(() => notify?.(), [notify]);
+
+  return null;
+}
+
 function Screens({ children, path }: { children: ReactNode; path: string }) {
   useLayoutEffect(() => overlayHistoryStore.sync(`${path}?`), [path]);
 
@@ -180,6 +192,27 @@ describe("useOverlayHistory", () => {
     window.history.back();
 
     await waitFor(() => expect(latest).toHaveBeenCalledExactlyOnceWith(false));
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { args: [false], name: "戻る操作", notify: goBelow },
+    { args: [false, true], name: "画面の移動", notify: () => overlayHistoryStore.sync("/moved?") },
+  ])("$name では、いつも最新の持ち主に閉じるよう求める", async ({ args, notify }) => {
+    const first = vi.fn();
+    const latest = vi.fn();
+    const tree = (onOpenChange: typeof first, arrived?: () => void) => (
+      <>
+        <Notice notify={arrived} />
+        <Nested name="面" onOpenChange={onOpenChange} open />
+      </>
+    );
+    const { rerender } = render(tree(first));
+    await opened();
+
+    rerender(tree(latest, notify));
+
+    expect(latest).toHaveBeenCalledExactlyOnceWith(...args);
     expect(first).not.toHaveBeenCalled();
   });
 
