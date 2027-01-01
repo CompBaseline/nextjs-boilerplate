@@ -213,8 +213,9 @@ function supportInitialTarget(): void {
  */
 function placeServerHtml(ui: ReactNode): HTMLElement {
   const container = document.createElement("div");
+  // body を先に開かないと、先頭のコメントが body の外へ出て、React が目印を見失う。
   container.append(
-    ...new DOMParser().parseFromString(renderToString(ui), "text/html").body.childNodes,
+    ...new DOMParser().parseFromString(`<body>${renderToString(ui)}`, "text/html").body.childNodes,
   );
   document.body.append(container);
   onTestFinished(() => container.remove());
@@ -936,7 +937,8 @@ describe("MessageScroller", () => {
 
   it("位置を保った枠が作り直されたら、末尾を映して追従する", () => {
     supportInitialTarget();
-    const { rerender } = hydrateAt(250, <Fixture viewportKey="前" />);
+    const { viewport: former, rerender } = hydrateAt(250, <Fixture viewportKey="前" />);
+    expect(former.scrollTop).toBe(250);
 
     rerender(<Fixture viewportKey="後" />);
     const viewport = getViewport();
@@ -955,6 +957,7 @@ describe("MessageScroller", () => {
         <Fixture />
       </Activity>,
     );
+    expect(viewport.scrollTop).toBe(250);
 
     rerender(
       <Activity mode="hidden">

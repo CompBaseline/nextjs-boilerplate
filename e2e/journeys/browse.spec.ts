@@ -203,9 +203,9 @@ async function scrollConversationUp(page: Page): Promise<{ top: number; bottom: 
     .poll(async () => {
       const { top, bottom } = await readConversationPlace(page);
 
-      return bottom - top;
+      return bottom > SCROLLED_UP_PX && bottom - top < 1;
     })
-    .toBeLessThan(1);
+    .toBe(true);
   const opened = await readConversationPlace(page);
 
   await page.getByRole("region", { name: "サポートとのやり取り" }).hover();
