@@ -13,8 +13,9 @@ describe("createRefusalRegion", () => {
     expect(countRefusals()).toBe(0);
 
     result.current();
-    result.current();
+    expect(countRefusals()).toBe(1);
 
+    result.current();
     expect(countRefusals()).toBe(2);
   });
 
