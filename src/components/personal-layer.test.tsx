@@ -337,14 +337,26 @@ function openIn(layer: HTMLElement): HTMLElement {
   return opened;
 }
 
+/** body に加わった要素を、加わった順に覚える。 */
+function recordAdded(): readonly Node[] {
+  const added: Node[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const { addedNodes } of records) added.push(...addedNodes);
+  });
+  observer.observe(document.body, { childList: true });
+  onTestFinished(() => observer.disconnect());
+
+  return added;
+}
+
 /** 見張りに、要素の増減が届くまで待つ。 */
 const mutationsDelivered = () => new Promise((resolve) => setTimeout(resolve));
 
-/** 文書の中で、後にあるほど後ろに並べる。同じ重なりの帯では、後ろの物が上に描かれる。 */
-function inPaintOrder(...nodes: readonly HTMLElement[]): readonly HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>("body *")].filter((node) =>
-    nodes.includes(node),
-  );
+/** 渡した順に文書に並んでいるかを調べる。同じ重なりの帯では、後ろの物ほど上に描かれる。 */
+function isInPaintOrder(...nodes: readonly Element[]): boolean {
+  const placed = [...document.querySelectorAll("body *")].filter((node) => nodes.includes(node));
+
+  return placed.length === nodes.length && placed.every((node, index) => node === nodes[index]);
 }
 
 type RegionsProps = {
@@ -619,7 +631,7 @@ describe("keepOpenedReadable", () => {
     const confirmation = await screen.findByRole("alertdialog", { name: "確認" });
     await mutationsDelivered();
 
-    expect(inPaintOrder(confirmation, drawer)).toEqual([drawer, confirmation]);
+    expect(isInPaintOrder(drawer, confirmation)).toBe(true);
   });
 
   it("先に開いた方を閉じてもう一度開けば、今度はそれを後ろに並べる", async () => {
@@ -630,14 +642,14 @@ describe("keepOpenedReadable", () => {
     await mutationsDelivered();
     openIn(second);
     await mutationsDelivered();
-    expect(inPaintOrder(first, second)).toEqual([first, second]);
+    expect(isInPaintOrder(first, second)).toBe(true);
 
     opened.remove();
     await mutationsDelivered();
     openIn(first);
     await mutationsDelivered();
 
-    expect(inPaintOrder(first, second)).toEqual([second, first]);
+    expect(isInPaintOrder(second, first)).toBe(true);
   });
 
   it("物が開いている描き先は動かさない", async () => {
@@ -654,7 +666,7 @@ describe("keepOpenedReadable", () => {
     await mutationsDelivered();
 
     expect(button).toHaveFocus();
-    expect(inPaintOrder(first, second)).toEqual([first, second]);
+    expect(isInPaintOrder(first, second)).toBe(true);
   });
 
   it("描き先の外に置いた物との前後は変えない", async () => {
@@ -669,7 +681,7 @@ describe("keepOpenedReadable", () => {
     openIn(first);
     await mutationsDelivered();
 
-    expect(inPaintOrder(before, first, second, after)).toEqual([before, second, first, after]);
+    expect(isInPaintOrder(before, second, first, after)).toBe(true);
   });
 
   it("囲む描き先に先に開いた物があれば、内側の描き先で後から開いた物を、その後ろに並べる", async () => {
@@ -683,7 +695,7 @@ describe("keepOpenedReadable", () => {
     const second = openIn(inner);
     await mutationsDelivered();
 
-    expect(inPaintOrder(first, second)).toEqual([first, second]);
+    expect(isInPaintOrder(first, second)).toBe(true);
   });
 
   it("内側の描き先がどれも空なら囲む描き先も空と数え、内側の描き先は、その中だけで並べ替える", async () => {
@@ -694,15 +706,15 @@ describe("keepOpenedReadable", () => {
 
     openIn(other);
     await mutationsDelivered();
-    expect(inPaintOrder(outer, other)).toEqual([other, outer]);
+    expect(isInPaintOrder(other, outer)).toBe(true);
 
     openIn(second);
     await mutationsDelivered();
     openIn(first);
     await mutationsDelivered();
 
-    expect([...outer.children]).toEqual([second, first]);
-    expect(inPaintOrder(outer, other)).toEqual([other, outer]);
+    expect(isInPaintOrder(outer, second, first)).toBe(true);
+    expect(isInPaintOrder(other, outer)).toBe(true);
   });
 
   it("閉じる動きの途中で中身が空になった物も、外れるまでは開いた物と数えて、動かさない", async () => {
@@ -715,30 +727,26 @@ describe("keepOpenedReadable", () => {
 
     openIn(second);
     await mutationsDelivered();
-    expect(inPaintOrder(first, second)).toEqual([first, second]);
+    expect(isInPaintOrder(first, second)).toBe(true);
 
     closing.remove();
     await mutationsDelivered();
-    expect(inPaintOrder(first, second)).toEqual([second, first]);
+    expect(isInPaintOrder(second, first)).toBe(true);
   });
 
   it("同時に開いても、並べ替えを繰り返さない", async () => {
     const [vacant, first, second] = [placeLayer(), placeLayer(), placeLayer()];
     for (const layer of [vacant, first, second]) watchLayer(layer);
-    const moved = vi.fn();
-    const observer = new MutationObserver((records) => {
-      for (const { addedNodes } of records) for (const node of addedNodes) moved(node);
-    });
-    observer.observe(document.body, { childList: true });
-    onTestFinished(() => observer.disconnect());
+    const moved = recordAdded();
 
     openIn(first);
     openIn(second);
     await mutationsDelivered();
     await mutationsDelivered();
 
-    expect(inPaintOrder(vacant, first, second)).toEqual([first, second, vacant]);
-    expect(moved.mock.calls).toEqual([[vacant]]);
+    expect(isInPaintOrder(first, second, vacant)).toBe(true);
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toBe(vacant);
   });
 
   it("並べ替えた後も、引き出しと確認を閉じれば、隠した印をどこにも残さない", async () => {
@@ -747,10 +755,8 @@ describe("keepOpenedReadable", () => {
     await screen.findByRole("dialog", { name: "引き出し" });
     rerender(<Regions isConfirming isDrawerOpen />);
     const confirmation = await screen.findByRole("alertdialog", { name: "確認" });
-    expect(inPaintOrder(confirmation, screen.getByText("引き出しの中身"))).toEqual([
-      screen.getByText("引き出しの中身"),
-      confirmation,
-    ]);
+    await mutationsDelivered();
+    expect(isInPaintOrder(screen.getByText("引き出しの中身"), confirmation)).toBe(true);
 
     rerender(<Regions isConfirming={false} isDrawerOpen />);
     expect(await screen.findByRole("dialog", { name: "引き出し" })).toBeInTheDocument();
@@ -772,7 +778,7 @@ describe("keepOpenedReadable", () => {
     const confirmation = await screen.findByRole("alertdialog", { name: "確認" });
     await mutationsDelivered();
 
-    expect(inPaintOrder(confirmation, drawer)).toEqual([drawer, confirmation]);
+    expect(isInPaintOrder(drawer, confirmation)).toBe(true);
   });
 
   it("描き先の物が先に開いていれば、後から外で開いた面を、その後ろに並べたままにする", async () => {
@@ -786,7 +792,7 @@ describe("keepOpenedReadable", () => {
     const drawer = await screen.findByText("引き出しの中身");
     await mutationsDelivered();
 
-    expect(inPaintOrder(confirmation, drawer)).toEqual([confirmation, drawer]);
+    expect(isInPaintOrder(confirmation, drawer)).toBe(true);
   });
 
   it.each([
@@ -819,25 +825,39 @@ describe("keepOpenedReadable", () => {
     onTestFinished(() => added.remove());
     await mutationsDelivered();
 
-    expect(inPaintOrder(layer, added)).toEqual([layer, added]);
+    expect(isInPaintOrder(layer, added)).toBe(true);
+  });
+
+  it("同意の案内が出ている間は、その後に外の面が加わっても、案内の前に在る描き先に案内を越えさせない", async () => {
+    const [layer, banner] = [placeLayer(), placeLayer()];
+    banner.setAttribute("data-slot", "consent-banner");
+    banner.append("案内");
+    watchLayer(layer);
+
+    const surface = openIn(document.body);
+    onTestFinished(() => surface.remove());
+    await mutationsDelivered();
+    expect(isInPaintOrder(layer, banner, surface)).toBe(true);
+
+    banner.remove();
+    openIn(layer).remove();
+    await mutationsDelivered();
+    expect(isInPaintOrder(surface, layer)).toBe(true);
   });
 
   it("外の面が加わっても、並べ替えを繰り返さない", async () => {
     const layer = placeLayer();
     watchLayer(layer);
-    const delivered = vi.fn();
-    const observer = new MutationObserver(delivered);
-    observer.observe(document.body, { childList: true });
-    onTestFinished(() => observer.disconnect());
+    const added = recordAdded();
 
     const surface = openIn(document.body);
     onTestFinished(() => surface.remove());
     await mutationsDelivered();
-    expect(inPaintOrder(layer, surface)).toEqual([surface, layer]);
-    delivered.mockClear();
     await mutationsDelivered();
 
-    expect(delivered).not.toHaveBeenCalled();
+    expect(isInPaintOrder(surface, layer)).toBe(true);
+    expect(added).toHaveLength(2);
+    expect(added[1]).toBe(layer);
   });
 
   it("描き先が 1 つも無くなったら、body を見張るのをやめ、次の描き先でまた見張る", async () => {
@@ -871,6 +891,6 @@ describe("keepOpenedReadable", () => {
     document.body.append(first);
     watchLayer(first);
 
-    expect(inPaintOrder(first, second)).toEqual([first, second]);
+    expect(isInPaintOrder(first, second)).toBe(true);
   });
 });

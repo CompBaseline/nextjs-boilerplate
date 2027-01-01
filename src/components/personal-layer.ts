@@ -25,7 +25,7 @@ const openedLayers = new Set<HTMLElement>();
 const unhidden = new Set<Element>();
 
 const outerSurfaces = new WeakSet<Node>();
-const NOT_SURFACE_SELECTOR = ["script", "style", '[data-slot^="consent-banner"]'].join();
+const CONSENT_SELECTOR = '[data-slot^="consent-banner"]';
 let outerObserver: MutationObserver | null = null;
 
 /**
@@ -43,13 +43,18 @@ function isVacant(node: Node): boolean {
 }
 
 function putVacantLast(parent: Element): void {
-  const children = [...parent.children];
-  const last = children.findLastIndex(
+  const all = [...parent.children];
+  const consent = all.findIndex((child) => child.matches(CONSENT_SELECTOR));
+  const children = consent === -1 ? all : all.slice(0, consent);
+  const last = children.findLast(
     (child) =>
       (watchedLayers.has(child) || watchedLayers.has(parent) || outerSurfaces.has(child)) &&
       !isVacant(child),
   );
-  children[last]?.after(...children.slice(0, last).filter(isVacant));
+  if (last === undefined) return;
+
+  const moved = children.slice(0, children.indexOf(last)).filter(isVacant);
+  if (moved.length > 0) last.after(...moved);
 }
 
 function keepVacantLast(layer: HTMLElement): void {
@@ -60,7 +65,7 @@ function keepVacantLast(layer: HTMLElement): void {
 
 function isOuterSurface(element: Element): boolean {
   return (
-    !watchedLayers.has(element) && element.hasChildNodes() && !element.matches(NOT_SURFACE_SELECTOR)
+    !watchedLayers.has(element) && element.hasChildNodes() && !element.matches("script, style")
   );
 }
 
