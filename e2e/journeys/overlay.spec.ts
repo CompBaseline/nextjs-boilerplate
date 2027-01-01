@@ -770,8 +770,10 @@ test("カートの引き出しを読み込む間に押してから移ると、�
   await page.goto(MYPAGE.path);
   await expectScreen(page, MYPAGE);
   await page.waitForLoadState("networkidle");
-  // 移る先が要る部品を読み終えておく。先読みが下で止まると、移る操作も終わらない。
+  // 移る先が要る部品を読み終えておく。先読みが下で止まると、移る操作も終わらない。見出しは部品を
+  // 待たずに出るので、部品の中に描かれる一覧まで待つ。
   await visit(page, COUPONS);
+  await expect(page.getByRole("list", { name: "保有クーポンの一覧" })).toBeVisible();
   await visit(page, MYPAGE);
 
   const gate = Promise.withResolvers<void>();
@@ -797,6 +799,8 @@ test("カートの引き出しを読み込む間に押してから移ると、�
   // 移った先の画面が要る読み込みまでは止めない。
   isHolding = false;
   await visit(page, COUPONS);
+  // 止めた数には、ほかの画面の先読みも入る。引き出しが読み終わっていないことは、ここで見る。
+  await expect(entry).not.toHaveAttribute("aria-haspopup", "dialog");
   gate.resolve();
 
   await expect(
