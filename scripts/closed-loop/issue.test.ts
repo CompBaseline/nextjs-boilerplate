@@ -30,6 +30,19 @@ describe("issueTitle", () => {
 });
 
 describe("renderIssueBody", () => {
+  it("対象別の区間を表示し、負の区間は順序逆転として伝える", () => {
+    const window = {
+      ...windowOf({ openedAt: [100], closedAt: [300] }),
+      phaseTargets: {
+        "issue:21": { implStartedAt: [150], commitAt: [160] },
+        "pr:42": { commitAt: [200], reviewStartedAt: [180] },
+      },
+    };
+    const body = bodyOf(window);
+    expect(body).toContain("| [issue:21] implStartedAt → commitAt | 10 秒 |");
+    expect(body).toContain("| [pr:42] commitAt → reviewStartedAt | 順序が逆（20 秒） |");
+  });
+
   it("失敗総数と固定分類ごとの件数を並べる", () => {
     const window = windowOf({ openedAt: [100], closedAt: [140] });
     const body = renderIssueBody(

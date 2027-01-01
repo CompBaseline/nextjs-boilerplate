@@ -77,12 +77,23 @@ does not know **which phase an exchange belonged to**. So the side that crosses 
 (`.claude/settings.json` and `.codex/hooks.json`), the git hook (`.lefthook.yaml`), and the skill itself (calling `marks.sh <name>` within the
 `SKILL.md` procedure). The reading side (`scripts/closed-loop/`) does not mark.
 
-Marks land in `tmp/closed-loop/` (untracked). **One file per name, one epoch per line, always appended** —
+Marks land in `tmp/closed-loop/` (untracked). **One file per name, one timestamp per line, always appended** —
 the reading side can take whichever of the first line, the last line, or the line count the question needs, so **there is no need to decide in advance
 which marks may repeat**. Files are split per name because marks are appended from several processes (a git hook firing
 mid-session, two sessions sharing one checkout), and appends to a single file
-interleave their writes. One epoch per line can be compared without parsing, read from any language, and
-has no timezone to mix up.
+interleave their writes. The first field on each line is an epoch in seconds.
+
+Run `marks.sh --phase-target issue <number>` or `marks.sh --phase-target pr <number>` before the
+first stage of work on a target in the current repository, and use the same target throughout that
+work. When switching work, set the new target before making another mark. Use
+`marks.sh --phase-target none` to clear the selection. The selection belongs to the current session
+and window. Stage lines carry the selected `issue:<number>` or `pr:<number>` after the epoch. The
+window's opening and closing lines and `--list` output retain their original format.
+
+When a window has target marks, intervals use only marks with the same target. Unassigned marks
+still contribute to window counts. A reversed interval is reported as such and kept out of the
+waiting-time comparison for its PR. Windows with only older, unassigned marks retain their
+window-level intervals.
 
 **The set of mark names is closed.** An unknown name is refused rather than silently creating a file — if a typo
 becomes "a mark nobody reads", it stays invisible until someone asks why a phase has no data. Adding a phase
