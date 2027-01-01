@@ -160,7 +160,7 @@ test("同じ人がログインし直しても、確かめる間だけ隠れ、�
     await expect(addressField(page)).toBeHidden();
     expect(await typedValues(page)).toBe(1);
   } finally {
-    checks.release();
+    await checks.release();
   }
 
   await expect(addressField(page)).toBeVisible();
@@ -194,7 +194,7 @@ test("開いた確認のダイアログは、確かめる間だけ隠れ、同�
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(dialog).toBeHidden();
   } finally {
-    checks.release();
+    await checks.release();
   }
 
   await expect(dialog).toBeVisible();
@@ -323,7 +323,7 @@ test("ログインの印が替わった後、答えが届かないままなら�
     await expect(changeNotice(page, UNCONFIRMED)).toHaveCount(1);
     await expect(page.locator(FILLED_REGION)).toHaveCount(0);
   } finally {
-    checks.release();
+    await checks.release();
   }
 });
 
@@ -515,7 +515,7 @@ for (const { when, isDiscardedFirst } of [
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(sender.locator('[role="alertdialog"]')).toBeAttached();
     if (isDiscardedFirst) {
-      checks.release();
+      await checks.release();
       await expect(sender.locator(FILLED_REGION)).toHaveCount(0);
       await held.send.release(cookies);
     } else {
@@ -532,7 +532,7 @@ for (const { when, isDiscardedFirst } of [
       await expect(heading).toHaveCount(1);
       await bringIntoView(sender, succeeded);
       await sender.clock.runFor(1_000);
-      checks.release();
+      await checks.release();
       await expect(sender.locator(FILLED_REGION)).toHaveCount(0);
     }
     await expect(changeNotice(sender, VIEWER_CHANGED)).toHaveCount(1);
@@ -590,7 +590,7 @@ for (const { where, reopens } of [
       await expect(terms).toBeHidden();
       await expect(terms).toHaveCount(1);
     } finally {
-      checks.release();
+      await checks.release();
     }
     await expect(terms).toBeVisible();
 

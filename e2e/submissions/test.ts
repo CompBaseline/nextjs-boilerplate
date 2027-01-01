@@ -1,4 +1,4 @@
-import type { BrowserContext, Page, Request, Route } from "@playwright/test";
+import type { APIResponse, BrowserContext, Page, Request, Route } from "@playwright/test";
 
 import type { SessionRole } from "@/model/session";
 import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
@@ -323,16 +323,28 @@ export async function comeBackConfirmed(page: Page): Promise<void> {
  * @returns 止めた数を読む関数と、答えを渡す関数
  */
 export async function holdChecks(page: Page) {
-  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const { promise: released, resolve: pass } = Promise.withResolvers<void>();
+  const fetching = new Set<Promise<APIResponse>>();
+  let isReleased = false;
   let arrived = 0;
   await page.route(`**${WHO_PATH}`, async (route) => {
-    const response = await route.fetch({ maxRetries: RESET_RETRIES });
+    if (isReleased) return route.fallback();
+    const fetched = route.fetch({ maxRetries: RESET_RETRIES });
+    fetching.add(fetched);
+    const response = await fetched;
     arrived += 1;
     await released;
     await route.fulfill({ response });
   });
 
-  return { count: () => arrived, release };
+  return {
+    count: () => arrived,
+    release: async () => {
+      isReleased = true;
+      pass();
+      await Promise.allSettled(fetching);
+    },
+  };
 }
 
 /**

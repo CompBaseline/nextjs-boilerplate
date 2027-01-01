@@ -281,7 +281,7 @@ test("会員情報: 画面の準備ができる前に送って断られた理由
       await expect(form).toHaveCSS("visibility", "hidden", { timeout: 1_000 });
     }).toPass();
   } finally {
-    checks.release();
+    await checks.release();
   }
   await expect(form).toBeVisible();
   await expect(page.locator(FILLED_REGION).filter({ has: noticeOf(page, CHANGED) })).toBeVisible();
