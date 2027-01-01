@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "../lib/test";
-import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
+import { breakpointWidth, loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 
 /**
  * 被せた面と、画面の移動と、戻る操作。
@@ -18,7 +18,7 @@ import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
  */
 
 /** 被せる姿の入口が出る幅。脇に常設できる幅では、そもそもこの面が無い。 */
-const NARROW_WIDTH = (loadBreakpoints().get("md") as number) - 1;
+const NARROW_WIDTH = breakpointWidth(loadBreakpoints(), "md") - 1;
 
 /** 脇のカートを常設できる幅。ここでは、カートの引き出しがまだ読み込まれない。 */
 const WIDE_WIDTH = 1280;

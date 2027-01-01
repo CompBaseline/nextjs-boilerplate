@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 
+import { useRecheckOnRefusal } from "@/components/personal-content";
 import type { ActionState } from "@/model/action-state";
 import {
   type ConflictMeaning,
@@ -60,6 +61,9 @@ type RowActionState<S> = {
  * 成立したか分からない送信が残る行も、結果を受けるたびにここで数えます。描かれた結果から数えると、
  * まとめて描かれた途中の結果を見落とします。
  *
+ * ログインの理由で断られた結果を受けるたびに、囲んでいる区画に、いまの人を確かめさせます。これも、描かれた
+ * 結果からは決めません。
+ *
  * 操作そのものの契約は変えません。行の識別子は送った form から読みます。
  *
  * @typeParam S - 操作が返す結果の型
@@ -73,11 +77,12 @@ export function useRowActionState<S extends ActionState<unknown>>(
   initial: S,
   { conflict = "state-conflict", label: labelField, row: rowField }: RowActionReading,
 ): [RowActionState<S>["answers"], (formData: FormData) => void] {
+  const sendChecked = useRecheckOnRefusal(action);
   const [{ answers }, dispatch] = useActionState<RowActionState<S>, FormData>(
     async (previous, formData) => {
       const row = readText(formData, rowField);
       const [latest] = previous.answers;
-      const result = await action(latest.result, formData);
+      const result = await sendChecked(latest.result, formData);
       const openRows = new Set(previous.openRows);
       const order = latest.order + 1;
       const settledBefore =

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -47,6 +48,16 @@ beforeEach(() => {
 });
 
 describe("WithdrawButton", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    withdrawAction.mockResolvedValue(REFUSED_FOR_VIEWER);
+    render(<WithdrawButton />, { wrapper });
+
+    await userEvent.click(confirmButton(await open(userEvent.setup())));
+
+    await waitFor(() => expect(countRefusals()).toBe(1));
+  });
+
   it("既定では確認を開かず、押せる操作だけを出す", () => {
     render(<WithdrawButton />);
 

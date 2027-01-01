@@ -1106,6 +1106,16 @@ describe("useRecordedSubmission", () => {
     expect(refused).toHaveBeenCalledTimes(2);
   });
 
+  it("終わらせる操作を、ログインの理由の印を付けて止められたら、いまの人を 1 度だけ訊く", async () => {
+    end.mockResolvedValueOnce({ ...stoppedReply("record-missing", null), viewerRefused: true });
+    const { result } = open(openedWith(sentView()));
+
+    await settled(() => result.current.record.end([PREVIOUS_REF]));
+
+    expect(refused).toHaveBeenCalledOnce();
+    expect(result.current.record.halted?.stop).toBe("record-missing");
+  });
+
   it.each([
     {
       by: "新しい送信",

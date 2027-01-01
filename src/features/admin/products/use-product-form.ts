@@ -1,5 +1,6 @@
 "use client";
 
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { useActionResultFreshness } from "@/components/use-action-result-freshness";
 import { useUnsavedChanges } from "../ui/unsaved-changes-guard/unsaved-changes-guard";
 import type { ProductFormState, UploadProductImageAction } from "./form-state";
@@ -60,7 +61,8 @@ export type ProductFormInput = {
  *
  * 送信そのもの（`useActionState`）は持ちません。送信先が画面ごとに違い、戻り先も別のためです。
  * 結果だけを受け取り、**入れ替わったかどうか**を返します。入れ替わりに何を起こすかは画面が
- * 決めます（誤りのある観点へ移る、など）。
+ * 決めます（誤りのある観点へ移る、など）。ログインの理由で断られた結果なら、囲んでいる区画に、いまの人を
+ * 確かめさせます。
  *
  * @returns フォームが持つ状態のひとまとまり
  */
@@ -77,6 +79,7 @@ export function useProductForm({
   const rejection = useImageRejection(maxUploadBytes);
   const { dismissed, dismiss, resultIsNew } = useActionResultFreshness(state);
 
+  useRefusedResultRecheck(state);
   useUnsavedChanges(values.dirty || images.dirty);
 
   return { values, images, rejection, dismissed, dismiss, resultIsNew };

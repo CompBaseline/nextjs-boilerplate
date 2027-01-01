@@ -5,6 +5,7 @@ import { useActionState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { useActionResultFreshness } from "@/components/use-action-result-freshness";
 import { useSingleSubmission } from "@/components/use-single-submission";
 import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
@@ -48,6 +49,7 @@ export function AdminProductStockView({ adjustAction, product }: AdminProductSto
   );
   const formAction = useSingleSubmission(dispatch, pending);
   const { dismiss, dismissed } = useActionResultFreshness(state);
+  useRefusedResultRecheck(state);
 
   const failed = !dismissed && state.status === "error";
   const conflicted = failed && state.kind === ErrorKind.CONFLICT;

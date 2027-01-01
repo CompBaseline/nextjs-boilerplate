@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { useConfirmationDialog } from "@/components/use-confirmation-dialog";
 import { useSubmissionConfirmation } from "@/components/use-submission-confirmation";
 import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
@@ -74,6 +75,7 @@ export function WithdrawButton() {
     openerRef,
     pending: isPending,
   });
+  useRefusedResultRecheck(state);
   const { markSent } = confirmation;
   const submit = useCallback(
     (formData: FormData) => {

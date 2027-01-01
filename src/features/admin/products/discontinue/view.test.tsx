@@ -4,8 +4,8 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
-
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { COUPON_DISCOUNT_RATE_INVALID_MESSAGE } from "../../coupon-discount";
@@ -101,6 +101,20 @@ async function submit(rate?: string, days?: string): Promise<HTMLElement> {
 }
 
 describe("AdminProductDiscontinueView", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    render(
+      <AdminProductDiscontinueView
+        {...props({ discontinueAction: returning(REFUSED_FOR_VIEWER) })}
+      />,
+      { wrapper },
+    );
+
+    await submit();
+
+    await waitFor(() => expect(countRefusals()).toBe(1));
+  });
+
   // ----- 実行できるとき -----
   it("見積もりと、空の条件の欄と、実行の入口を出す", () => {
     renderView();

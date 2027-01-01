@@ -4,6 +4,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -50,6 +51,33 @@ afterEach(async () => {
 });
 
 describe("DeliveryListCard", () => {
+  it.each([
+    { title: "断られた 1 件", results: [REFUSED_FOR_VIEWER], times: 1 },
+    {
+      title: "断られた後の、ほかの理由の失敗",
+      results: [REFUSED_FOR_VIEWER, failedActionState({ formError: "止まった理由" })],
+      times: 1,
+    },
+    { title: "断られた 2 件", results: [REFUSED_FOR_VIEWER, REFUSED_FOR_VIEWER], times: 2 },
+  ] satisfies { title: string; results: DeliveryState[]; times: number }[])(
+    "注文ごとに続けて送っても、ログインの理由で断られた数だけ、いまの人を確かめさせる: $title",
+    async ({ results, times }) => {
+      const { wrapper, countRefusals } = createRefusalRegion();
+      for (const result of results) deliverAction.mockResolvedValueOnce(result);
+      render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />, {
+        wrapper,
+      });
+      const controls = results.map((_, index) => deliverActionAt(index));
+
+      await act(async () => {
+        for (const control of controls) control.click();
+      });
+
+      expect(deliverAction).toHaveBeenCalledTimes(results.length);
+      expect(countRefusals()).toBe(times);
+    },
+  );
+
   it("発送済みの注文を、受け取った順で並べる", () => {
     render(<DeliveryListCard deliverAction={deliverAction} purchases={SHIPPED_PURCHASES} />);
 

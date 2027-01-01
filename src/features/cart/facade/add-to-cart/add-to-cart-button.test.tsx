@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { PersonalWatch } from "@/components/personal-content";
+import { createRefusalRegion } from "@/components/personal-content.fixture";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
 import type { PersonalDrawing, PersonalView } from "@/model/viewer";
@@ -63,6 +64,30 @@ beforeEach(() => {
 });
 
 describe("AddToCartButton", () => {
+  it.each([
+    { title: "ログインの理由で断られたら", viewerRefused: true, times: 1 },
+    { title: "ほかの理由で断られたら", viewerRefused: false, times: 0 },
+  ])(
+    "$title、画面の人ごとの中身に $times 度だけ確かめさせ、操作と失敗の理由は残す",
+    async ({ viewerRefused, times }) => {
+      const { screen: wrapper, countRefusals } = createRefusalRegion();
+      addToCartAction.mockResolvedValue({
+        ...failedAddition("送っていません。"),
+        ...(viewerRefused && { viewerRefused }),
+      });
+      render(
+        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />,
+        { wrapper },
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+
+      expect(await screen.findByText("送っていません。")).toBeVisible();
+      expect(screen.getByRole("button", { name: "カートに追加" })).toBeEnabled();
+      expect(countRefusals()).toBe(times);
+    },
+  );
+
   it("押すと対象の商品を送る", async () => {
     const user = userEvent.setup();
 

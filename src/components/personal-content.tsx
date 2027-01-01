@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 
+import { type ActionState, isRefusedForViewer } from "@/model/action-state";
 import type {
   DiscardReason,
   PersonalDrawing,
@@ -190,6 +191,77 @@ export function useViewerRecheck(): () => void {
     hearing.refuse();
     hearing.stop();
   }, [hear]);
+}
+
+/**
+ * 誰がログインしているかを理由に断られたとき、画面に出ている区画のすべてに、中身を見えなくしてから、いまの人を確かめさせる関数を読む。
+ *
+ * @remarks
+ * 誰が見ても同じ画面に置き、区画に囲まれていない操作が使います。区画の中の操作は {@link useViewerRecheck} を使います。
+ * 呼ぶ側の中身は隠れません。断られた結果 1 つにつき 1 度だけ呼びます。
+ *
+ * @returns 確かめさせる関数
+ */
+export function useScreenRecheck(): () => void {
+  const id = useId();
+  const watcher = useContext(WatcherContext);
+
+  return useCallback(() => {
+    const hearing = watcher.hear(id, UNHEARD);
+    hearing.refuse();
+    hearing.stop();
+  }, [id, watcher]);
+}
+
+/**
+ * 届いた送信の結果が、誰がログインしているかを理由に断られたものなら、囲んでいる区画に、いまの人を確かめさせる。
+ *
+ * @remarks
+ * 新しく届いた結果 1 つにつき 1 度だけ確かめさせます。`useActionState` が返す結果を、読み替えずに渡します。
+ *
+ * 最初に描いたときに既にあった結果では、確かめさせません。画面がつながる前に送って断られた後の画面は、
+ * いまの人が開いたものだからです。
+ *
+ * @param state - `useActionState` が返す現在の結果
+ */
+export function useRefusedResultRecheck(state: ActionState<unknown>): void {
+  const recheckViewer = useViewerRecheck();
+  const seen = useRef(state);
+
+  useEffect(() => {
+    if (seen.current === state) return;
+    seen.current = state;
+    if (isRefusedForViewer(state)) recheckViewer();
+  }, [recheckViewer, state]);
+}
+
+/**
+ * 続けて送れる操作を、ログインの理由で断られた結果を受けるたびに、いまの人を確かめさせる形に包む。
+ *
+ * @remarks
+ * 1 つの `useActionState` へ応答を待たずに続けて送れる画面が、`useActionState` に渡す前の操作を包みます。
+ * まとめて届いた結果は最後の 1 件しか描かれないので、{@link useRefusedResultRecheck} では途中の結果を見落とします。
+ *
+ * 包んだ操作は画面の側の関数になるので、JavaScript が動く前の送信には使えません。
+ *
+ * @typeParam S - 操作が返す結果の型
+ * @param action - 送る操作
+ * @returns 結果を変えずに返す、包んだ操作
+ */
+export function useRecheckOnRefusal<S extends ActionState<unknown>>(
+  action: (previous: S, formData: FormData) => Promise<S>,
+): (previous: S, formData: FormData) => Promise<S> {
+  const recheckViewer = useViewerRecheck();
+
+  return useCallback(
+    async (previous: S, formData: FormData) => {
+      const result = await action(previous, formData);
+      if (isRefusedForViewer(result)) recheckViewer();
+
+      return result;
+    },
+    [action, recheckViewer],
+  );
 }
 
 /**

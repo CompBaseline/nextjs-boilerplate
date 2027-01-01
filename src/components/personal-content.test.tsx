@@ -5,6 +5,13 @@ import userEvent from "@testing-library/user-event";
 import { Activity, type ReactNode, useEffect, useLayoutEffect } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { ErrorKind } from "@/errors/error-kind";
+import {
+  type ActionState,
+  failedActionState,
+  idleActionState,
+  succeededActionState,
+} from "@/model/action-state";
 import type { PersonalView, ViewedAs, ViewerHearing, ViewerQuestion } from "@/model/viewer";
 
 import {
@@ -31,8 +38,12 @@ import {
   useDiscardReasons,
   usePersonalEnclosure,
   usePersonalVisibility,
+  useRecheckOnRefusal,
+  useRefusedResultRecheck,
+  useScreenRecheck,
   useViewerRecheck,
 } from "./personal-content";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "./personal-content.fixture";
 import { type PersonalFocus, runWhenElementShown, usePersonalFocus } from "./personal-layer";
 
 const PERSON: ViewerQuestion = { viewer: "a", viewedAs: "person", attempt: null };
@@ -447,6 +458,64 @@ describe("useViewerRecheck", () => {
     const { result } = renderHook(useViewerRecheck);
 
     expect(() => result.current()).not.toThrow();
+  });
+});
+
+/** 届いた結果を渡す画面。 */
+function Receiver({ state }: { readonly state: ActionState<unknown> }) {
+  useRefusedResultRecheck(state);
+
+  return null;
+}
+
+describe("useRefusedResultRecheck", () => {
+  /** 結果を渡す区画を描く。結果は後から替えられる。 */
+  function receive(initialProps: ActionState<unknown>) {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    const { rerender } = renderHook(useRefusedResultRecheck, { initialProps, wrapper });
+
+    return { countRefusals, rerender };
+  }
+
+  it("ログインの理由で断られた結果が届くたびに 1 度だけ確かめさせ、描き直しただけでは確かめさせない", () => {
+    const { countRefusals, rerender } = receive(idleActionState());
+    expect(countRefusals()).toBe(0);
+
+    rerender(REFUSED_FOR_VIEWER);
+    rerender(REFUSED_FOR_VIEWER);
+    expect(countRefusals()).toBe(1);
+
+    rerender({ ...REFUSED_FOR_VIEWER });
+    expect(countRefusals()).toBe(2);
+  });
+
+  it("ほかの理由の失敗と、成立では、確かめさせない", () => {
+    const { countRefusals, rerender } = receive(idleActionState());
+
+    rerender(failedActionState({ formError: "送れません", kind: ErrorKind.UNAVAILABLE }));
+    rerender(succeededActionState(null));
+
+    expect(countRefusals()).toBe(0);
+  });
+
+  it("最初に描いたときに既にあった結果では、確かめさせない", () => {
+    expect(receive(REFUSED_FOR_VIEWER).countRefusals()).toBe(0);
+  });
+
+  it("隠れて戻った画面に残っている結果では、もう一度は確かめさせない", () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    const draw = (mode: "visible" | "hidden", state: ActionState<unknown>) => (
+      <Activity mode={mode}>
+        <Receiver state={state} />
+      </Activity>
+    );
+    const { rerender } = render(draw("visible", idleActionState()), { wrapper });
+    rerender(draw("visible", REFUSED_FOR_VIEWER));
+
+    rerender(draw("hidden", REFUSED_FOR_VIEWER));
+    rerender(draw("visible", REFUSED_FOR_VIEWER));
+
+    expect(countRefusals()).toBe(1);
   });
 });
 
@@ -1092,4 +1161,65 @@ describe("PersonalContent", () => {
       expect(field("検索")).toHaveValue("abc");
     },
   );
+});
+
+describe("useRecheckOnRefusal", () => {
+  const FAILED = failedActionState({ formError: "送れません", kind: ErrorKind.UNAVAILABLE });
+
+  /** 決まった結果を返す操作を、区画の中で包む。 */
+  function wrap(result: ActionState<unknown>) {
+    const action = vi.fn(() => Promise.resolve(result));
+    const { wrapper, countRefusals } = createRefusalRegion();
+    const hook = renderHook(() => useRecheckOnRefusal<ActionState<unknown>>(action), { wrapper });
+
+    return { action, countRefusals, hook };
+  }
+
+  it.each([
+    { title: "ログインの理由で断られた", result: REFUSED_FOR_VIEWER, times: 2 },
+    { title: "ほかの理由で失敗した", result: FAILED, times: 0 },
+    { title: "成立した", result: succeededActionState(null), times: 0 },
+  ])(
+    "$title結果を受けたら、そのまま返し、断られるたびに確かめさせる",
+    async ({ result, times }) => {
+      const { action, countRefusals, hook } = wrap(result);
+      const previous = idleActionState();
+      const formData = new FormData();
+
+      expect(await hook.result.current(previous, formData)).toBe(result);
+      expect(await hook.result.current(previous, formData)).toBe(result);
+
+      expect(action).toHaveBeenCalledWith(previous, formData);
+      expect(countRefusals()).toBe(times);
+    },
+  );
+
+  it("描き直しても、返す操作は替わらない", () => {
+    const { hook } = wrap(FAILED);
+    const { current } = hook.result;
+    hook.rerender();
+
+    expect(hook.result.current).toBe(current);
+  });
+});
+
+describe("useScreenRecheck", () => {
+  it("区画に囲まれていない所からでも、呼ぶたびに、断られたことを 1 度だけ伝える", () => {
+    const { screen: wrapper, countRefusals } = createRefusalRegion();
+    const { result, rerender } = renderHook(useScreenRecheck, { wrapper });
+    const { current: recheck } = result;
+    expect(countRefusals()).toBe(0);
+
+    recheck();
+    expect(countRefusals()).toBe(1);
+    rerender();
+    expect(countRefusals()).toBe(1);
+    expect(result.current).toBe(recheck);
+  });
+
+  it("見張りの無い画面では、呼んでも何も起きない", () => {
+    const { result } = renderHook(useScreenRecheck);
+
+    expect(() => result.current()).not.toThrow();
+  });
 });

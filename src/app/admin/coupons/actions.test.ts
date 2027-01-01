@@ -341,6 +341,7 @@ describe("sendBulkIssueAction", () => {
       status: "stopped",
       stop: "record-missing",
       view: null,
+      viewerRefused: true,
     });
     expect(bulkIssueCoupons).not.toHaveBeenCalled();
   });
@@ -553,8 +554,11 @@ describe("endBulkIssueAction", () => {
     const ref = await leaveOpen();
     verifySession.mockResolvedValue(USER_SESSION);
 
-    expect(await endBulkIssueAction(SCREEN.person, [ref])).toMatchObject({
+    expect(await endBulkIssueAction(SCREEN.person, [ref])).toEqual({
+      status: "stopped",
       stop: "record-missing",
+      view: null,
+      viewerRefused: true,
     });
 
     verifySession.mockResolvedValue(ADMIN_SESSION);
