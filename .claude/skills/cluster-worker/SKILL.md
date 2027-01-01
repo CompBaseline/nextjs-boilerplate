@@ -80,6 +80,11 @@ cluster may read it too (practice specific to the cluster lives only in this SKI
 
 ## 2. Flow
 
+At assignment intake run `sh .agents/closed-loop/marks.sh --worker-start` before opening the branch. Save the returned
+window ID under `Closed Loop` in `tmp/cluster-record.md`. On resumption, recover the assignment from that record and
+run the same command. Automatic compaction returns the same open ID. If manual compaction closed the previous
+window, record the new ID and carry forward any finding that still applies.
+
 1. **Cut a working branch** (when you receive an assignment). The worktree is handed over detached. Cut it as in
    `/impl-issue`, in its step that secures the environment (name it `feature/<n>-<slug>`; do not use a name that matches the protected patterns —
    `local.md` *Names*). Make the first push explicit with `-u origin <branch>`.
@@ -290,6 +295,26 @@ files point here).
 - Do not make the lead the subject of an observation. Omit the subject, or use "エージェント" or "所有者".
 
 ## 8. The summary at seams
+
+When you find actionable friction, and before sending a blocked, handoff or merge-ready report, save a checkpoint
+with `sh .agents/closed-loop/marks.sh --worker-note <window-id>` using stdin. Checkpoints replace the preceding note.
+Use one recognized Feedback classification and these three sections:
+
+```text
+kind: skill
+## Friction
+<what happened and under which conditions>
+## Evidence
+<a repository check, or a PR or commit reference>
+## Suggested Improvement
+<what should change and how>
+```
+
+Paraphrase evidence for publication in a repository Issue. Leave transcript text, secrets and local paths out of the note.
+If there is no actionable finding, leave the checkpoint empty. When the PR number is confirmed, bind it with
+`sh .agents/closed-loop/marks.sh --worker-pr <window-id> <pr-number>`.
+At merge, handoff that ends your assignment, or withdrawal, save the final note and marks, close the window with
+`sh .agents/closed-loop/marks.sh --worker-finish <window-id>`, and run `sh .agents/closed-loop/send.sh --hook`.
 
 When you hand back the head, when the lead tells you of a merge, and when the assignment changes, end the reply with
 one block that the owner can paste into /compact in that window. A window cannot run /compact itself.

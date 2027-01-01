@@ -6,6 +6,8 @@
 //   closed-loop-weekly --from A --to B            期間を指定する
 //   closed-loop-weekly --event                    期間を GitHub Actions のイベントから読む
 //   closed-loop-weekly --consolidate              関心へ畳む（issue を作って大元を閉じる）
+//   closed-loop-weekly --draft-prompt             起票候補を選び、モデルへ渡す入力を出す
+//   closed-loop-weekly --publish-drafts           固定パスから提案と根拠一覧を読み、統合案を起票する
 //
 // **再計測はこのループの必須の段である**。省略した時点でループは蓄積器へ退化し、効かなかった改善も環境に残り続ける。
 //
@@ -20,6 +22,7 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 
 import { errorMessage } from "../../lib/error-message.js";
+import { looksSecret } from "../candidates.js";
 import { issueRefs } from "../format.js";
 import {
   ANSWER_SCHEMA,
@@ -52,12 +55,24 @@ import {
   ORIGIN_UNRESOLVED,
   originSlug,
 } from "../remote.js";
-import { clusterIssues, type FeedbackIssue, reevaluations, waitDominated } from "../score.js";
+import {
+  clusterIssues,
+  type FeedbackIssue,
+  labelsToKinds,
+  mergeWaitSec,
+  reevaluations,
+  waitDominated,
+} from "../score.js";
 import { MODEL_ARGS } from "../summarize.js";
 import { fetchWeeklyHistory } from "../weekly-history.js";
 import { reportWeekly } from "../weekly-report.js";
+import { countWorkerObservations } from "../worker-feedback.js";
+import { fetchWorkerObservations, findWorkerSink } from "../worker-issue.js";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
+const DRAFT_DIR = path.join(REPO_ROOT, "tmp", "closed-loop");
+const SOURCES_FILE = path.join(DRAFT_DIR, "sources.json");
+const PROPOSAL_FILE = path.join(DRAFT_DIR, "proposal.json");
 
 /** 関心への分解を求める Claude CLI の引数。 */
 const CONCERN_ARGS: readonly string[] = [
@@ -77,7 +92,7 @@ const GITHUB_TIMEOUT_MS = 15_000;
 /**
  * コマンドラインの引数を読む。
  *
- * @returns 期間の両端と、関心へ畳むかどうか
+ * @returns 集計期間と、明示された統合・起票の操作
  * @throws 知らない引数か、値の無い指定があるとき
  */
 function readOptions() {
@@ -88,6 +103,8 @@ function readOptions() {
         to: { type: "string" },
         event: { type: "boolean", default: false },
         consolidate: { type: "boolean", default: false },
+        "draft-prompt": { type: "boolean", default: false },
+        "publish-drafts": { type: "boolean", default: false },
       },
     }).values;
   } catch {
@@ -212,7 +229,11 @@ function consolidate(targets: readonly RollupSource[]): readonly Concern[] | und
 }
 
 /** 統合のラベルが付いた issue のうち、読む項目。 */
-const INTEGRATION_ISSUE = z.object({ number: z.int().positive(), body: z.string() });
+const INTEGRATION_ISSUE = z.object({
+  number: z.int().positive(),
+  body: z.string(),
+  title: z.string().optional(),
+});
 
 type IntegrationIssue = z.infer<typeof INTEGRATION_ISSUE>;
 
@@ -227,7 +248,7 @@ type Created = { readonly issue: number; readonly sources: readonly number[] };
  * @returns gh が答えた issue の URL
  * @throws 作れないとき
  */
-function createIntegration(slug: string, concern: Concern): string {
+function createIntegration(slug: string, concern: Concern, labels: readonly string[] = []): string {
   return gh([
     "issue",
     "create",
@@ -239,6 +260,7 @@ function createIntegration(slug: string, concern: Concern): string {
     renderIntegrationBody(concern),
     "--label",
     INTEGRATION_LABEL,
+    ...labels.flatMap((label) => ["--label", label]),
   ]);
 }
 
@@ -398,7 +420,7 @@ function readIntegrations(slug: string): readonly IntegrationIssue[] | undefined
         slug,
         size: 100,
         args: `filterBy: { labels: ["${INTEGRATION_LABEL}"], states: [OPEN, CLOSED] }, orderBy: { field: CREATED_AT, direction: ASC }`,
-        fields: "number body",
+        fields: "number title body",
         issue: INTEGRATION_ISSUE,
       },
       gh,
@@ -485,29 +507,247 @@ function consolidateOpen(slug: string, open: readonly FeedbackIssue[]): boolean 
   ]);
 }
 
-/**
- * 期間内の所見を集計して報告し、指定があれば関心へ畳む。
- *
- * @throws 送出先を導けないとき、期間の指定が読めないとき
- */
-function main(): void {
-  const options = readOptions();
-  const asked = askedPeriod(options);
-  const period = resolvePeriod(asked.from, asked.to, Math.floor(Date.now() / 1000));
-  const slug = repoSlug();
-  const history = fetchWeeklyHistory(slug, gh);
-  if (!history.complete) {
-    console.log(history.diagnostic);
-    process.exitCode = 1;
-    return;
-  }
-  const raw = history.issues;
+const prTiming = z.object({
+  number: z.number().int().positive(),
+  created_at: z.iso.datetime(),
+  merged_at: z.iso.datetime().nullable(),
+  base: z.object({ repo: z.object({ full_name: z.string() }) }),
+});
 
+/**
+ * 観測が名指しした PR を origin から照会する。
+ * @param slug - origin のリポジトリ
+ * @param number - 担当窓が記録した PR 番号
+ * @returns GitHub で確認できた待ち時間。欠測時は未定義
+ */
+function measureMergeWait(slug: string, number: number): number | undefined {
+  try {
+    const pull = prTiming.parse(
+      JSON.parse(
+        gh([
+          "api",
+          "--hostname",
+          "github.com",
+          "--method",
+          "GET",
+          "repos/" + slug + "/pulls/" + number,
+        ]),
+      ),
+    );
+    if (pull.number !== number || pull.base.repo.full_name.toLowerCase() !== slug.toLowerCase()) {
+      return undefined;
+    }
+    return mergeWaitSec(pull.created_at, pull.merged_at);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 起票候補と既存の統合先を、現在の Issue 履歴から確認する。
+ * @param slug - origin のリポジトリ
+ * @returns 検証済みの所見と、それを引用する既存の統合案
+ * @throws どちらかの履歴を最後まで読めないとき
+ */
+function draftSources(slug: string) {
+  const history = fetchWeeklyHistory(slug, gh);
+  const integrations = readIntegrations(slug);
+  if (!history.complete || integrations === undefined) {
+    throw new Error("統合案の根拠を最後まで確認できません");
+  }
+
+  const published = foldedSources(integrations);
+  const known = new Map<number, { kinds: readonly string[]; source: RollupSource }>();
+  for (const issue of history.issues) {
+    const kinds = labelsToKinds(issue.labels.nodes.map((label) => label.name));
+    const observation = parseObservation(issue.body);
+    if (observation === undefined || kinds.length === 0) continue;
+    const source = { number: issue.number, observation, sections: parseIssueSections(issue.body) };
+    if (
+      rollupTargets([source]).length === 0 ||
+      (issue.closedAt !== null && !published.has(issue.number))
+    )
+      continue;
+    known.set(issue.number, { kinds, source });
+  }
+  return { known, published, integrations };
+}
+
+/**
+ * 公開済みの未処理所見から、読み取り専用ジョブのモデル入力を出す。
+ * @param slug - origin のリポジトリ
+ * @throws 候補を確認できないか、公開フィルターを通らないとき
+ */
+function writeProposalPrompt(slug: string): void {
+  const { known, published } = draftSources(slug);
+  const candidates = [...known.values()]
+    .map(({ source }) => source)
+    .filter(({ number }) => !published.has(number))
+    .slice(0, 30);
+  fs.mkdirSync(DRAFT_DIR, { recursive: true });
+  const fd = fs.openSync(
+    SOURCES_FILE,
+    fs.constants.O_WRONLY |
+      fs.constants.O_CREAT |
+      fs.constants.O_TRUNC |
+      fs.constants.O_NOFOLLOW |
+      fs.constants.O_NONBLOCK,
+    0o600,
+  );
+  try {
+    fs.writeFileSync(fd, JSON.stringify(candidates.map(({ number }) => number)));
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (candidates.length === 0) return;
+
+  const prompt = buildConcernPrompt(candidates, false);
+  if (Buffer.byteLength(prompt) > 56_000 || looksSecret(prompt)) {
+    throw new Error("統合案の入力が容量制限または公開フィルターに該当しました");
+  }
+  console.log(prompt);
+}
+
+/**
+ * 通常のファイルから、バイト数に上限を設けて起票用の入力を読む。
+ * @param file - 起票ジョブが受け取った入力ファイルのパス
+ * @param limit - 受け付ける最大バイト数
+ * @param input - 診断に表示する入力の名称
+ * @returns 開いたファイルの UTF-8 テキスト
+ * @throws 通常のファイルとして読めないか、上限を超えたとき
+ */
+function readDraftInput(file: string, limit: number, input: string): string {
+  const fd = fs.openSync(
+    file,
+    fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW,
+  );
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw new Error(`${input}を通常のファイルとして読めません`);
+    const buffer = Buffer.alloc(limit + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const bytes = fs.readSync(fd, buffer, offset, buffer.length - offset, null);
+      if (bytes === 0) return buffer.toString("utf8", 0, offset);
+      offset += bytes;
+    }
+    throw new Error(`${input}の容量上限を超えました`);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * 現在の根拠と照合し、同じ案を再利用して新しい案だけを起票する。
+ * @param slug - origin のリポジトリ
+ * @throws 提案一式を起票できると確認できないとき
+ */
+function publishDrafts(slug: string): void {
+  const { known, published, integrations } = draftSources(slug);
+  const proposalInput = readDraftInput(PROPOSAL_FILE, 56_000, "統合案");
+  const manifestInput = readDraftInput(SOURCES_FILE, 1_000, "根拠一覧");
+  let presented: number[];
+  let proposal: unknown;
+  try {
+    presented = z.array(z.int().positive()).max(30).parse(JSON.parse(manifestInput));
+    proposal = JSON.parse(proposalInput);
+  } catch {
+    throw new Error("統合案または提示した根拠の形式が不正です");
+  }
+  const concerns = parseConcerns(
+    JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      structured_output: proposal,
+    }),
+    presented.filter((number) => known.has(number)),
+  );
+  if (concerns === undefined || concerns.length > 30)
+    throw new Error("統合案の形式または根拠が不正です");
+
+  const used = new Set<number>();
+  const plans = concerns.map((concern) => {
+    const sources = [...concern.sources].sort((a, b) => a - b);
+    const draft = { ...concern, sources };
+    if (
+      holdsSecret(draft) ||
+      Buffer.byteLength(draft.body) > 8_192 ||
+      sources.some((number) => used.has(number))
+    ) {
+      throw new Error("統合案に重複した根拠、サイズ超過、または公開できない内容があります");
+    }
+    for (const number of sources) used.add(number);
+    const previous = new Set(sources.flatMap((number) => published.get(number) ?? []));
+    const body = renderIntegrationBody(draft);
+    if (previous.size > 0) {
+      const existing = integrations.find(
+        (item) => previous.has(item.number) && item.title === draft.title && item.body === body,
+      );
+      if (previous.size !== 1 || existing === undefined) {
+        throw new Error("別の統合案で既に扱った根拠が含まれています");
+      }
+      return { kind: "existing" as const, issue: existing.number };
+    }
+    const kinds = [...new Set(sources.flatMap((number) => known.get(number)?.kinds ?? []))].sort();
+    if (kinds.length === 0) throw new Error("根拠の分類を確認できません");
+    return { kind: "publish" as const, draft, labels: kinds.map((kind) => "feedback/" + kind) };
+  });
+
+  let failed = false;
+  for (const plan of plans) {
+    if (plan.kind === "existing") {
+      console.log("統合案 #" + plan.issue + " は起票済みです");
+      continue;
+    }
+    try {
+      const url = createIntegration(slug, plan.draft, plan.labels);
+      if (!isIssueOf(url, slug)) throw new Error("統合案の起票先を確認できません");
+      console.log("統合案 #" + issueNumberFrom(url) + " を起票しました");
+    } catch {
+      console.error("統合案の起票結果を確認できません。根拠 " + issueRefs(plan.draft.sources));
+      failed = true;
+    }
+  }
+  if (failed) process.exitCode = 1;
+}
+
+/**
+ * PR のマージ待ち時間を所見に添え、同じ PR の取得結果を集計中に再利用する。
+ * @param slug - origin のリポジトリ
+ * @param issue - 集計期間内の所見
+ * @param mergeTimes - PR 番号ごとの取得結果。測れなかった結果も保持する
+ * @returns 待ち時間を測れた場合は待ち時間付きの所見
+ */
+function withMeasuredMergeWait(
+  slug: string,
+  issue: FeedbackIssue,
+  mergeTimes: Map<number, number | undefined>,
+): FeedbackIssue {
+  const pr = issue.observation.pr;
+  if (pr === undefined || !Number.isSafeInteger(pr) || pr <= 0) return issue;
+  if (!mergeTimes.has(pr)) mergeTimes.set(pr, measureMergeWait(slug, pr));
+  const mergeWait = mergeTimes.get(pr);
+  return mergeWait === undefined ? issue : { ...issue, mergeWait };
+}
+
+/**
+ * 遡及評価に使う所見と、表示期間内の所見を集める。
+ * @param slug - origin のリポジトリ
+ * @param raw - 取得を完了した所見の履歴
+ * @param period - レポートの集計期間
+ * @returns 全所見、期間中の所見、観測を読めなかった件数
+ */
+function collectFeedback(
+  slug: string,
+  raw: Extract<ReturnType<typeof fetchWeeklyHistory>, { complete: true }>["issues"],
+  period: ReturnType<typeof resolvePeriod>,
+) {
   // 検討課題は期間内に投稿された所見を使う。測り直しには週初より前の着地や再発、
   // 期間末までに閉じて後日届いた窓も要るため、取得した全件を渡す。
   const all: FeedbackIssue[] = [];
   const inPeriod: FeedbackIssue[] = [];
   let unparsed = 0;
+  const mergeTimes = new Map<number, number | undefined>();
 
   for (const item of raw) {
     const observation = parseObservation(item.body);
@@ -520,22 +760,85 @@ function main(): void {
     }
 
     const createdAt = toEpochSec(item.createdAt);
+    const resolvedAt = toEpochSec(item.closedAt);
     const issue: FeedbackIssue = {
       number: item.number,
       labels: item.labels.nodes.map((label) => label.name),
       observation,
       sections: parseIssueSections(item.body),
       ...(createdAt === undefined ? {} : { createdAt }),
-      ...(toEpochSec(item.closedAt) === undefined ? {} : { resolvedAt: toEpochSec(item.closedAt) }),
+      ...(resolvedAt === undefined ? {} : { resolvedAt }),
       completed: item.stateReason === "COMPLETED",
     };
 
     all.push(issue);
 
     if (createdAt !== undefined && withinPeriod(createdAt, period)) {
-      inPeriod.push(issue);
+      inPeriod.push(withMeasuredMergeWait(slug, issue, mergeTimes));
     }
   }
+
+  return { all, inPeriod, unparsed };
+}
+
+/**
+ * 専用 Issue の担当窓の計測値を集約して表示する。
+ * @param slug - origin のリポジトリ
+ * @param period - 窓の終了時刻を照合する集計期間
+ */
+function reportWorkerFeedback(slug: string, period: ReturnType<typeof resolvePeriod>): void {
+  const sink = findWorkerSink(slug, gh);
+  if (sink.kind === "found") {
+    try {
+      const worker = countWorkerObservations(fetchWorkerObservations(slug, sink.issue, gh), period);
+      console.log(
+        `担当窓: ${worker.windows} 件 / 道具を計測した窓: ${worker.measured} 件 / 呼び出し: ${worker.toolCalls} 回 / 失敗: ${worker.failures} 回 / 中断: ${worker.interrupts} 回`,
+      );
+    } catch {
+      console.error("担当窓: 専用 Issue のコメントを確認できず、集計を保留しました");
+      process.exitCode = 1;
+    }
+  } else {
+    const reasons = {
+      missing: "専用 Issue がありません",
+      ambiguous: "該当する専用 Issue が複数あります",
+      unavailable: "専用 Issue の一覧を確認できません",
+    };
+    console.error(`担当窓: ${reasons[sink.kind]}。集計を保留しました`);
+    if (sink.kind !== "missing") process.exitCode = 1;
+  }
+}
+
+/**
+ * 期間内の所見を集計して報告し、指定があれば関心へ畳む。
+ *
+ * @throws 送出先を導けないとき、期間の指定が読めないとき
+ */
+function main(): void {
+  const options = readOptions();
+  const draftPrompt = options["draft-prompt"];
+  const publish = options["publish-drafts"];
+  if (draftPrompt || publish) {
+    if (options.consolidate || (draftPrompt && publish)) {
+      throw new Error("統合案の提示・起票・手動統合は個別に指定してください");
+    }
+    const slug = repoSlug();
+    if (draftPrompt) writeProposalPrompt(slug);
+    else publishDrafts(slug);
+    return;
+  }
+  const asked = askedPeriod(options);
+  const period = resolvePeriod(asked.from, asked.to, Math.floor(Date.now() / 1000));
+  const slug = repoSlug();
+  const history = fetchWeeklyHistory(slug, gh);
+  if (!history.complete) {
+    console.log(history.diagnostic);
+    process.exitCode = 1;
+    return;
+  }
+  const raw = history.issues;
+
+  const { all, inPeriod, unparsed } = collectFeedback(slug, raw, period);
 
   for (const line of reportWeekly({
     period,
@@ -547,6 +850,8 @@ function main(): void {
   })) {
     console.log(line);
   }
+
+  reportWorkerFeedback(slug, period);
 
   // 畳み込みは明示したときだけ走らせる。既定を読むだけに保つのは、issue を作って閉じる副作用が
   // 既定に入ると、意図しない畳み込みが起きたときに気づく人がいないため。

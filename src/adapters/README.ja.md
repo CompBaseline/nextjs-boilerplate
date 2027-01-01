@@ -378,7 +378,9 @@ event の採番も、誰に何を配るかも持ちません。
 
 | 置き場 | 持つもの |
 | --- | --- |
-| `client/stream/subscription.ts` | 購読 1 本の状態機械。発券・接続・張り直し・打ち切りの分岐 |
+| `client/stream/subscription.ts` | 購読 1 本を動かす。発券し、接続と待機を持ち、`connection.ts` が決めたことを行う |
+| `client/stream/connection.ts` | 購読 1 本の状態機械。発券・接続・張り直し・打ち切りの分岐 |
+| `client/stream/reading.ts` | 届いた物を渡し、正本を取り直す決まり |
 | `client/stream/ordering.ts` | 到達順の乱れを直すウィンドウと、流した位置の記憶 |
 | `client/stream/backoff.ts` | 張り直しまでの待ち時間 |
 | `client/stream/envelope.ts` | エンベロープと制御指示の読み取り。**本文の形は持たない** |

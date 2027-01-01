@@ -7,14 +7,15 @@ import { reserve, sendRecorded } from "@/adapters/server/submission-record/submi
 import {
   COUPON_BULK_ISSUE,
   endSubmission,
+  ROLE_REFUSED,
   readContext,
   readTicket,
   reserveAgain,
   stopFor,
   toReserveReply,
+  toRoleRefused,
   toSendReply,
   UNREADABLE,
-  withoutView,
 } from "@/app/recorded-submission";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -132,7 +133,7 @@ export async function sendBulkIssueAction(
 
   const reply = toSendReply(result, BULK_ISSUE_CONFLICT, ADMIN_BULK_ISSUE_PATH);
 
-  return refusal === null ? reply : withoutView(reply);
+  return refusal === null ? reply : toRoleRefused(reply);
 }
 
 /**
@@ -150,7 +151,7 @@ export async function endBulkIssueAction(
   if (stopped !== null) return stopped;
 
   const refusal = await refusalOf(ADMIN_BULK_ISSUE_PATH);
-  if (refusal !== null) return UNREADABLE;
+  if (refusal !== null) return ROLE_REFUSED;
 
   return endSubmission(COUPON_BULK_ISSUE, person, refs, ADMIN_BULK_ISSUE_PATH);
 }

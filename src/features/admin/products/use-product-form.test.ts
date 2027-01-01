@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 import { act, renderHook } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 
@@ -52,6 +53,31 @@ function renderForm(
 }
 
 describe("useProductForm", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    const initialProps: ProductFormState = idleActionState();
+    const { rerender } = renderHook(
+      (state: ProductFormState) =>
+        useProductForm({
+          initialValues: emptyProductValues(),
+          maxUploadBytes: 4 * 1024 * 1024,
+          state,
+          uploadAction: upload,
+          withQuantity: true,
+        }),
+      {
+        initialProps,
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(UnsavedChangesGuard, null, createElement(wrapper, null, children)),
+      },
+    );
+    expect(countRefusals()).toBe(0);
+
+    rerender(REFUSED_FOR_VIEWER);
+
+    expect(countRefusals()).toBe(1);
+  });
+
   // ----- 正常系 -----
   it("値・画像・弾いた理由をひとまとまりで返す", () => {
     const { result } = renderForm();

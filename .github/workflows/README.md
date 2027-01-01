@@ -496,6 +496,13 @@ README moves with the workflows, so the movement never reaches the definitions
 - [0076](../../docs/adr/0076-inspection-declaration-discipline.md) — report a gate as it reported itself; never through a filter that classifies by vocabulary
 - [0080](../../docs/adr/0080-agent-environment-loop.md) — the re-measurement step and what the loop may read
 
+### Closed Loop Weekly
+
+The scheduled workflow reports the last completed JST week and proposes integration issues from public Feedback Issues.
+Manual dispatch produces the report by default. Turn on `create_drafts` to request proposals as well. The proposal job
+uses the optional `CLAUDE_CODE_TOKEN`. Its GitHub token can only read. A separate publisher verifies the proposal and
+uses `issues: write` to create issues. Source issues remain open. Scheduled failures and cancellations use the shared notification workflow.
+
 ## Optional AI Jobs
 
 Call [`run-ai-agent.yaml`](run-ai-agent.yaml) from a job in this repository. It accepts a prompt,

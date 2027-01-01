@@ -2,6 +2,7 @@
 
 import { createContext, useActionState, useContext } from "react";
 
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { useViewerValue } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
 import { hasOpenSubmission } from "@/model/open-submission";
@@ -63,6 +64,7 @@ export function useCartRowOperation(
     idleActionState(),
     shared ? operation.resultPath : undefined,
   );
+  useRefusedResultRecheck(state);
 
   return [
     state.productId === undefined || state.productId === productId ? state : idleActionState(),

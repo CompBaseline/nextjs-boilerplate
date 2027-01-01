@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 import type { InquiryConversationEvent } from "@/adapters/client/api/inquiries";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
-import type { StreamState } from "@/adapters/client/stream/subscription";
+import type { StreamState } from "@/adapters/client/stream/connection";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
 import {
   type HeldFixture,
@@ -169,6 +169,23 @@ describe("InquiryConversation", () => {
     expect(window.location.search).toBe("?from=1");
     expect(resume).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "以前のやり取りを読む" })).not.toBeInTheDocument();
+  });
+
+  it("書きかけがあるまま以前の分を足しても、書きかけを残し、その後に届いた分も並べる", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    fetchEarlierMessages.mockResolvedValue(MESSAGES.slice(0, 2));
+    render(<InquiryConversation history={LATEST_HISTORY} seat={SEAT} />, { wrapper: Tab });
+    const field = screen.getByLabelText("お問い合わせ内容");
+    await userEvent.type(field, "届いていますか");
+
+    await readEarlier();
+    expect(await screen.findByText(MESSAGES[0]?.body ?? "")).toBeVisible();
+    expect(lastOptions().enabled).toBe(true);
+    act(() => lastOptions().onEvents([eventFor(5, "発送しました。")], false));
+
+    expect(screen.getByText("発送しました。")).toBeVisible();
+    expect(screen.getByLabelText("お問い合わせ内容")).toBe(field);
+    expect(field).toHaveValue("届いていますか");
   });
 
   it("前からの分と以前の分は読み上げる枠の外に、届いた分は枠の中に置き、取り直しても作り直さない", async () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "../lib/test";
-import { loadBands, loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
+import { breakpointWidth, loadBands, loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 
 /**
  * 帯ごとの出し分け（`docs/rules.md#layout`）。
@@ -15,7 +15,7 @@ import { loadBands, loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 const SIDE_RAIL = "絞り込み条件";
 
 /** 脇の領域を出してよい下限。 */
-const RAIL_MIN_WIDTH = loadBreakpoints().get("lg") as number;
+const RAIL_MIN_WIDTH = breakpointWidth(loadBreakpoints(), "lg");
 
 for (const band of loadBands()) {
   test.describe(band.name, () => {

@@ -12,14 +12,15 @@ import { reserve, sendRecorded } from "@/adapters/server/submission-record/submi
 import {
   COUPON_ISSUE,
   endSubmission,
+  ROLE_REFUSED,
   readContext,
   readTicket,
   reserveAgain,
   stopFor,
   toReserveReply,
+  toRoleRefused,
   toSendReply,
   UNREADABLE,
-  withoutView,
 } from "@/app/recorded-submission";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
@@ -178,7 +179,7 @@ async function rereadRecipient(recipient: UserId, screenPath: string): Promise<R
 
     return findAppError(error)?.kind === ErrorKind.NOT_FOUND
       ? { kind: "absent" }
-      : { kind: "unreadable" };
+      : { kind: "unreadable", failure: actionStateFromError(error) };
   }
 }
 
@@ -287,7 +288,7 @@ export async function sendIssueAction(
 
   const reply = toSendReply(result, ISSUE_CONFLICT, screenPath);
 
-  return refusal === null ? reply : withoutView(reply);
+  return refusal === null ? reply : toRoleRefused(reply);
 }
 
 /**
@@ -308,7 +309,7 @@ export async function endIssueAction(
   if (stopped !== null) return stopped;
 
   const refusal = await refusalOf(screenPath);
-  if (refusal !== null) return UNREADABLE;
+  if (refusal !== null) return ROLE_REFUSED;
 
   return endSubmission(COUPON_ISSUE, person, refs, screenPath);
 }

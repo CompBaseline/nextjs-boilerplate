@@ -7,6 +7,7 @@ import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedba
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
 import { FieldGroup, FieldLegend, FieldSet } from "@/components/design-system/form/field/field";
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { useToast } from "@/components/shell/toaster/toaster";
 import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { idleActionState } from "@/model/action-state";
@@ -51,6 +52,7 @@ export function ProfileForm({ prefectures, profile }: ProfileFormProps) {
   const announced = useRef(state);
   const fields = useProfileFields(profile, state);
   const address = useAddressField(fields);
+  useRefusedResultRecheck(state);
 
   useEffect(() => {
     if (state.status === "success" && announced.current !== state) {
