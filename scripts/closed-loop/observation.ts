@@ -183,8 +183,7 @@ function readPhaseLine(
 
   if (nested[1] === "target") {
     return {
-      phase:
-        value && /^(?:issue|pr):[1-9][0-9]{0,9}$/.test(value) ? { ...phase, target: value } : {},
+      phase: value && /^(?:issue|pr):[1-9]\d{0,9}$/.test(value) ? { ...phase, target: value } : {},
       done: null,
     };
   }

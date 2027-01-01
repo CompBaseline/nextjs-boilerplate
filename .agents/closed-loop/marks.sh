@@ -419,10 +419,9 @@ prepare_direct() {
   fi
   acquire_lock || unattributed "${operation}" lock-timeout
   read_window || unattributed "${operation}" invalid-pointer
-  if [ "${operation}" = --phase-target ] && [ "${target:-}" = none ]; then
-    if [ -z "${current}" ] || is_window_closed "${current}"; then
-      exit 0
-    fi
+  if [ "${operation}" = --phase-target ] && [ "${target:-}" = none ] &&
+    { [ -z "${current}" ] || is_window_closed "${current}"; }; then
+    exit 0
   fi
   if [ -n "${current}" ]; then
     [ "${operation}" != --window ] && is_window_closed "${current}" || return 0
@@ -575,9 +574,11 @@ case "${1:-}" in
       issue:3 | pr:3)
         case "$3" in
           ''|0*|*[!0-9]*) usage >&2; exit 2 ;;
+          *)
+            [ "${#3}" -le 10 ] || exit 2
+            target="$2:$3"
+            ;;
         esac
-        [ "${#3}" -le 10 ] || exit 2
-        target="$2:$3"
         ;;
       *)
         usage >&2

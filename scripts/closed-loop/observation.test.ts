@@ -108,6 +108,21 @@ describe("parseObservation", () => {
     }
   });
 
+  it("秒数が空欄の区間は読み戻さない", () => {
+    const block = [
+      "```yaml closed-loop",
+      "windowId: w1-x",
+      "phases:",
+      "  - from: implStartedAt",
+      "    to: commitAt",
+      "    target: issue:21",
+      "    sec: ",
+      "```",
+    ].join("\n");
+
+    expect(parseObservation(block)?.phases).toEqual([]);
+  });
+
   it("Codex の観測元を保持し、未計測の失敗数を書かない", () => {
     const observation = {
       ...toObservation(WINDOW, undefined),

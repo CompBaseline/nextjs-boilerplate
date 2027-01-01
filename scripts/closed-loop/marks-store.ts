@@ -94,7 +94,7 @@ export function collectWindows(
             marks[name] = epochs;
           }
           for (const line of raw.split("\n")) {
-            const epochAndTarget = /^(\d+) ((?:issue|pr):[1-9][0-9]{0,9})$/.exec(line.trim());
+            const epochAndTarget = /^(\d+) ((?:issue|pr):[1-9]\d{0,9})$/.exec(line.trim());
             const epoch = epochAndTarget?.[1];
             const target = epochAndTarget?.[2];
             if (epoch === undefined || target === undefined) continue;
