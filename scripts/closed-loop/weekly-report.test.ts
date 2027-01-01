@@ -125,7 +125,7 @@ describe("reportWeekly", () => {
     const lines = reportOf([issueOf(1)], { waiting: [1, 2] });
 
     expect(lines).toContain(
-      "PR 公開からマージまでの経過時間が、ほかの観測区間の合計を上回る窓: #1 #2",
+      "PR 公開からマージまでの経過時間が、PR 公開前の観測区間の合計を上回る窓: #1 #2",
     );
     expect(lines).toContain("  レビューからマージまでの進め方を確認する目安");
   });
@@ -139,6 +139,7 @@ describe("reportWeekly", () => {
           interrupts: 3,
           phases: [{ from: "prOpenedAt", to: "mergedAt", sec: 600 }],
         }),
+        mergeWait: 600,
       }),
     ]);
 

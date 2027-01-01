@@ -7,6 +7,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { INTEGRATION_LABEL } from "../../closed-loop/integration";
 import { FINDING_KINDS, KIND_LABEL_PREFIX } from "../../closed-loop/summarize";
+import { WORKER_SINK_LABEL } from "../../closed-loop/worker-feedback";
 import { listFilesRecursive, readUtf8File, toRelativePath } from "../lib/file-utils";
 import { stripMarkers } from "../lib/markers";
 import { ROOT_DIR } from "../lib/runtime";
@@ -57,7 +58,7 @@ function closedLoopSurface(read: (relativePath: string) => string) {
       (file) => read(file).match(/closed-loop\/send\.sh\\" --hook/g)?.length,
     ),
     weekly: read(".github/workflows/closed-loop-weekly.yaml").match(
-      /pnpm exec tsx scripts\/closed-loop\/weekly(?: --[a-z]+)*/g,
+      /pnpm exec tsx scripts\/closed-loop\/weekly --[a-z]+(?:-[a-z]+)*/g,
     ),
     labels: labels
       .map(({ name }) => name)
@@ -224,10 +225,15 @@ describe("BOILERPLATE_ONLY_MARKER", () => {
         "closed-loop-weekly-consolidate",
       ],
       hooks: [1, 1],
-      weekly: ["pnpm exec tsx scripts/closed-loop/weekly --event"],
+      weekly: [
+        "pnpm exec tsx scripts/closed-loop/weekly --event",
+        "pnpm exec tsx scripts/closed-loop/weekly --draft-prompt",
+        "pnpm exec tsx scripts/closed-loop/weekly --publish-drafts",
+      ],
       labels: [
         "feedback",
         INTEGRATION_LABEL,
+        WORKER_SINK_LABEL,
         ...FINDING_KINDS.map((kind) => `${KIND_LABEL_PREFIX}${kind}`),
       ].sort(),
       guides: [guide, guide],

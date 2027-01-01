@@ -32,7 +32,8 @@ export type IssueMatches = {
 };
 
 export type DeliveryAction =
-  | { readonly kind: "recover"; readonly issue: number }
+  | { readonly kind: "recover"; readonly issue: number; readonly workerObservation?: true }
+  | { readonly kind: "worker-comment"; readonly issue: number }
   | { readonly kind: "hold" }
   | { readonly kind: "create" };
 

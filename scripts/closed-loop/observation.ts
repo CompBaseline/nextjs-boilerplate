@@ -25,6 +25,7 @@ type ObservedPhase = {
 export type Observation = {
   readonly windowId: string;
   readonly client?: "codex";
+  readonly pr?: number;
   readonly openedAt: number | null;
   readonly closedAt: number | null;
   readonly phases: readonly ObservedPhase[];
@@ -106,6 +107,7 @@ export function renderObservation(observation: Observation): string {
   }
 
   for (const [key, value] of [
+    ["pr", observation.pr],
     ["humanPrompts", observation.humanPrompts],
     ["toolCalls", observation.toolCalls],
     ["toolFailures", observation.toolFailures],
@@ -258,6 +260,7 @@ export function parseObservation(body: string): Observation | undefined {
     openedAt: numberOf(scalars.get("openedAt")) ?? null,
     closedAt: numberOf(scalars.get("closedAt")) ?? null,
     phases,
+    ...defined("pr", numberOf(scalars.get("pr"))),
     ...defined("humanPrompts", numberOf(scalars.get("humanPrompts"))),
     ...defined("toolCalls", numberOf(scalars.get("toolCalls"))),
     ...defined("toolFailures", numberOf(scalars.get("toolFailures"))),

@@ -25,7 +25,9 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH='' cd -- "${SCRIPT_DIR}/../.." && pwd)
-LOOP_DIR="${REPO_ROOT}/tmp/closed-loop"
+LOCAL_LOOP_DIR="${REPO_ROOT}/tmp/closed-loop"
+LOOP_DIR="${LOCAL_LOOP_DIR}"
+worker=0
 CURRENT_FILE="${LOOP_DIR}/current"
 session_id=""
 session_client=""
@@ -175,6 +177,10 @@ usage() {
   marks.sh --names    書ける打刻の名前を出す
   marks.sh --feedback-note
                       現在の Codex の窓に標準入力の所見を保存する
+  marks.sh --worker-start              担当窓を開始し ID を出す
+  marks.sh --worker-note <window-id>    担当窓の所見を標準入力から保存する
+  marks.sh --worker-pr <window-id> <pr> 担当窓に PR 番号を記録する
+  marks.sh --worker-finish <window-id>  担当窓を閉じる
   marks.sh --hook <event>
                       hook から呼ばれる。<event> は次のいずれか:
                         session-start  `source` が窓を終わらせるものなら回す。でなければ続ける
@@ -212,6 +218,9 @@ open_window_locked() {
   mkdir -p "${LOOP_DIR}/marks" && mkdir "${draft}" 2>/dev/null || return 1
   stamp_held "${draft}/openedAt" || return 1
   record_session_source "${draft}" || return 1
+  if [ "${worker}" -eq 1 ]; then
+    publish_held "${draft}/worker-root" "${REPO_ROOT}" || return 1
+  fi
   publish_held "${CURRENT_FILE}" "${id}" || return 1
   mv "${draft}" "${LOOP_DIR}/marks/${id}" 2>/dev/null || return 1
   printf '%s' "${id}"
@@ -246,9 +255,49 @@ select_session() {
     *) session_id=$1 ;;
   esac
   session_client=$2
-  CURRENT_FILE="${LOOP_DIR}/current.${session_client}.${session_id}"
-  LOCK_DIR="${LOOP_DIR}/.rotate.${session_client}.${session_id}.slot"
-  LEGACY_LOCK_DIR="${LOOP_DIR}/.rotate.${session_client}.${session_id}.lock"
+  worker_selector="${LOCAL_LOOP_DIR}/worker.${session_client}.${session_id}"
+  if [ -f "${worker_selector}" ]; then
+    select_worker_storage || return 1
+  else
+    select_session_paths
+  fi
+}
+
+resolve_worker_storage() {
+  common=$(git -C "${REPO_ROOT}" rev-parse --path-format=absolute --git-common-dir) || return 1
+  slug=$(git -C "${REPO_ROOT}" remote get-url origin | normalize_origin) || return 1
+  pushed=$(git -C "${REPO_ROOT}" remote get-url --push --all origin | normalize_origin) || return 1
+  [ "${slug}" = "${pushed}" ] || return 1
+  if [ -f "${worker_selector}" ] && [ "$(cat "${worker_selector}")" != "${slug}" ]; then
+    return 1
+  fi
+}
+
+select_worker_storage() {
+  resolve_worker_storage || return 1
+  LOOP_DIR="${common}/closed-loop-workers/${slug}/tmp/closed-loop"
+  scope=$(printf '%s' "${REPO_ROOT}" | git -C "${REPO_ROOT}" hash-object --stdin) || return 1
+  worker=1
+  select_session_paths
+}
+
+normalize_origin() {
+  node -e '
+    const raw = require("node:fs").readFileSync(0, "utf8").trim();
+    const match = /^(?:https:\/\/github\.com(?::443)?\/|git@github\.com:|ssh:\/\/git@github\.com(?::22)?\/|ssh:\/\/git@ssh\.github\.com:443\/)([A-Za-z0-9-]+\/[A-Za-z0-9_.-]+?)((?:\.git)?\/?$)/i.exec(raw);
+    if (!match || /\/\.{1,2}(?:\.git)?\/?$/i.test(raw)) process.exit(1);
+    process.stdout.write(match[1].toLowerCase());
+  '
+}
+
+select_session_paths() {
+  session_key="${session_client}.${session_id}"
+  if [ "${worker}" -eq 1 ]; then
+    session_key="${scope}.${session_key}"
+  fi
+  CURRENT_FILE="${LOOP_DIR}/current.${session_key}"
+  LOCK_DIR="${LOOP_DIR}/.rotate.${session_key}.slot"
+  LEGACY_LOCK_DIR="${LOOP_DIR}/.rotate.${session_key}.lock"
 }
 
 record_session_source() {
@@ -310,8 +359,10 @@ unattributed() {
     printf '%s %s %s\n' "$(date +%s)" "${mark_name}" "${reason}" >>"${LOOP_DIR}/unattributed.log" || :
   fi
   (printf '打刻していません: %s (%s)\n' "${mark_name}" "${reason}" >&2) || :
-  [ "${mark_name}" != --feedback-note ] || exit 1
-  exit 0
+  case "${mark_name}" in
+    --worker-* | --feedback-note) exit 1 ;;
+    *) exit 0 ;;
+  esac
 }
 
 select_direct_session() {
@@ -344,6 +395,7 @@ read_window() {
 save_feedback_note() {
   CLOSED_LOOP_CODEX=1
   select_direct_session --feedback-note
+  [ "${worker}" -eq 0 ] || unattributed --feedback-note worker-window
   read_window || unattributed --feedback-note invalid-pointer
   [ -n "${current}" ] && ! is_window_closed "${current}" ||
     unattributed --feedback-note no-open-window
@@ -388,6 +440,7 @@ prepare_direct() {
     [ "${operation}" != --window ] && is_window_closed "${current}" || return 0
     [ "${operation}" != closedAt ] || exit 0
   fi
+  [ "${worker}" -eq 0 ] || unattributed "${operation}" worker-window-closed
   current=$(open_window_locked) || unattributed "${operation}" open-failed
   [ "${operation}" != openedAt ] || exit 0
 }
@@ -418,14 +471,20 @@ EOF
 
   case "${hook_event}:${action}" in
     session-end:*) close_window || : ;;
-    session-start:clear|pre-compact:manual) open_window_locked >/dev/null || : ;;
+    session-start:clear|pre-compact:manual)
+      if [ "${worker}" -eq 1 ]; then
+        close_window || :
+      else
+        open_window_locked >/dev/null || :
+      fi
+      ;;
     session-start:startup|session-start:resume)
-      if [ -z "${current}" ] || is_window_closed "${current}"; then
+      if [ "${worker}" -eq 0 ] && { [ -z "${current}" ] || is_window_closed "${current}"; }; then
         open_window_locked >/dev/null || :
       fi
       ;;
     session-start:*)
-      if [ -z "${current}" ] || { [ "${session_client}" = "codex" ] && is_window_closed "${current}"; }; then
+      if [ "${worker}" -eq 0 ] && { [ -z "${current}" ] || { [ "${session_client}" = "codex" ] && is_window_closed "${current}"; }; }; then
         open_window_locked >/dev/null || :
       fi
       ;;
@@ -434,7 +493,82 @@ EOF
   release_lock
 }
 
+read_bound_source() {
+  bound_window=$1
+  [ -n "$bound_window" ] || return 0
+  source="${LOOP_DIR}/marks/$bound_window/${session_client}"
+  [ -f "${source}" ] || return 0
+  {
+    IFS= read -r bound || return 0
+    if [ "${bound}" = "${session_id}" ]; then
+      IFS= read -r transcript_path || :
+    fi
+  } <"${source}"
+}
+
+worker_task() {
+  operation=$1
+  target_window=${2:-}
+  pr_number=${3:-}
+  select_direct_session "${operation}"
+  [ -n "${session_id}" ] || return 1
+  umask 077
+
+  if [ "${operation}" = --worker-start ] && [ "${worker}" -eq 0 ]; then
+    mkdir -p "${LOCAL_LOOP_DIR}" && acquire_lock || return 1
+    resolve_worker_storage || return 1
+    previous=$(current_window_unsafe) || previous=''
+    read_bound_source "${previous}"
+    close_window || return 1
+    publish_held "${worker_selector}" "${slug}" || return 1
+    release_lock
+    select_worker_storage || return 1
+  fi
+
+  [ "${worker}" -eq 1 ] || return 1
+  mkdir -p "${LOOP_DIR}" && acquire_lock || return 1
+  current=$(current_window_unsafe) || current=''
+  if [ "${operation}" = --worker-start ]; then
+    if [ -z "${current}" ] || is_window_closed "${current}"; then
+      read_bound_source "${current}"
+      current=$(open_window_locked) || return 1
+    fi
+    printf '%s\n' "${current}"
+    return 0
+  fi
+
+  [ -n "${current}" ] && [ "${current}" = "$target_window" ] || return 1
+  if [ "${operation}" = --worker-finish ]; then
+    close_window || return 1
+    mv "${worker_selector}" "${worker_selector}.finished"
+    return
+  fi
+
+  ! is_window_closed "${current}" || return 1
+  if [ "${operation}" = --worker-pr ]; then
+    case "$pr_number" in
+      ''|0*|*[!0-9]*) return 1 ;;
+      *) publish_held "${LOOP_DIR}/marks/${current}/worker-pr" "$pr_number"; return ;;
+    esac
+  fi
+  note="${LOCK_HELD}/next.${lock_owner}"
+  head -c 4097 >"${note}" || return 1
+  [ "$(wc -c <"${note}")" -le 4096 ] || return 1
+  mv "${note}" "${LOOP_DIR}/marks/${current}/worker-note"
+}
+
 case "${1:-}" in
+  --worker-start | --worker-note | --worker-pr | --worker-finish)
+    case "$1:$#" in
+      --worker-start:1 | --worker-note:2 | --worker-pr:3 | --worker-finish:2)
+        if ! worker_task "$@"; then
+          printf '%s\n' '担当窓を操作できません。セッション、窓 ID、所見のサイズを確認してください。' >&2
+          exit 1
+        fi
+        ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    ;;
   -h | --help)
     usage
     ;;

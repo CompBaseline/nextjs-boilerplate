@@ -20,6 +20,13 @@ function closedWindow(id: string): WindowMarks {
 }
 
 describe("selectSendWindows", () => {
+  it("段階打刻がなくても閉じた担当窓を選ぶ", () => {
+    const window = { ...windowOf("w1", { openedAt: [0], closedAt: [20] }), worker: {} };
+    const measure = vi.fn(() => ({ observation: {} }));
+    expect(selectSendWindows([window], { entries: [] }, measure).pending).toEqual([{ window }]);
+    expect(measure).not.toHaveBeenCalled();
+  });
+
   it("段階未打刻でも失敗または中断を観測した窓を選ぶ", () => {
     const marks = { openedAt: [0], closedAt: [20] };
     const staged = closedWindow("staged");
@@ -141,6 +148,21 @@ describe("selectSendWindows", () => {
 });
 
 describe("parseSent", () => {
+  it("同じ計測専用 Issue への別々の担当窓を索引に残す", () => {
+    const published = { windowId: "w1", issue: 7, workerObservation: true, sentAt: 100 };
+    const next = { ...published, windowId: "w2" };
+    const result = parseSent({ entries: [published, next] });
+    expect(result.entries).toEqual([published, next]);
+    expect(occupantOf(result, { issue: 7 })).toBeUndefined();
+    expect(
+      occupantOf(parseSent({ entries: [{ ...next, workerObservation: undefined }] }), {
+        issue: 7,
+        workerObservation: true,
+      }),
+    ).toBeUndefined();
+    expect(() => parseSent({ entries: [{ ...next, workerObservation: false }] })).toThrow();
+  });
+
   // ----- 正常系 -----
   it("項目を読む", () => {
     const index = parseSent({ entries: [{ windowId: "w1", issue: 7, sentAt: 100 }] });

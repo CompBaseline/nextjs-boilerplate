@@ -13,6 +13,7 @@ type TranscriptSource = {
 export type ClosedLoopWindow = WindowMarks & {
   readonly codex?: TranscriptSource;
   readonly claude?: TranscriptSource;
+  readonly worker?: { readonly note: string | null; readonly pr: number | null };
 };
 
 /** 打刻の読み手。実物の fs か、試験の作り物か。 */
@@ -93,15 +94,24 @@ export function collectWindows(
           }
         }
 
+        const workerRoot = reader.readMark(root, id, "worker-root")?.trimEnd();
+        const worker =
+          workerRoot === undefined
+            ? undefined
+            : {
+                note: reader.readMark(root, id, "worker-note"),
+                pr: toEpochs(reader.readMark(root, id, "worker-pr") ?? "")[0] ?? null,
+              };
+        const window = { id, marks, ...(worker === undefined ? {} : { worker }) };
         const codex = reader.readMark(root, id, "codex");
         const client = codex === null ? "claude" : "codex";
         const source = codex ?? reader.readMark(root, id, client);
-        if (source === null) return { id, marks };
+        if (source === null) return window;
 
         const newline = source.indexOf("\n");
         const sessionId = newline < 0 ? source : source.slice(0, newline);
         const transcriptPath = newline < 0 ? "" : source.slice(newline + 1).trimEnd();
-        return { id, marks, [client]: { sessionId, transcriptPath, root } };
+        return { ...window, [client]: { sessionId, transcriptPath, root: workerRoot ?? root } };
       }),
     )
     .sort((a, b) => a.id.localeCompare(b.id));
