@@ -2,7 +2,7 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { Activity, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { PersonalWatch } from "@/components/personal-content";
@@ -345,6 +345,74 @@ describe("AddToCartButton", () => {
 
     expect(await screen.findByText("カートに追加できませんでした")).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent(PRODUCT_NAME);
+  });
+
+  it("同じ商品が並んでいて、後から押した方が入ると、先に押した方の理由を下げ、フォーカスは動かさない", async () => {
+    addToCartAction.mockResolvedValueOnce(failedAddition("先の失敗"));
+    render(
+      <AddToCartMemoryProvider>
+        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+      </AddToCartMemoryProvider>,
+    );
+    const [first, second] = screen.getAllByRole("button", { name: "カートに追加" });
+    await userEvent.click(first as HTMLElement);
+    expect(await screen.findByText("先の失敗")).toBeVisible();
+
+    await userEvent.click(second as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(second).toHaveFocus();
+  });
+
+  it("同じ商品が並んでいて、後から押した方も失敗すると、押した方に新しい理由を出し、前の理由も残す", async () => {
+    addToCartAction.mockResolvedValueOnce(failedAddition("先の失敗"));
+    addToCartAction.mockResolvedValueOnce(failedAddition("後の失敗"));
+    render(
+      <AddToCartMemoryProvider>
+        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+      </AddToCartMemoryProvider>,
+    );
+    const [first, second] = screen.getAllByRole("button", { name: "カートに追加" });
+    await userEvent.click(first as HTMLElement);
+    await screen.findByText("先の失敗");
+
+    await userEvent.click(second as HTMLElement);
+
+    expect(await screen.findByText("後の失敗")).toBeVisible();
+    expect(second?.closest("form")).toContainElement(screen.getByText("後の失敗"));
+    expect(first?.closest("form")).toContainElement(screen.getByText("先の失敗"));
+  });
+
+  it("裏に残った画面の失敗は、表の画面から同じ商品が入ると、戻った時に出ない", async () => {
+    addToCartAction.mockResolvedValueOnce(failedAddition("一覧での失敗"));
+    const draw = (isListShown: boolean) => (
+      <AddToCartMemoryProvider>
+        <Activity mode={isListShown ? "visible" : "hidden"}>
+          <AddToCartButton
+            placement="list"
+            productId={PRODUCT_ID}
+            productName={PRODUCT_NAME}
+            stockQuantity={3}
+          />
+        </Activity>
+        {isListShown ? null : (
+          <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+        )}
+      </AddToCartMemoryProvider>
+    );
+    const { rerender } = render(draw(true));
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+    expect(await screen.findByText("一覧での失敗")).toBeVisible();
+
+    rerender(draw(false));
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+    await waitFor(() => expect(addToCartAction).toHaveBeenCalledTimes(2));
+    rerender(draw(true));
+
+    expect(screen.getByRole("button", { name: "カートに追加" })).toBeVisible();
+    expect(screen.queryByText("一覧での失敗")).not.toBeInTheDocument();
   });
 
   it("作り直された後の送信にも、結果の分からない追加の履歴を渡す", async () => {

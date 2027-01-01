@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { useMediaQuery } = vi.hoisted(() => ({ useMediaQuery: vi.fn<() => boolean>() }));
 
@@ -13,6 +13,7 @@ import {
   MAX_OPEN_SUBMISSIONS,
   type SubmissionConclusion,
 } from "@/model/open-submission";
+import { AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 import { useCartStore } from "@/stores/cart-store";
 
@@ -22,6 +23,7 @@ import {
   type AddToCartAnswer,
   AddToCartMemoryProvider,
   useAddToCartMemory,
+  useIsFailureStanding,
   useOpenCartFailures,
 } from "./add-to-cart-memory";
 import { type AddToCartState, isAdditionOpen } from "./form-state";
@@ -31,6 +33,8 @@ const CABLE = { productId: "p-2", productName: "編組ケーブル" };
 const OTHER_PERSON = "person.other-reference-000001";
 const IDLE: AddToCartState = { status: "idle" };
 const SUCCEEDED: AddToCartState = { status: "success", value: undefined };
+const LIST_ROW = Symbol("一覧");
+const DETAIL_ROW = Symbol("詳細");
 
 /** 送信先が、その追加に返す結果を作る。 */
 function resultOf(
@@ -59,7 +63,7 @@ function renderMemory() {
     { wrapper: AddToCartMemoryProvider },
   );
   const start = () => {
-    const addition = result.current.memory?.start(IDLE);
+    const addition = result.current.memory?.start(IDLE, LIST_ROW);
     if (addition === undefined) throw new Error("器に包まれていない");
 
     return addition;
@@ -139,7 +143,7 @@ describe("AddToCartMemoryProvider", () => {
     const { result } = renderMemory();
     const previous = failedAddition("前の理由");
 
-    expect(result.current.memory?.start(previous).previous).toEqual({
+    expect(result.current.memory?.start(previous, LIST_ROW).previous).toEqual({
       ...previous,
       openSubmissions: [],
     });
@@ -399,5 +403,88 @@ describe("useAddToCartMemory", () => {
 describe("useOpenCartFailures", () => {
   it("包まれていなければ空を返す", () => {
     expect(renderHook(useOpenCartFailures).result.current).toEqual([]);
+  });
+});
+
+describe("useIsFailureStanding", () => {
+  const FAILURE = failedAddition("先の失敗");
+
+  /** 一覧のボタンに出ている失敗を、まだ出してよいかを読む。 */
+  function renderStanding() {
+    const { result } = renderHook(
+      () => ({
+        memory: useAddToCartMemory(),
+        isStanding: useIsFailureStanding(LIST_ROW, FAILURE),
+      }),
+      { wrapper: AddToCartMemoryProvider },
+    );
+
+    return {
+      isStanding: () => result.current.isStanding,
+      start: (row: symbol) => result.current.memory?.start(IDLE, row),
+      answer: (addition: Addition | undefined, state: AddToCartState, product = EARPHONE) =>
+        act(async () => addition?.report(answerOf(state, product))),
+    };
+  }
+
+  afterEach(() => {
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom に cookieStore が無い
+    document.cookie = `${AUTH_TURN_COOKIE_NAME}=; max-age=0`;
+  });
+
+  it("包まれていなければ出してよい", () => {
+    const { result } = renderHook(() => useIsFailureStanding(LIST_ROW, FAILURE));
+
+    expect(result.current).toBe(true);
+  });
+
+  it.each([
+    { title: "同じ商品が入れば下げる", state: SUCCEEDED, product: EARPHONE, expected: false },
+    {
+      title: "同じ商品がまた失敗しても残す",
+      state: failedAddition("後の失敗"),
+      product: EARPHONE,
+      expected: true,
+    },
+    { title: "別の商品が入っても残す", state: SUCCEEDED, product: CABLE, expected: true },
+  ])("別のボタンを後から押して、$title", async ({ state, product, expected }) => {
+    const { isStanding, start, answer } = renderStanding();
+    await answer(start(LIST_ROW), FAILURE);
+    expect(isStanding()).toBe(true);
+
+    await answer(start(DETAIL_ROW), state, product);
+
+    expect(isStanding()).toBe(expected);
+  });
+
+  it("先に押した追加が後から入っても残す", async () => {
+    const { isStanding, start, answer } = renderStanding();
+    const earlier = start(DETAIL_ROW);
+    await answer(start(LIST_ROW), FAILURE);
+
+    await answer(earlier, SUCCEEDED);
+
+    expect(isStanding()).toBe(true);
+  });
+
+  it("後に押した追加が入った後に届いた失敗は出す", async () => {
+    const { isStanding, start, answer } = renderStanding();
+    const failing = start(LIST_ROW);
+    await answer(start(DETAIL_ROW), SUCCEEDED);
+
+    await answer(failing, FAILURE);
+
+    expect(isStanding()).toBe(true);
+  });
+
+  it("ログインの印が替わった後の追加が入っても残す", async () => {
+    const { isStanding, start, answer } = renderStanding();
+    await answer(start(LIST_ROW), FAILURE);
+
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom に cookieStore が無い
+    document.cookie = `${AUTH_TURN_COOKIE_NAME}=other`;
+    await answer(start(DETAIL_ROW), SUCCEEDED);
+
+    expect(isStanding()).toBe(true);
   });
 });

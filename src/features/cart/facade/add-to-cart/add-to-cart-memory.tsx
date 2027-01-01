@@ -3,6 +3,7 @@
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState } from "react";
 
 import { useMediaQuery } from "@/capabilities/use-media-query";
+import { readViewerPair } from "@/capabilities/use-viewer-pair";
 import { mediaBelow } from "@/model/breakpoint";
 import { MAX_OPEN_SUBMISSIONS } from "@/model/open-submission";
 import { useCartStore } from "@/stores/cart-store";
@@ -30,8 +31,8 @@ export type Addition = {
 
 /** 追加の始まりと、捨てる失敗を知らせる口。 */
 type AddToCartMemoryControls = {
-  /** 追加を始めることを知らせる。送る直前に呼ぶ。 */
-  readonly start: (previous: AddToCartState) => Addition;
+  /** 追加を始めることを、押したボタンの印を添えて知らせる。送る直前に呼ぶ。 */
+  readonly start: (previous: AddToCartState, row: symbol) => Addition;
   /** 見ている人が替わった失敗を捨てる。 */
   readonly drop: (result: AddToCartState) => void;
 };
@@ -39,6 +40,23 @@ type AddToCartMemoryControls = {
 const AddToCartMemoryContext = createContext<AddToCartMemoryControls | null>(null);
 
 const OpenCartFailuresContext = createContext<readonly AddToCartAnswer[]>([]);
+
+/** ボタン 1 つに最後に届いた失敗。 */
+type StandingFailure = {
+  /** 送信先が返した結果。 */
+  readonly result: AddToCartState;
+  /** 入れようとした商品。 */
+  readonly productId: string;
+  /** 押した順。 */
+  readonly order: number;
+  /** 押したときの、ログインの印の組。 */
+  readonly pair: string;
+};
+
+/** 後の追加で入った物を除いた失敗。押したボタンの印で引く。 */
+type StandingFailures = ReadonlyMap<symbol, StandingFailure>;
+
+const StandingFailuresContext = createContext<StandingFailures | null>(null);
 
 /** カートが、本文へ被せる引き出しで開く幅。`CartHeaderAction` と同じ。 */
 const NARROW = mediaBelow("lg");
@@ -102,6 +120,36 @@ function afterAnswer(
 }
 
 /**
+ * 届いた結果で、ボタンごとの失敗を進める。
+ *
+ * @remarks
+ * 前の失敗を下げるのは、同じ商品を後から押した追加が入ったときだけです。後の追加も失敗なら残します。
+ * 押したボタンが裏の画面にあると、どこにも失敗が出なくなるためです。
+ *
+ * 押したときとログインの印が替わっていれば、別の人の追加かもしれないので下げません。
+ *
+ * @param failures - いま覚えている失敗
+ * @param row - 押したボタンの印
+ * @param arrived - 届いた結果
+ * @returns 進めた後の失敗。変わらなければ、渡された物をそのまま返す
+ */
+function afterArrival(
+  failures: StandingFailures,
+  row: symbol,
+  arrived: StandingFailure,
+): StandingFailures {
+  const { order, pair, productId, result } = arrived;
+  if (result.status === "error") return new Map([...failures, [row, arrived]]);
+
+  const left = [...failures].filter(
+    ([, failure]) =>
+      failure.productId !== productId || failure.pair !== pair || failure.order > order,
+  );
+
+  return left.length === failures.size ? failures : new Map(left);
+}
+
+/**
  * 「カートに追加」の結果を、カートの中身と商品の両方の外で覚えておく器。
  *
  * @remarks
@@ -111,9 +159,11 @@ function afterAnswer(
  * - 結果の分からない追加の履歴。どのボタンから送っても、次の送信に引き継ぎます
  * - カートの引き出しが開いている間に届いた失敗。押したボタンが引き出しの後ろに隠れるので、カートの側へ
  *   渡します。次にカートを開くと、前の失敗は忘れます
+ * - ボタンごとの最後の失敗。同じ商品を後から押した追加が入ると、ほかのボタンの下に残る前の失敗を下げます
  */
 export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
   const [failures, setFailures] = useState<readonly AddToCartAnswer[]>([]);
+  const [standing, setStanding] = useState<StandingFailures>(new Map());
   const lastOrderRef = useRef(0);
   const answeredRef = useRef<Map<string, number>>(new Map());
   const openRef = useRef<OpenAdditions>(new Map());
@@ -121,10 +171,11 @@ export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
   const isNarrowRef = useRef(isNarrow);
   const controls = useMemo<AddToCartMemoryControls>(
     () => ({
-      start: (previous) => {
+      start: (previous, row) => {
         lastOrderRef.current += 1;
         const order = lastOrderRef.current;
         const sent = openRef.current;
+        const pair = readViewerPair();
 
         return {
           previous: { ...previous, openSubmissions: [...sent.keys()] },
@@ -138,6 +189,7 @@ export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
               { productId, order },
               result.openSubmissions ?? [],
             );
+            setStanding((latest) => afterArrival(latest, row, { result, productId, order, pair }));
             if (order < (answeredRef.current.get(productId) ?? 0)) return false;
             answeredRef.current.set(productId, order);
 
@@ -172,7 +224,9 @@ export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
 
   return (
     <AddToCartMemoryContext value={controls}>
-      <OpenCartFailuresContext value={failures}>{children}</OpenCartFailuresContext>
+      <OpenCartFailuresContext value={failures}>
+        <StandingFailuresContext value={standing}>{children}</StandingFailuresContext>
+      </OpenCartFailuresContext>
     </AddToCartMemoryContext>
   );
 }
@@ -193,4 +247,17 @@ export function useAddToCartMemory(): AddToCartMemoryControls | null {
  */
 export function useOpenCartFailures(): readonly AddToCartAnswer[] {
   return use(OpenCartFailuresContext);
+}
+
+/**
+ * ボタンに届いた失敗を、まだ出してよいかを読む。
+ *
+ * @param row - ボタンの印
+ * @param result - ボタンに最後に届いた結果
+ * @returns 同じ商品を後から押した追加が入っていれば false。{@link AddToCartMemoryProvider} に包まれていなければ true
+ */
+export function useIsFailureStanding(row: symbol, result: AddToCartState): boolean {
+  const failures = use(StandingFailuresContext);
+
+  return failures === null || failures.get(row)?.result === result;
 }
