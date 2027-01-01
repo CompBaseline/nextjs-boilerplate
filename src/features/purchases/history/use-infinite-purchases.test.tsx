@@ -2,7 +2,7 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Activity } from "react";
+import { Activity, startTransition, use, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PersonalContent, PersonalWatch } from "@/components/personal-content";
 import { ViewerBoundary } from "@/components/viewer-boundary";
@@ -11,9 +11,8 @@ import { ErrorKind } from "@/errors/error-kind";
 import type { CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
 import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
-import type { ViewerHearing } from "@/model/viewer";
 
-const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn<() => void>() }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
@@ -117,6 +116,8 @@ function pageOf(
   return { items: codes.map(entryOf), nextCursor };
 }
 
+type Page = CursorPage<PurchaseHistoryEntry>;
+
 const PAGE_SIZE = 20;
 const WHOLE: TimeWindow = {};
 
@@ -144,24 +145,27 @@ function Subject({
   );
 }
 
+/** ルーターと同じように、`refresh` が、届くまで待つ描き直しを自分で始める。 */
+function Redrawing({ arrival, initial }: { arrival: Promise<void>; initial: Page }) {
+  const [redraw, setRedraw] = useState<Promise<void> | null>(null);
+  useEffect(() => {
+    refresh.mockImplementation(() => startTransition(() => setRedraw(arrival)));
+  }, [arrival]);
+  if (redraw !== null) use(redraw);
+
+  return <Subject initial={initial} />;
+}
+
 /** 見張られている区画の中に描く。訊いても、答えは得られない。 */
 function renderWatched(initial: CursorPage<PurchaseHistoryEntry>) {
-  const ask = vi.fn();
+  const refuse = vi.fn();
   const watcher = {
     arrive: () => undefined,
     leave: () => undefined,
     reveal: () => true,
     isShown: () => true,
     isConfirmed: () => true,
-    hear: (_id: string, hearing: ViewerHearing) => ({
-      ask: () => {
-        ask();
-        hearing.onAsked(1);
-        hearing.onDropped(1);
-      },
-      look: () => undefined,
-      stop: () => undefined,
-    }),
+    hear: () => ({ ask: () => undefined, refuse, look: () => undefined, stop: () => undefined }),
   };
   render(
     <PersonalWatch views={{ views: new Map(), reasons: new Set() }} watcher={watcher}>
@@ -171,12 +175,12 @@ function renderWatched(initial: CursorPage<PurchaseHistoryEntry>) {
     </PersonalWatch>,
   );
 
-  return ask;
+  return refuse;
 }
 
 beforeEach(() => {
   observers.length = 0;
-  refresh.mockClear();
+  refresh.mockReset();
   fetchPurchaseHistoryPage.mockReset();
   vi.stubGlobal("IntersectionObserver", IntersectionObserverStub);
 });
@@ -310,15 +314,41 @@ describe("useInfinitePurchases", () => {
     expect(screen.getByTestId("codes")).toHaveTextContent("a");
   });
 
-  it("資格情報が切れたら、続きの失敗にせずサーバへ描き直しを頼む", async () => {
+  it("資格情報が切れたらサーバへ描き直しを頼み、描き直す間は読み直しを出さない", async () => {
     fetchPurchaseHistoryPage.mockRejectedValue(createAppError(ErrorKind.UNAUTHENTICATED));
+    let redrawn!: () => void;
+    const arrival = new Promise<void>((resolve) => {
+      redrawn = resolve;
+    });
 
-    render(<Subject initial={pageOf(["a"], "cursor-1")} />);
+    render(<Redrawing arrival={arrival} initial={pageOf(["a"], "cursor-1")} />);
     reachEnd();
 
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
-    expect(screen.getByTestId("status")).not.toHaveTextContent("failed");
+    expect(screen.getByTestId("status")).toHaveTextContent("loading");
     expect(screen.queryByRole("button", { name: "読み直す" })).not.toBeInTheDocument();
+
+    await act(async () => redrawn());
+
+    expect(await screen.findByRole("button", { name: "読み直す" })).toBeVisible();
+  });
+
+  it("資格情報が切れて描き直した後も同じ一覧が残ったら、自分では取り直さず、押せば続きを読める", async () => {
+    vi.stubGlobal("IntersectionObserver", AlwaysVisibleObserverStub);
+    fetchPurchaseHistoryPage
+      .mockRejectedValueOnce(createAppError(ErrorKind.UNAUTHENTICATED))
+      .mockResolvedValue(pageOf(["b"], null));
+
+    render(<Subject initial={pageOf(["a"], "cursor-1")} />);
+
+    const retry = await screen.findByRole("button", { name: "読み直す" });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(fetchPurchaseHistoryPage).toHaveBeenCalledOnce();
+
+    await userEvent.click(retry);
+
+    await waitFor(() => expect(screen.getByTestId("codes")).toHaveTextContent("a,b"));
+    expect(fetchPurchaseHistoryPage).toHaveBeenCalledTimes(2);
   });
 
   it("画面を開いた人が変わったら、読み直しを出さずに案内し、続きを取りに行かない", async () => {
@@ -347,10 +377,10 @@ describe("useInfinitePurchases", () => {
     async (kind) => {
       fetchPurchaseHistoryPage.mockRejectedValue(createAppError(kind));
 
-      const ask = renderWatched(pageOf(["a"], "cursor-1"));
+      const refuse = renderWatched(pageOf(["a"], "cursor-1"));
       reachEnd();
 
-      await waitFor(() => expect(ask).toHaveBeenCalledOnce());
+      await waitFor(() => expect(refuse).toHaveBeenCalledOnce());
       expect(screen.getByTestId("codes")).toHaveTextContent(/^a$/);
       expect(fetchPurchaseHistoryPage).toHaveBeenCalledOnce();
     },
@@ -362,11 +392,11 @@ describe("useInfinitePurchases", () => {
   ])("$title では、いまの人を訊かない", async ({ cause }) => {
     fetchPurchaseHistoryPage.mockRejectedValue(cause);
 
-    const ask = renderWatched(pageOf(["a"], "cursor-1"));
+    const refuse = renderWatched(pageOf(["a"], "cursor-1"));
     reachEnd();
 
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("failed"));
-    expect(ask).not.toHaveBeenCalled();
+    expect(refuse).not.toHaveBeenCalled();
   });
 
   it("読み直すと、同じ鍵で取り直す", async () => {

@@ -32,6 +32,8 @@ export async function POST(request: Request): Promise<Response> {
         return toErrorResponse(ErrorKind.INVALID_ARGUMENT);
       case "person-mismatch":
         return new Response(null, { status: 412 });
+      case "forbidden":
+        return toErrorResponse(ErrorKind.PERMISSION_DENIED);
       default:
         return Response.json(result);
     }

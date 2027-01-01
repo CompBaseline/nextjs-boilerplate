@@ -123,7 +123,7 @@ row as suspended. The result is read in the list itself, so there is no other sc
 | The target or the key was not sent | Treated as something to fix by reopening the screen |
 | The session has expired (401) | Sent to login, with this list as the place to return to |
 | Temporarily not accepted, or any other failure | The catalog's wording for that category |
-| The list cannot be fetched | Only the main content is replaced; the layout shell stays ([0046](../../../../adr/0046-error-handling.md)) |
+| The list cannot be fetched | Only the list is replaced by a failure with a retry; the rest of the screen, the results of suspensions included, stays ([0046](../../../../adr/0046-error-handling.md)) |
 | Insufficient role | Does not appear on this screen, because the layout shell stops it at the entry point |
 
 ## Related

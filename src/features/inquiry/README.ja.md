@@ -30,7 +30,7 @@
 
 | operationId | 用途 |
 | --- | --- |
-| `GetInquiriesMeMessages` | 履歴の取得。応答の `streamCursor` が購読の開始位置になる |
+| `GetInquiriesMeMessages` | 履歴の取得。応答の `streamCursor` が購読の開始位置になる。以前の分は、ブラウザーが中継（`/api/`）を通して読む |
 | `PostInquiriesMeMessages` | 1 通の送信。最初の 1 通が問い合わせを作る |
 | `PostInquiriesMeStreamTicket` | 購読を開くエンドポイントの発券。ブラウザーは中継（`/api/`）越しに呼ぶ |
 | `GetStream` | 購読そのもの。**ブラウザーが backend へ直接開く**ため、この slice は URL を組まない |
@@ -47,10 +47,12 @@
 | 送信欄 | idle / 空のまま送ろうとした / pending / 項目エラー / 結果が定まらない | `Features/Inquiry/Thread/Composer/{Default,EmptySubmitted,Pending,Invalid,OutcomeOpen}` |
 | 受信の状態 | 7 種 | `Status/ConnectionStatus/*` |
 | やり取りと送信 | success / empty / 長い本文 / 結果が定まらない / 再送が権限の不足で拒まれた | `Features/Inquiry/Thread/Conversation/{Default,Empty,LongBody,OutcomeOpen,ResendRefused}` |
+| | 以前の分が残っている / 読み込めなかった | `Features/Inquiry/Thread/Conversation/{HasEarlier,EarlierUnread}` |
+| 断られ続けたとき | 通常 / 書きかけあり / 読み込み中 | `Features/Inquiry/Thread/StalledNotice/{Default,WithDraft,Retaking}` |
 | ローディング表示 | loading | `Features/Inquiry/Thread/Skeleton/Default` |
 
-**error は画面としては持ちません。** 送信の失敗は送信欄の隣に出し、取得の失敗は route の
-`error` 境界（`src/app/(shop)/mypage/inquiry/error.tsx`）が受けます。
+**error は画面としては持ちません。** 送信の失敗は送信欄の隣に出し、最新の分の取得の失敗は route の
+`error` 境界（`src/app/(shop)/mypage/inquiry/error.tsx`）が受けます。以前の分だけの取得の失敗は、読むボタンの所に出します。
 
 ## 構成
 
@@ -63,10 +65,12 @@
 | `connection-status.ts` | 購読の状態と回線の有無を、画面へ出す 1 語へマッピングする |
 | `facade/paths/` | この feature が持つルート。**他の feature が指すエントリポイント** |
 | `thread/page-content.tsx` | 履歴の取得と組み立て |
+| `thread/use-thread-reading.ts` | 以前の分を読む口と文言を、画面につなぐ。読んだ分の移り変わりは `model/inquiry` が持つ |
 | `thread/view.tsx` | 全画面の表示。コンテナーの高さを確定させる |
 | `thread/ui/conversation/` | 購読・送信・畳み込みを束ねる client island |
 | `thread/ui/message-list/` | やり取りの並び。取得も並べ替えも持たない |
-| `thread/ui/composer/` | 送信欄。書きかけを持ち、成立したときだけ片付ける |
+| `thread/ui/composer/` | 送信欄。書きかけは `conversation` が持ち、成立したときだけ片付ける |
+| `thread/ui/stalled-notice/` | 新しい分を受け取れていないことと、最新の分を読み込む操作 |
 | `thread/ui/skeleton/` | ローディング表示。出来上がりと同じ高さのコンテナーを先に置く |
 | `inquiry.fixture.ts` | story とテストが読む固定のやり取り |
 | `__mocks__/actions.ts` | カタログでの Server Action の差し替え |
@@ -78,7 +82,7 @@
 | `adapters` | 履歴の取得と送信、購読（`client/stream`）、event の検証（`client/api/inquiries`）、本文の上限（`client/api/inquiry-limits`） |
 | `model` | 表示モデル（`InquiryMessage` / `InquiryHistory`）、canonical と受信分の畳み込み、`ActionState`、冪等キー |
 | `components` | 会話の面（`Message` / `Bubble` / `Marker` / `MessageScroller`）と受信の状態 |
-| `capabilities` | 回線の有無（`use-online-status`） |
+| `capabilities` | 回線の有無（`use-online-status`）、読み始めの位置を URL へ書くこと（`use-replaced-query`） |
 | `observability` | レンダリングを span に載せる |
 
 ## Action 戻り値契約
@@ -97,11 +101,15 @@
 ## テスト観点
 
 - [ ] 取り直した canonical に入ったぶんが、購読で受け取った控えから落ちる（同じ 1 通が二重に並ばない）
+- [ ] 取り直した正本が最新の分だけでも、前から出ていた分は残る。間が空いたときは、取り直した分だけを出す
+- [ ] 取り直しを待つ間に以前の分を足しても、取り直した canonical が届く前に購読を再開しない
+- [ ] 送信の答えを待つ間は、読み始めの位置を URL に書かない
 - [ ] 届いた順が前後しても、位置の昇順に並ぶ
 - [ ] まだ 1 通も無いユーザーでは購読を始めない（発券のエンドポイントを叩かない）
 - [ ] 送信が成立すると書きかけが消え、通らなかったときは残る
 - [ ] 成立と結果の定まった拒否のあとは冪等キーが変わり、`409` を含む結果の定まらない失敗のあとは変わらない
 - [ ] 送信の結果が定まらないあいだは本文を書き換えられず、欄が理由を示す
+- [ ] 断られ続けたことだけでは取り直さず、書きかけがあれば、押す前に伝える
 
 ## 運用
 
@@ -112,6 +120,8 @@
 - **取り直しの合図は購読から来ます。** ウィンドウを越えて遅れた event を見つけた購読は、届いた位置へ
   挿し込む代わりに canonical の取り直しを求めます。受けた側は `router.refresh()` を呼び、新しい位置で
   購読を再開します
+- **以前の分は、canonical の先頭だけを広げます。** 購読の再開位置を決める末尾は動きません。URL に書くのは
+  読めた後なので、読み込みに失敗しても、開き直したときに出る分は変わりません
 - **送信は購読の外を通ります。** 送信の失敗は分類として呼び出し側へ返る必要があり、購読には
   その往復がありません。送った 1 通は取り直した canonical に現れます
 - **楽観追加を識別子で突合しません。** 契約の送信は client 側の識別子を受け取らないため、

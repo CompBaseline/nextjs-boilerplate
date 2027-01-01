@@ -605,6 +605,27 @@ function alignExchangeRate(response: unknown, _draw: DrawFromEndpoint, request?:
 }
 
 /**
+ * 問い合わせの履歴の位置を、1 からの続き番号へ揃える。
+ *
+ * @remarks
+ * 契約は、位置に欠番が無く、現在位置が最後の 1 通の位置だと言っています。生成器は 3 つを別々に
+ * 引くため、位置から範囲を計算して読み直す画面では、続きがどこまでも見つかりません。
+ *
+ * @param response - 履歴の応答
+ * @returns 全部を 1 ページに収めた履歴
+ * @throws {TypeError} 応答や messages が読めないとき
+ */
+function alignInquiryHistory(response: unknown): unknown {
+  const record = recordOf(response, "問い合わせの履歴");
+  const messages = arrayOf(record, "messages", "問い合わせの履歴").map((message, index) => ({
+    ...recordOf(message, "問い合わせのメッセージ"),
+    sequence: index + 1,
+  }));
+
+  return { ...record, messages, nextAfterSequence: null, streamCursor: messages.length };
+}
+
+/**
  * 口をまたいで指し合う項目と、組で決まる値を揃える表。
  *
  * @remarks
@@ -612,6 +633,8 @@ function alignExchangeRate(response: unknown, _draw: DrawFromEndpoint, request?:
  * 選択肢に無い値が入った画面になります。落ちれば、契約に追随して表を直す契機になります。
  */
 export const REFERENCE_PATCHES: ReferencePatches = new Map([
+  ["getGetInquiriesMeMessagesResponseMock", alignInquiryHistory],
+  ["getGetInquiriesDetailMessagesResponseMock", alignInquiryHistory],
   ["getGetProductsResponseMock", alignProductList],
   ["getGetProductsLowStockResponseMock", alignProductList],
   ["getGetProductsDetailResponseMock", alignProduct],

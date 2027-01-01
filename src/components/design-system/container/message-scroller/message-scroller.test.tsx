@@ -2,13 +2,17 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
+
+import { hideableArea } from "@/components/personal-layer.fixture";
 
 import {
   MessageScroller,
   MessageScrollerButton,
   MessageScrollerContent,
+  MessageScrollerLog,
   MessageScrollerViewport,
 } from "./message-scroller";
 
@@ -45,6 +49,17 @@ function maxScrollTop(element: HTMLElement): number {
 
 function getViewport(): HTMLElement {
   return screen.getByRole("region", { name: "やり取り" });
+}
+
+/** 項目を並べる領域。 */
+function getContent(): HTMLElement {
+  const content = document.querySelector<HTMLElement>('[data-slot="message-scroller-content"]');
+
+  if (content === null) {
+    throw new Error("項目を並べる領域がありません");
+  }
+
+  return content;
 }
 
 /** 利用者が viewport を動かしたことを、jsdom に無い layout の代わりに再現する。 */
@@ -86,7 +101,7 @@ function notifyResize(target: Element): void {
 /** 内容が伸びたことを ResizeObserver の通知として再現する。 */
 function growContent(element: HTMLElement, by: number): void {
   metricsOf(element).scrollHeight += by;
-  notifyResize(screen.getByRole("log"));
+  notifyResize(getContent());
 }
 
 /** 内容はそのままで枠の高さだけが変わったことを再現する。 */
@@ -190,15 +205,36 @@ function Fixture({
   );
 }
 
+const ITEM_HEIGHT = 100;
+
+/** 高さのそろった項目を、`from` 番から `to` 番まで並べる。 */
+function Items({ from, isMarked = true, to }: { from: number; isMarked?: boolean; to: number }) {
+  const numbers = Array.from({ length: to - from + 1 }, (_, index) => from + index);
+
+  return (
+    <MessageScroller>
+      <MessageScrollerViewport aria-label="やり取り">
+        <MessageScrollerContent>
+          {numbers.map((number) => (
+            <p data-item="" data-scroll-anchor={isMarked ? "" : undefined} key={number}>
+              {number} 件目
+            </p>
+          ))}
+        </MessageScrollerContent>
+      </MessageScrollerViewport>
+      <MessageScrollerButton />
+    </MessageScroller>
+  );
+}
+
 describe("MessageScroller", () => {
-  it("スクロールする枠を名前つきの region として、一覧を log として公開する", () => {
+  it("スクロールする枠を名前つきの region として公開する", () => {
     render(<Fixture />);
 
     const viewport = getViewport();
 
     expect(viewport.tagName).toBe("SECTION");
     expect(viewport).toHaveAttribute("tabindex", "0");
-    expect(screen.getByRole("log")).toHaveAttribute("aria-relevant", "additions");
   });
 
   it("初期表示で末尾を映す", () => {
@@ -305,6 +341,37 @@ describe("MessageScroller", () => {
     scrollTo(viewport, maxScrollTop(viewport));
 
     expect(document.body).toHaveFocus();
+  });
+
+  it("隠れている間に、focus を持っていた操作が消えたら、見えた後に、focus をスクロールする枠へ移す", () => {
+    const { hide, show, wrapper } = hideableArea();
+    render(<Fixture />, { wrapper });
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+    act(() => screen.getByRole("button", { name: "最新へ移動" }).focus());
+    act(hide);
+    scrollTo(viewport, maxScrollTop(viewport));
+    expect(document.body).toHaveFocus();
+
+    act(show);
+
+    expect(viewport).toHaveFocus();
+  });
+
+  it("隠れている間に操作が消え、見えたときに focus がほかにあれば、奪わない", () => {
+    const { hide, show, wrapper } = hideableArea();
+    render(<Fixture />, { wrapper });
+    render(<input aria-label="検索" />);
+    const viewport = getViewport();
+    scrollTo(viewport, 0);
+    act(() => screen.getByRole("button", { name: "最新へ移動" }).focus());
+    act(hide);
+    scrollTo(viewport, maxScrollTop(viewport));
+    act(() => screen.getByLabelText("検索").focus());
+
+    act(show);
+
+    expect(screen.getByLabelText("検索")).toHaveFocus();
   });
 
   it("末尾にいる間は内容が増えても末尾へ追従する", () => {
@@ -564,7 +631,7 @@ describe("MessageScroller", () => {
       </MessageScroller>,
     );
 
-    expect(() => growContent(screen.getByRole("log"), 500)).not.toThrow();
+    expect(() => growContent(getContent(), 500)).not.toThrow();
     expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
   });
 
@@ -577,7 +644,7 @@ describe("MessageScroller", () => {
       </MessageScroller>,
     );
 
-    expect(() => growContent(screen.getByRole("log"), 500)).not.toThrow();
+    expect(() => growContent(getContent(), 500)).not.toThrow();
   });
 
   it("呼び出し元の ref へ viewport と一覧の要素を渡す", () => {
@@ -598,7 +665,7 @@ describe("MessageScroller", () => {
     );
 
     expect(viewportRef.current).toBe(getViewport());
-    expect(contentElement).toBe(screen.getByRole("log"));
+    expect(contentElement).toBe(getContent());
   });
 
   it("呼び出し元の ref へ末尾へ戻す操作の要素を渡す", () => {
@@ -634,6 +701,143 @@ describe("MessageScroller", () => {
 
     expect(result.violations).toEqual([]);
   });
+
+  describe("上に足したとき", () => {
+    beforeEach(() => {
+      const original = Element.prototype.getBoundingClientRect;
+      const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element,
+      ) {
+        const index = [...document.querySelectorAll("[data-item]")].indexOf(this);
+
+        return index === -1
+          ? original.call(this)
+          : new DOMRect(0, index * ITEM_HEIGHT - getViewport().scrollTop, 0, ITEM_HEIGHT);
+      });
+
+      return () => spy.mockRestore();
+    });
+
+    /** 項目が変わって高さが増え、寸法の通知がまだ届いていないところまで進める。 */
+    async function change(rerender: (ui: ReactNode) => void, ui: ReactNode, by: number) {
+      metricsOf(getViewport()).scrollHeight += by * ITEM_HEIGHT;
+      await act(async () => rerender(ui));
+    }
+
+    /** 高さが変わったことの通知を届ける。 */
+    function notifyGrowth(): void {
+      act(() => notifyResize(getContent()));
+    }
+
+    it.each([
+      { where: "先頭", top: 0 },
+      { where: "途中", top: 250 },
+    ])("$whereで読んでいた項目の位置を保つ", async ({ top }) => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      scrollTo(viewport, top);
+
+      await change(rerender, <Items from={6} to={20} />, 5);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(top + 5 * ITEM_HEIGHT);
+    });
+
+    it("末尾にいて同時に新着が届いても、末尾へ飛ばさず、最新へ移動する操作を出す", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+
+      await change(rerender, <Items from={6} to={21} />, 6);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport) - ITEM_HEIGHT);
+      expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+    });
+
+    it("足した後に末尾にいれば、次の新着には追従する", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      await change(rerender, <Items from={6} to={20} />, 5);
+      notifyGrowth();
+
+      await change(rerender, <Items from={6} to={21} />, 1);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+    });
+
+    it("新着へ追従した直後に足しても、末尾にいる扱いを保つ", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      await change(rerender, <Items from={11} to={21} />, 1);
+      notifyGrowth();
+
+      await change(rerender, <Items from={6} to={21} />, 5);
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+      await change(rerender, <Items from={6} to={22} />, 1);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+    });
+
+    it("足した直後に利用者が動かした分は、戻さない", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      scrollTo(viewport, 250);
+
+      await change(rerender, <Items from={6} to={20} />, 5);
+      expect(viewport.scrollTop).toBe(750);
+      scrollTo(viewport, 650);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(650);
+    });
+
+    it("末尾へ戻す途中なら、増えた後の末尾へ着いて追従を続ける", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      scrollTo(viewport, 0);
+      await userEvent.click(screen.getByRole("button", { name: "最新へ移動" }));
+      scrollTo(viewport, 400);
+
+      await change(rerender, <Items from={6} to={20} />, 5);
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+      expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+      notifyGrowth();
+      await change(rerender, <Items from={6} to={21} />, 1);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+    });
+
+    it("追従を外した後に枠が末尾まで広がっていても、足したことで追従を戻さない", async () => {
+      const { rerender } = render(<Items from={11} to={20} />);
+      const viewport = getViewport();
+      scrollTo(viewport, 300);
+      act(() => resizeViewport(viewport, 750));
+
+      await change(rerender, <Items from={6} to={20} />, 5);
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+      scrollTo(viewport, viewport.scrollTop);
+      notifyGrowth();
+      await change(rerender, <Items from={6} to={21} />, 1);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport) - ITEM_HEIGHT);
+      expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+    });
+
+    it("印の無い項目では位置を合わせない", async () => {
+      const { rerender } = render(<Items from={11} isMarked={false} to={20} />);
+      const viewport = getViewport();
+      scrollTo(viewport, 250);
+
+      await change(rerender, <Items from={6} isMarked={false} to={20} />, 5);
+      notifyGrowth();
+
+      expect(viewport.scrollTop).toBe(250);
+    });
+  });
 });
 
 describe("MessageScrollerViewport", () => {
@@ -652,6 +856,17 @@ describe("MessageScrollerContent", () => {
     const { container } = render(<Fixture />);
 
     expect(container.querySelector('[data-slot="message-scroller-content"]')).not.toBeNull();
+  });
+});
+
+describe("MessageScrollerLog", () => {
+  it("1 件も無い間も、追加だけを読み上げる log として置く", () => {
+    render(<MessageScrollerLog />);
+
+    const log = screen.getByRole("log");
+
+    expect(log).toBeEmptyDOMElement();
+    expect(log).toHaveAttribute("aria-relevant", "additions");
   });
 });
 

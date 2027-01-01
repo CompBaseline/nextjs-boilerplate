@@ -4,7 +4,7 @@
  * @remarks
  * 通信は呼び出し側が持つ。
  */
-import { compareText } from "./compare-text.js";
+import { compareText } from "./compare-text.ts";
 
 const PAGE_SIZE = 100;
 /** 一覧が欠けているかもしれない間。run が作られてからの時間。 */
@@ -122,6 +122,7 @@ type Fields = {
   readonly [K in
     | "annotations_count"
     | "app"
+    | "associatedPullRequests"
     | "author"
     | "autoMergeRequest"
     | "baseRef"
@@ -135,6 +136,7 @@ type Fields = {
     | "details_url"
     | "endCursor"
     | "event"
+    | "filteredCount"
     | "hasNextPage"
     | "head_branch"
     | "head_sha"
@@ -145,13 +147,17 @@ type Fields = {
     | "isResolved"
     | "jobs"
     | "login"
+    | "mergeCommit"
+    | "merged"
     | "mergeable"
     | "name"
     | "nodes"
     | "number"
+    | "object"
     | "oid"
     | "output"
     | "pageInfo"
+    | "parents"
     | "path"
     | "potentialMergeCommit"
     | "pull_requests"
@@ -166,8 +172,10 @@ type Fields = {
     | "statuses"
     | "steps"
     | "target"
+    | "timelineItems"
     | "total_count"
     | "totalCount"
+    | "tree"
     | "viewer"
     | "workflow_runs"]?: unknown;
 };

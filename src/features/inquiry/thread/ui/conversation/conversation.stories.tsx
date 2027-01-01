@@ -6,7 +6,13 @@ import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState } from "@/model/action-state";
 import { sendInquiryMessageAction } from "../../../actions";
 import { INQUIRY_MESSAGE_OPERATION } from "../../../form-names";
-import { EMPTY_HISTORY, HISTORY, LONG_BODY_HISTORY } from "../../../inquiry.fixture";
+import {
+  EMPTY_HISTORY,
+  HISTORY,
+  LATEST_HISTORY,
+  LONG_BODY_HISTORY,
+  MANY_HISTORY,
+} from "../../../inquiry.fixture";
 import { InquiryConversation } from "./conversation";
 
 const PERSON = "A".repeat(22);
@@ -48,6 +54,17 @@ export const Default: Story = {};
 
 /** まだ 1 通も無い状態。最初の 1 通を促す案内を出し、購読は始めない。 */
 export const Empty: Story = { args: { history: EMPTY_HISTORY } };
+
+/** 以前の分が残っている状態。先頭の上に、読む操作を置く。 */
+export const HasEarlier: Story = { args: { history: LATEST_HISTORY } };
+
+/** 以前の分が 2 回ぶん残っている状態。読み足しても読んでいた位置は動かず、最初の 1 通まで届くと操作が無くなる。 */
+export const ManyEarlier: Story = { args: { history: MANY_HISTORY } };
+
+/** 画面を開いたときに、以前の分だけを読めなかった状態。最新の分は読める。 */
+export const EarlierUnread: Story = {
+  args: { history: { ...LATEST_HISTORY, isEarlierUnread: true } },
+};
 
 /** 長い本文と、区切りの無い連続文字列。枠の中で流れ、送信欄は下端に残る。 */
 export const LongBody: Story = { args: { history: LONG_BODY_HISTORY } };

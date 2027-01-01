@@ -32,8 +32,18 @@ type AddToCartFailuresControls = {
 
 /** 行がまだ出していない失敗。 */
 type PendingFailure = AddToCartAnswer & {
+  /** 届いた 1 回ごとに替わる印。 */
+  readonly id: symbol;
   /** 送った行が画面から外れているか。 */
   readonly isRowGone: boolean;
+};
+
+/** 最後に描いた一覧の条件と、そのときの失敗。 */
+type SeenFailures = {
+  readonly place: string;
+  readonly failures: readonly PendingFailure[];
+  /** 読まれたので下げた失敗の印。 */
+  readonly lowered: readonly symbol[];
 };
 
 const AddToCartFailuresContext = createContext<AddToCartFailuresControls | null>(null);
@@ -85,15 +95,24 @@ export type AddToCartFailuresProps = {
 export function AddToCartFailures({ children, place }: AddToCartFailuresProps) {
   const attachedRef = useRef<Set<symbol>>(new Set());
   const [failures, setFailures] = useState<readonly PendingFailure[]>([]);
-  const [seen, setSeen] = useState({ place, failures });
-  let unread = failures;
+  const [seen, setSeen] = useState<SeenFailures>({ place, failures, lowered: [] });
+  let { lowered } = seen;
 
   if (seen.place !== place) {
-    unread = failures.filter((failure) => !(failure.isRowGone && seen.failures.includes(failure)));
-    setFailures(unread);
+    lowered = failures
+      .filter(
+        (failure) =>
+          lowered.includes(failure.id) ||
+          (failure.isRowGone &&
+            seen.failures.some(({ id, isRowGone }) => isRowGone && id === failure.id)),
+      )
+      .map(({ id }) => id);
   }
 
-  if (seen.place !== place || seen.failures !== unread) setSeen({ place, failures: unread });
+  if (seen.place !== place || seen.failures !== failures) setSeen({ place, failures, lowered });
+
+  // 描画の途中で failures から除くと、後回しの更新が残っているときに、React が除く前の値へ戻す。
+  const unread = failures.filter(({ id }) => !lowered.includes(id));
 
   const controls = useMemo<AddToCartFailuresControls>(() => {
     /**
@@ -121,11 +140,14 @@ export function AddToCartFailures({ children, place }: AddToCartFailuresProps) {
       },
       report: (answer) => {
         const isRowGone = !attachedRef.current.has(answer.row);
+        const id = Symbol(answer.productId);
 
         setFailures((latest) => {
           const others = latest.filter(({ productId }) => productId !== answer.productId);
 
-          return answer.result.status === "error" ? [{ ...answer, isRowGone }, ...others] : others;
+          return answer.result.status === "error"
+            ? [{ ...answer, id, isRowGone }, ...others]
+            : others;
         });
       },
       drop: (result) =>

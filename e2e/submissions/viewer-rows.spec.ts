@@ -28,6 +28,13 @@ async function expectDiscarded(page: Page, { entries }: ViewerRow, title: string
   }
 }
 
+// 接続を許す先は build で決まり、受け手を含まない。購読を始めると、違反として数えられる。
+test.beforeEach(({ page }) =>
+  page.route("**/api/inquiries/*/stream-ticket", (route) =>
+    route.fulfill({ status: 404, json: { message: "" } }),
+  ),
+);
+
 for (const row of VIEWER_ROWS) {
   const { path, signedIn = "user" } = screenOf(row.screen);
 

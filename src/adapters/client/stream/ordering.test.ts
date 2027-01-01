@@ -31,6 +31,16 @@ describe("createOrderingWindow", () => {
     expect(sequencesOf(window.drain())).toEqual(["1", "2", "3"]);
   });
 
+  it("桁数の違う位置が逆順に届いても、数の小さい順に流す", () => {
+    const window = createOrderingWindow(toStreamCursor(8));
+
+    window.admit(envelopeAt(10));
+    window.admit(envelopeAt(9));
+
+    expect(sequencesOf(window.drain())).toEqual(["9", "10"]);
+    expect(window.cursor()).toBe("10");
+  });
+
   it("歯抜けを待たずに流す", () => {
     const window = createOrderingWindow(toStreamCursor(0));
 

@@ -1,5 +1,5 @@
-/** ボタンごとの、ポインターの監視。待つ間に付け直しても、監視は 1 つだけにする。 */
-const attached = new WeakMap<HTMLButtonElement, AbortController>();
+/** ボタンごとの、ポインターと Enter の監視。待つ間に付け直しても、監視は 1 つずつだけにする。 */
+const attached = new WeakMap<HTMLButtonElement, readonly AbortController[]>();
 
 /**
  * 応答を待つ間の押下を受け付けない。
@@ -19,8 +19,11 @@ export function holdPress(button: HTMLButtonElement): () => void {
   const accepted = new Set<number | undefined>();
   let waiting = true;
 
-  attached.get(button)?.abort();
-  attached.set(button, pointer);
+  for (const earlier of attached.get(button) ?? []) {
+    earlier.abort();
+  }
+
+  attached.set(button, [pointer, enter]);
 
   button.addEventListener(
     "click",
@@ -83,6 +86,12 @@ export function holdPress(button: HTMLButtonElement): () => void {
   window.addEventListener(
     "keydown",
     (event) => {
+      if (!button.isConnected) {
+        enter.abort();
+
+        return;
+      }
+
       if (event.key !== "Enter") {
         return;
       }
@@ -109,5 +118,11 @@ export function holdPress(button: HTMLButtonElement): () => void {
 
   return () => {
     waiting = false;
+    // ref が外れる時点では、ボタンはまだ文書に居る。
+    queueMicrotask(() => {
+      if (!button.isConnected) {
+        enter.abort();
+      }
+    });
   };
 }

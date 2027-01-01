@@ -44,21 +44,23 @@ beforeEach(() => {
 });
 
 describe("AdminInquiryDetailPageContent", () => {
-  it("動的セグメントが指す問い合わせを取る", async () => {
+  it("動的セグメントが指す問い合わせを、読み始めの位置から取る", async () => {
     render(
       await AdminInquiryDetailPageContent({
+        from: 51,
         inquiryId: ADMIN_INQUIRY_ID,
         replyAction: async () => succeededActionState<void, "body">(undefined),
       }),
     );
 
-    expect(getInquiryHistory).toHaveBeenCalledWith(ADMIN_INQUIRY_ID);
+    expect(getInquiryHistory).toHaveBeenCalledWith(ADMIN_INQUIRY_ID, 51);
     expect(screen.getByText(ADMIN_INQUIRY_ID, { exact: false })).toBeVisible();
   });
 
   it("取った正本と、回答を預ける場所を画面へ渡す", async () => {
     render(
       await AdminInquiryDetailPageContent({
+        from: 51,
         inquiryId: ADMIN_INQUIRY_ID,
         replyAction: async () => succeededActionState<void, "body">(undefined),
       }),
@@ -75,6 +77,7 @@ describe("AdminInquiryDetailPageContent", () => {
 
     await expect(
       AdminInquiryDetailPageContent({
+        from: 51,
         inquiryId: ADMIN_INQUIRY_ID,
         replyAction: async () => succeededActionState<void, "body">(undefined),
       }),
@@ -87,6 +90,7 @@ describe("AdminInquiryDetailPageContent", () => {
 
     await expect(
       AdminInquiryDetailPageContent({
+        from: 51,
         inquiryId: ADMIN_INQUIRY_ID,
         replyAction: async () => succeededActionState<void, "body">(undefined),
       }),

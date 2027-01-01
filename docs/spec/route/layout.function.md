@@ -79,7 +79,7 @@ announced, and the end is announced only when the start was.
 
 When a screen left open learns that someone else has signed in, that the person has signed out, or that the sign-in has expired, it removes that person's content, including what the outer frame shows and what was being entered, and tells what to do next. It does not reload by itself, and what was removed does not come back. The exception is a submission whose outcome is unknown: when the same person opens that form again, it returns so that it can be settled. If it can be confirmed that the same person has only signed in again, the content and the input stay. Content that is the same for everyone stays.
 
-When there is a sign that the viewer may have changed, the content is not shown while that is being confirmed, and nothing is said. If it cannot be confirmed within a short time, that content is removed as well. Without such a sign, a screen still asks each time a person's content appears and each time it comes back to the front. Content that has not been hidden stays visible while it asks, and stays if no answer comes.
+When there is a sign that the viewer may have changed, the content is not shown while that is being confirmed, and nothing is said. A request that is refused because of who is signed in is such a sign. If it cannot be confirmed within a short time, that content is removed as well. Without such a sign, a screen still asks each time a person's content appears and each time it comes back to the front. Content that has not been hidden stays visible while it asks, and stays if no answer comes.
 
 ## Load nothing without consent
 

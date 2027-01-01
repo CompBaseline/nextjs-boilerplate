@@ -118,6 +118,7 @@ Server Actions live in the app layer; the reason is under Action Return Contract
 | Users | success / empty | `Page/Admin/Users/List/{Default,Empty}` |
 | | Account closure confirmation, success, conflict | `Page/Admin/Users/List/{WithdrawConfirm,Withdrawn,WithdrawConflicted}` |
 | | Account closure whose outcome is not known, a failure that arrives after moving to another page | `Features/Admin/Users/List/Withdrawal/{OutcomeOpen,LateFailureAfterMoving}` |
+| | The list cannot be fetched: alone / after a closure succeeded / after one was rejected | `Page/Admin/Users/List/{FetchError,WithdrawnThenFetchError,ConflictedThenFetchError}` |
 | | loading | `Features/Admin/Users/List/Skeleton/Default` |
 | Coupon issue to a user | Input, filled, per band | `Page/Admin/Users/CouponNew/{Default,DefaultTablet,DefaultMobile,Filled}` |
 | | Invalid fields, usable from after the expiry | `Page/Admin/Users/CouponNew/{InvalidFields,UsableAfterExpiry}` |
@@ -131,6 +132,7 @@ Server Actions live in the app layer; the reason is under Action Return Contract
 | | Suspension confirmation, sending | `Page/Admin/Campaigns/List/SuspendConfirm`, `Features/Admin/Campaigns/List/SuspendDialog/Submitting` |
 | | Suspended, already suspended (conflict), other failure | `Page/Admin/Campaigns/List/{Suspended,SuspendConflicted,SuspendFailed}` |
 | | A conflict on a resend, two failures, a failure that arrives after moving to another page | `Features/Admin/Campaigns/List/Suspension/{ResendConflicted,TwoFailures,LateFailureAfterMoving}` |
+| | The list cannot be fetched: alone / after a suspension succeeded / after one was rejected | `Page/Admin/Campaigns/List/{FetchError,SuspendedThenFetchError,ConflictedThenFetchError}` |
 | | loading | `Page/Admin/Campaigns/List/Loading`, `Features/Admin/Campaigns/List/Skeleton/Default` |
 | Campaign creation | Input, filled, per band | `Page/Admin/Campaigns/New/{Default,DefaultTablet,DefaultMobile,Filled}` |
 | | Invalid fields, period or limits reversed | `Page/Admin/Campaigns/New/{InvalidFields,PeriodReversed}` |
@@ -140,7 +142,7 @@ Server Actions live in the app layer; the reason is under Action Return Contract
 | Every screen beneath | error | `Features/Admin/ErrorState/{Default,WithRequestId,RetryPending,Stale}` |
 
 **loading and error cannot be reached from a screen's composition.** The loading UI is the `Suspense` fallback
-and the failure display is rendered by the `/admin` error boundary; neither appears in the E2E screen
+and the failure display is rendered by an error boundary, that of `/admin` or the screen's own; neither appears in the E2E screen
 comparison, which captures screens after fetching has succeeded. Stories are the only path into VRT, so the
 components themselves are given stories.
 

@@ -55,7 +55,7 @@ feature の内側を落とされます（宣言は `architecture.ts` の `APP_EL
 | [`submissions/shown/`](submissions/shown) | 画面が成立を見せたという知らせを受け取り、その記録を終わらせる。成立の証拠が無ければ何も変えず、どちらでも同じ応答を返す。Server Action ではなく Route Handler なのは、別のページへ移った後に呼んだ Action が cookie を失うため（[0083](../../../docs/adr/0083-submission-record.ja.md)） |
 | [`submissions/who/`](submissions/who) | 画面を開いた人が、中身を描いたときの立場のまま、いまもログインしているかを答える。答えは status で、どの立場について答えたかをヘッダーで返す。いまも本人なら、そのログインがあとどれだけ続くかも別のヘッダーで返し、画面は、それを過ぎて届いた答えを使わない。別の人がログインしていても、その人のことは何も返さない |
 | [`submissions/held/seal/`](submissions/held/seal) | ログインしている人の送信に封をする。画面は、結果が分かるまでそれをタブに預けられる。画面を開いた人が別の人なら、封をせずに 412 を返す。Server Action ではなく Route Handler なのは、Next.js が Action を 1 つずつ送るため、答えの無い送信があると待たされるから |
-| [`submissions/held/open/`](submissions/held/open) | 封をした送信を、送った本人にだけ開ける。開けないときは、理由を答えない |
+| [`submissions/held/open/`](submissions/held/open) | 封をした送信を、送った本人にだけ開ける。送信に要る役割を失った人には、403 で断る。封そのものが開かないときは、理由を答えない |
 | [`submissions/held/sweep/`](submissions/held/sweep) | 預けた送信のうち、期限を過ぎた物を画面に答える。**ログインしている人を確かめない。** ログアウトした後も、送信がタブに残っていることがあるため。受け取るのは時刻だけ、返すのは消してよいかだけで、サーバーの時計で決める。人にも内容にも触れない |
 
 <!-- sample:begin -->
@@ -66,7 +66,7 @@ feature の内側を落とされます（宣言は `architecture.ts` の `APP_EL
 | `products/` | 一覧の増分取得を中継する BFF |
 | `addresses/` | 郵便番号からの住所補完を中継する BFF。入力中の画面が叩く |
 | `purchases/` | 購入履歴の続きの取得を中継する |
-| `inquiries/` | 利用者の問い合わせと管理側の更新フィードの購読チケットの発行を中継する |
+| `inquiries/` | 利用者の問い合わせと管理側の更新フィードの購読チケットの発行と、以前のやり取りの取得を中継する。管理側の取得は、どの問い合わせでも名指しできるため、役割をここで確かめる |
 <!-- sample:end -->
 
 ## 関連する ADR

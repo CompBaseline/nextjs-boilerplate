@@ -13,6 +13,7 @@ import {
 import { getClockConfig } from "@/config/clock/clock.server";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { COUPONS_PATH } from "@/features/coupons/facade/paths/paths";
+import { WALLET_HEADING_ID } from "@/features/coupons/wallet/focus-target";
 import { WalletPageContent } from "@/features/coupons/wallet/page-content";
 import { ClaimRecord } from "@/features/coupons/wallet/ui/claim-record/claim-record";
 import { WalletSkeleton } from "@/features/coupons/wallet/ui/skeleton/skeleton";
@@ -85,7 +86,9 @@ const CouponsPage = personalPage({
   heading: (
     <PageHeader>
       <div>
-        <PageHeaderTitle>クーポン</PageHeaderTitle>
+        <PageHeaderTitle className="outline-hidden" id={WALLET_HEADING_ID} tabIndex={-1}>
+          クーポン
+        </PageHeaderTitle>
         <PageHeaderDescription>
           受け取ったクーポンと、その状態を確認できます。
         </PageHeaderDescription>

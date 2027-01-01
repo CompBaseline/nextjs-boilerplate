@@ -185,6 +185,7 @@ export class ViewerWatcher {
 
     return {
       ask: () => this.#dispatch({ kind: "delivered" }),
+      refuse: () => this.#dispatch({ kind: "refused" }),
       look: () => this.#dispatch({ kind: "checked" }),
       stop: () => {
         this.#hearings.delete(hearing);
@@ -213,8 +214,10 @@ export class ViewerWatcher {
    * 出来事の途中では呼ばず、描き終えた後に呼びます。同じ描画で現れる写しが、元の見え方を引き継げるようにするためです。
    */
   #forgetRemoved(): void {
-    for (const { id, isOnScreen } of this.#state?.regions ?? []) {
-      if (isOnScreen || this.#elements.get(id)?.isConnected === true) continue;
+    for (const [id, element] of this.#elements) {
+      if (element.isConnected) continue;
+      const region = this.#state?.regions.find((placed) => placed.id === id);
+      if (region?.isOnScreen !== false) continue;
       this.#elements.delete(id);
       this.#dispatch({ kind: "removed", id, unsentIds: this.#unsent.map((ask) => ask.id) });
     }
@@ -371,7 +374,8 @@ export class ViewerWatcher {
     clearTimeout(this.#timer);
     const at = nextTurnAt(state);
     if (at === null || !this.#isListening) return;
-    this.#timer = setTimeout(() => this.#dispatch({ kind: "checked" }), at - state.now);
+    // 渡すのはこの場で書いた関数だけで、外から受け取った文字列は渡らない。
+    this.#timer = setTimeout(() => this.#dispatch({ kind: "checked" }), at - state.now); // DevSkim: ignore DS172411
   }
 
   /**

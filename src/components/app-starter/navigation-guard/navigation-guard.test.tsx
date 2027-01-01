@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Link from "next/link";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { registerPersonalFocus } from "../../personal-layer";
+import { hideableArea } from "../../personal-layer.fixture";
 import { NavigationGuard } from "./navigation-guard";
 
 const push = vi.fn();
@@ -89,6 +91,45 @@ describe("NavigationGuard", () => {
     await userEvent.click(screen.getByRole("button", { name: "留まる" }));
 
     await waitFor(() => expect(link).toHaveFocus());
+  });
+
+  /** 確認を開いた後に link を隠し、確認を閉じる。 */
+  async function stayWhileHidden() {
+    const { focus, hide, show } = hideableArea();
+    render(
+      <>
+        <GuardFixture />
+        <button type="button">検索</button>
+      </>,
+    );
+    const link = screen.getByRole("link", { name: "設定" });
+    onTestFinished(registerPersonalFocus([link], focus));
+    await userEvent.click(link);
+    act(hide);
+    await userEvent.click(screen.getByRole("button", { name: "留まる" }));
+    // focus の自動の復帰は、確認が外れた後のタイマーで走る。
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+    expect(link).not.toHaveFocus();
+
+    return { link, show };
+  }
+
+  it("link が隠れている間に留まると、見えた後に、その link へ focus を戻す", async () => {
+    const { link, show } = await stayWhileHidden();
+
+    act(show);
+
+    expect(link).toHaveFocus();
+  });
+
+  it("link が隠れている間に留まり、見えたときに focus がほかにあれば、奪わない", async () => {
+    const { show } = await stayWhileHidden();
+    const search = screen.getByRole("button", { name: "検索" });
+    act(() => search.focus());
+
+    act(show);
+
+    expect(search).toHaveFocus();
   });
 
   it("when が false なら傍受しない", async () => {

@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -91,11 +92,7 @@ export function useOverlayHistory({
     },
     [isControlled, onOpenChange],
   );
-  const setOpenRef = useRef(setOpen);
-
-  useEffect(() => {
-    setOpenRef.current = setOpen;
-  }, [setOpen]);
+  const requestOpen = useEffectEvent(setOpen);
 
   useEffect(() => overlayHistoryStore.listen(), []);
 
@@ -116,13 +113,13 @@ export function useOverlayHistory({
     const surface: Surface = {
       depth,
       ask: () => {
-        setOpenRef.current(false);
+        requestOpen(false);
         setAsked((count) => count + 1);
       },
       dismiss: () => {
         wasDismissedRef.current = true;
         setDismissed(true);
-        setOpenRef.current(false, true);
+        requestOpen(false, true);
       },
     };
 

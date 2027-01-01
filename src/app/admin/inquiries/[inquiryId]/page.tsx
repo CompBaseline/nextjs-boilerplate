@@ -4,7 +4,9 @@ import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
 import { AdminInquiryDetailPageContent } from "@/features/admin/inquiries/detail/page-content";
 import { AdminInquiryDetailSkeleton } from "@/features/admin/inquiries/detail/ui/skeleton/skeleton";
+import { parsePosition, READING_START_KEY } from "@/model/inquiry/conversation";
 import { toInquiryId } from "@/model/inquiry/inquiry";
+import type { RawSearchParams } from "@/model/search-params";
 import { replyInquiryAction } from "../actions";
 
 export const metadata: Metadata = {
@@ -13,13 +15,21 @@ export const metadata: Metadata = {
 };
 
 /** やり取りの中身。 */
-async function AdminInquiryDetailContent({ params }: { params: Promise<{ inquiryId: string }> }) {
+async function AdminInquiryDetailContent({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ inquiryId: string }>;
+  searchParams: Promise<RawSearchParams>;
+}) {
   const { inquiryId } = await params;
+  const { [READING_START_KEY]: from } = await searchParams;
 
   return (
     <HeldSubmissions>
       <ScreenViewer>
         <AdminInquiryDetailPageContent
+          from={parsePosition(from)}
           inquiryId={toInquiryId(inquiryId)}
           replyAction={replyInquiryAction}
         />

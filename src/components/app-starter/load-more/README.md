@@ -10,6 +10,7 @@ Placed at the end of a list that accumulates as you read on, it shows how loadin
 | --- | --- |
 | `LoadMore` | A Server Component that renders fetching, failure and the end differently. |
 | `LoadMoreState` | A discriminated union representing the state of loading the next part. |
+| `useLoadMoreFocus` | Keeps the focus when the reload action disappears, and returns the state to pass to `LoadMore`. |
 
 ## Layout shift while fetching
 
@@ -22,6 +23,8 @@ While reading on, simply approaching the end starts the next part, so placing an
 Even in this form, means other than scrolling are not lost. Keyboard scrolling and reading through with assistive technology both move the display position, and detection of reaching the end fires on that. **Placing the action only where moving does not fix the failure** is the flip side of this property.
 
 At the end, nothing is rendered. That reading is finished is conveyed by the list running out; an empty frame left there reads as if there were more.
+
+The action disappears once the retry starts, so the caller connects the focus with `useLoadMoreFocus`. While loading, the focus stays on the frame of `LoadMore`. When items are added, it moves to the first added one; after another failure, back to the action; when reading finishes with nothing added, to the count. If the user has moved elsewhere in the meantime, the focus is left alone.
 
 ## `CursorPagination` vs This Component
 
@@ -40,6 +43,8 @@ What `LoadMoreState`'s `failed` carries is `onRetry`, meant for failures where *
 Those are handled by
 [`auth-state-feedback`](../auth-state-feedback/README.md). How credentials expiring partway through incremental fetching is handled is set by [0039](../../../../docs/adr/0039-pagination-fetch-boundary.md).
 
+The exception is after the caller has asked the server to render again because of a 401: a retry can then succeed, so `failed` may be passed.
+
 ## `stopped` shows text only
 
 When the rest can no longer be fetched from this screen and a retry would not change that, pass `stopped` with a `message` that says what to do instead. No action is shown.
@@ -52,4 +57,4 @@ It does not own announcing the count either. "Showing N items" is shown by the l
 
 ## Storybook and Tests
 
-Storybook checks the 5 states: more to come, fetching, failed, stopped, and end. Tests check the rendering for each state, that the action appears only on failure, that nothing is rendered at the end, replacing the copy, and automated a11y checks.
+Storybook checks the 5 states: more to come, fetching, failed, stopped, and end. Tests check the rendering for each state, that the action appears only on failure, that nothing is rendered at the end, replacing the copy, where the focus goes after a retry, and automated a11y checks.

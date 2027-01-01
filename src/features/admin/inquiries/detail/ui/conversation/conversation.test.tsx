@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -8,6 +8,7 @@ import { axe } from "vitest-axe";
 
 import type { InquiryFeedEvent } from "@/adapters/client/api/inquiries";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
+import type { StreamState } from "@/adapters/client/stream/connection";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
 import {
   type HeldFixture,
@@ -21,17 +22,22 @@ import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { HeldSeat } from "@/model/held-submission/held-form";
-import type { InquiryId } from "@/model/inquiry/inquiry";
+import type { InquiryHistory, InquiryId } from "@/model/inquiry/inquiry";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
-const { useStream, resume, refresh, useOnlineStatus } = vi.hoisted(() => ({
+const { fetchEarlierMessages, useStream, resume, refresh, useOnlineStatus } = vi.hoisted(() => ({
+  fetchEarlierMessages: vi.fn(),
   useStream: vi.fn(),
   resume: vi.fn(),
   refresh: vi.fn(),
   useOnlineStatus: vi.fn(() => true),
 }));
 
+vi.mock("@/adapters/client/api/inquiries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/adapters/client/api/inquiries")>()),
+  fetchEarlierMessages,
+}));
 vi.mock("@/adapters/client/stream/use-stream", () => ({ useStream }));
 vi.mock("@/capabilities/use-online-status", () => ({ useOnlineStatus }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -139,16 +145,97 @@ beforeEach(() => {
 });
 
 describe("AdminInquiryConversation", () => {
+  it("以前の分を、開いている問い合わせの口から読み、読めた位置を URL に書く", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    const { messages } = ADMIN_INQUIRY_HISTORY;
+    fetchEarlierMessages.mockResolvedValue(messages.slice(0, 1));
+    render(
+      <AdminInquiryConversation
+        history={{ ...ADMIN_INQUIRY_HISTORY, messages: messages.slice(1) }}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+        seat={SEAT}
+      />,
+      { wrapper: Tab },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "以前のやり取りを読む" }));
+
+    expect(await screen.findByText(messages[0]?.body ?? "")).toBeVisible();
+    expect(fetchEarlierMessages).toHaveBeenCalledExactlyOnceWith(
+      `/api/inquiries/${ADMIN_INQUIRY_ID}/messages`,
+      2,
+      SCREEN_PERSON.reference,
+      expect.any(AbortSignal),
+    );
+    expect(window.location.search).toBe("?from=1");
+  });
+
+  it("間が空いた取り直しの後に以前の分を読んでも、枠の中の分は作り直さず、足した分は枠の外に置く", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    const { messages } = ADMIN_INQUIRY_HISTORY;
+    const conversationOf = (history: InquiryHistory) => (
+      <AdminInquiryConversation
+        history={history}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+        seat={SEAT}
+      />
+    );
+    fetchEarlierMessages.mockResolvedValue(messages.slice(0, 2));
+    const { rerender } = render(
+      conversationOf({
+        ...ADMIN_INQUIRY_HISTORY,
+        messages: messages.slice(0, 1),
+        streamCursor: 1,
+      }),
+      { wrapper: Tab },
+    );
+    const log = screen.getByRole("log");
+    expect(log).toBeEmptyDOMElement();
+    rerender(conversationOf({ ...ADMIN_INQUIRY_HISTORY, messages: messages.slice(2) }));
+    const arrived = within(log).getByText(messages[2]?.body ?? "");
+
+    await userEvent.click(screen.getByRole("button", { name: "以前のやり取りを読む" }));
+    const added = await screen.findByText(messages[1]?.body ?? "");
+
+    expect(log).not.toContainElement(added);
+    expect(within(log).getByText(messages[2]?.body ?? "")).toBe(arrived);
+    expect(log.querySelectorAll('[data-slot="message"]')).toHaveLength(1);
+  });
+
   it("取得した正本を並べる", () => {
     renderIn(Tab);
 
     expect(screen.getByText(ADMIN_INQUIRY_HISTORY.messages[0]?.body ?? "")).toBeVisible();
   });
 
-  it("画面を開いた人として購読する", () => {
+  it("最新の分だけの正本に替わっても、前に読んだ分を残す", () => {
+    const { rerender } = renderIn(Tab);
+
+    rerender(
+      <AdminInquiryConversation
+        history={{
+          ...ADMIN_INQUIRY_HISTORY,
+          messages: ADMIN_INQUIRY_HISTORY.messages.slice(1),
+        }}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+        seat={SEAT}
+      />,
+    );
+
+    expect(screen.getByText(ADMIN_INQUIRY_HISTORY.messages[0]?.body ?? "")).toBeVisible();
+  });
+
+  it("更新の知らせを、開始位置を渡さずに、画面を開いた人として購読する", () => {
     renderIn(Tab);
 
-    expect(lastOptions().viewer).toBe(SCREEN_PERSON.reference);
+    expect(lastOptions()).toMatchObject({
+      ticketPath: "/api/inquiries/feed/stream-ticket",
+      initialCursor: null,
+      viewer: SCREEN_PERSON.reference,
+    });
   });
 
   it("届いた物を、画面を囲む区画で確かめるように購読する", () => {
@@ -190,7 +277,7 @@ describe("AdminInquiryConversation", () => {
   it("開いている問い合わせが動いたら、正本を取り直す", () => {
     renderIn(Tab);
 
-    act(() => lastOptions().onEvents([feedEvent(ADMIN_INQUIRY_ID)]));
+    act(() => lastOptions().onEvents([feedEvent(ADMIN_INQUIRY_ID)], false));
 
     expect(refresh).toHaveBeenCalledOnce();
   });
@@ -198,9 +285,23 @@ describe("AdminInquiryConversation", () => {
   it("別の問い合わせの更新では取り直さない", () => {
     renderIn(Tab);
 
-    act(() => lastOptions().onEvents([feedEvent(OTHER_INQUIRY_ID)]));
+    act(() => lastOptions().onEvents([feedEvent(OTHER_INQUIRY_ID)], false));
 
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { title: "開いている問い合わせ", moved: ADMIN_INQUIRY_ID },
+    { title: "別の問い合わせ", moved: OTHER_INQUIRY_ID },
+  ])("$titleの更新と取り直しの求めが一緒に届いたら、1 度だけ取り直す", ({ moved }) => {
+    renderIn(Tab);
+
+    act(() => {
+      lastOptions().onEvents([feedEvent(moved)], true);
+      lastOptions().onResync();
+    });
+
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("取り直しを求められたときも取り直す", () => {
@@ -227,6 +328,122 @@ describe("AdminInquiryConversation", () => {
     expect(resume).not.toHaveBeenCalled();
   });
 
+  // ----- 断られ続けたとき -----
+  /** 断られ続けている購読として描かせる。 */
+  function refuseStream(state: StreamState): void {
+    useStream.mockImplementation((options: UseStreamOptions<InquiryFeedEvent>) => {
+      opened = options;
+
+      return { state, isRefused: true, retake: () => options.onResync(), resume: vi.fn() };
+    });
+  }
+
+  it("断られ続けたら知らせ、押すまで取り直さず、取り直す間は重ねて押せない", async () => {
+    refuseStream({ kind: "reconnecting" });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    refresh.mockReturnValue(promise);
+    renderIn(Tab);
+    const retake = screen.getByRole("button", { name: "最新のやり取りを読み込む" });
+    expect(screen.getByText("新しいやり取りを受け取れていません。")).toBeVisible();
+    expect(refresh).not.toHaveBeenCalled();
+
+    await userEvent.click(retake);
+    await userEvent.click(retake);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(retake).toHaveAttribute("aria-disabled", "true");
+    await act(async () => resolve());
+
+    expect(retake).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("回線が切れているか、受信が打ち切られていれば、取り直す操作を出さない", () => {
+    refuseStream({ kind: "stopped", reason: "server" });
+    const { unmount } = renderIn(Tab);
+    expect(
+      screen.queryByRole("button", { name: "最新のやり取りを読み込む" }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    refuseStream({ kind: "reconnecting" });
+    useOnlineStatus.mockReturnValue(false);
+    renderIn(Tab);
+
+    expect(
+      screen.queryByRole("button", { name: "最新のやり取りを読み込む" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("書きかけがあるか、送信を扱っていれば、取り直す前に失われることがあると伝える", async () => {
+    refuseStream({ kind: "reconnecting" });
+    const warning = "読み込めなかったときは、入力中の内容が消えることがあります。";
+    const { unmount } = renderIn(Tab);
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("回答"), "書きかけ");
+    expect(screen.getByText(warning)).toBeVisible();
+    unmount();
+    renderIn(tabWithEarlier("never"));
+
+    expect(await screen.findByText(warning)).toBeVisible();
+  });
+
+  it("ほかの理由で取り直している間も、重ねて押せない", async () => {
+    refuseStream({ kind: "reconnecting" });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    refresh.mockReturnValue(promise);
+    renderIn(Tab);
+
+    act(() => opened?.onResync());
+    await userEvent.click(screen.getByRole("button", { name: "最新のやり取りを読み込んでいます" }));
+    expect(refresh).toHaveBeenCalledOnce();
+    await act(async () => resolve());
+
+    expect(screen.getByRole("button", { name: "最新のやり取りを読み込む" })).toBeVisible();
+  });
+
+  it("送信が済んだら、失われることがあるとは伝えない", async () => {
+    refuseStream({ kind: "reconnecting" });
+    replyAction.mockResolvedValue(succeededActionState(undefined));
+    renderIn(Tab);
+
+    await reply("お願いします。");
+    await waitFor(() => expect(screen.getByLabelText("回答")).toHaveValue(""));
+
+    expect(
+      screen.queryByText("読み込めなかったときは、入力中の内容が消えることがあります。"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("つながった後も抜けがあり得る間は、受け取れていない分があり得ると伝える", () => {
+    refuseStream({ kind: "open" });
+    renderIn(Tab);
+
+    expect(screen.getByText("受け取れていないやり取りがあるかもしれません。")).toBeVisible();
+    expect(screen.getByText("受信中")).toBeVisible();
+  });
+
+  it("取り直しが済んで操作が消えたら、操作に置いた focus をやり取りの枠へ移す", async () => {
+    refuseStream({ kind: "open" });
+    const { rerender } = renderIn(Tab);
+    await userEvent.click(screen.getByRole("button", { name: "最新のやり取りを読み込む" }));
+
+    useStream.mockImplementation(() => ({
+      state: { kind: "open" },
+      isRefused: false,
+      resume: vi.fn(),
+    }));
+    rerender(
+      <AdminInquiryConversation
+        history={{ ...ADMIN_INQUIRY_HISTORY }}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+        seat={SEAT}
+      />,
+    );
+
+    expect(screen.getByRole("region", { name: "利用者とのやり取り" })).toHaveFocus();
+  });
+
   it("回答欄を出す", () => {
     renderIn(Tab);
 
@@ -237,6 +454,13 @@ describe("AdminInquiryConversation", () => {
     renderIn(Tab);
 
     expect(screen.getByText("受信中")).toHaveAttribute("data-status", "receiving");
+  });
+
+  it("回線が切れていれば、購読の状態より先に伝える", () => {
+    useOnlineStatus.mockReturnValue(false);
+    renderIn(Tab);
+
+    expect(screen.getByText("オフライン")).toHaveAttribute("data-status", "offline");
   });
 
   it("a11y 自動検査に違反しない", async () => {

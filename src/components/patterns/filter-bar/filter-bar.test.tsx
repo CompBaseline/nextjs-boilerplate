@@ -137,10 +137,10 @@ describe("FilterBarSummary", () => {
     expect(screen.getByText("全 340 件中 12 件")).toBeInTheDocument();
   });
 
-  it("件数に aria-live を付ける", () => {
+  it("件数を status として伝える", () => {
     render(<FilterBarSummary count={12} />);
 
-    expect(screen.getByText("12 件")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("status")).toHaveTextContent("12 件");
   });
 
   it("すべての条件を解除する導線を合成できる", () => {

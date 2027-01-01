@@ -2,6 +2,8 @@
 
 import { useCallback, useRef } from "react";
 
+import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
+
 /** {@link useFocusReturn} が受け取り、合成して返す auto focus の handler。Radix の Content と同じ形。 */
 export type FocusReturnHandlers = {
   /** 呼び出し側が Content に渡した handler。先に呼ばれ、`preventDefault()` すると focus を動かさない。 */
@@ -14,9 +16,21 @@ export type FocusReturnHandlers = {
 type FocusReturn = {
   /** 開いたときに focus があった要素。 */
   readonly invoker: HTMLElement;
-  /** `invoker` が focus を受けられないときに戻す、focus を受けられる最も近い祖先。 */
-  readonly fallback: HTMLElement | null;
+  /** `invoker` が focus を受けられないときに戻す、focus を受けられる祖先。近い順。 */
+  readonly ancestors: readonly HTMLElement[];
 };
+
+/**
+ * focus を受けられる祖先を、近い順に集める。
+ *
+ * @param element - 起点の要素
+ * @returns `tabindex` を持つ祖先
+ */
+function focusableAncestorsOf(element: HTMLElement): readonly HTMLElement[] {
+  const nearest = element.parentElement?.closest<HTMLElement>("[tabindex]") ?? null;
+
+  return nearest === null ? [] : [nearest, ...focusableAncestorsOf(nearest)];
+}
 
 /**
  * 開いたときに focus があった要素から、閉じたときの戻し先を記録する。
@@ -30,21 +44,25 @@ type FocusReturn = {
 function focusReturnFrom(element: Element | null): FocusReturn | null {
   if (!(element instanceof HTMLElement) || element === element.ownerDocument.body) return null;
 
-  return {
-    invoker: element,
-    fallback: element.parentElement?.closest<HTMLElement>("[tabindex]") ?? null,
-  };
+  return { invoker: element, ancestors: focusableAncestorsOf(element) };
 }
 
 /**
  * 記録した戻し先のうち、focus を受けられる最初のものへ focus を移す。
  *
+ * @remarks
+ * 最も近い祖先も受けられないときは、focus がほかの要素に無い場合だけ、その外側の祖先へ移す。
+ *
  * @param focusReturn - 開いたときに記録した戻し先
  * @returns focus を移せたか。受けた要素が別の要素へ渡した場合も、移せたとみなす
  */
 function moveFocusBack(focusReturn: FocusReturn): boolean {
-  return [focusReturn.invoker, focusReturn.fallback].some((candidate) => {
+  const [nearest, ...outer] = focusReturn.ancestors;
+
+  return [focusReturn.invoker, nearest, ...outer].some((candidate, index) => {
     const before = document.activeElement;
+
+    if (index > 1 && before !== document.body) return false;
 
     candidate?.focus();
 
@@ -60,6 +78,7 @@ function moveFocusBack(focusReturn: FocusReturn): boolean {
  * @remarks
  * 規則と理由は `src/components/README.md` の "Surfaces Layered over the Content" が持つ。
  * 呼び出し側の handler は先に呼び、そこで `preventDefault()` されたら focus を動かさない。
+ * 隠れている間に開くと Radix は focus を中へ移せないので、見えた後に面そのものへ移す。
  *
  * @returns Content の `onOpenAutoFocus` / `onCloseAutoFocus` に渡す handler
  */
@@ -68,14 +87,22 @@ export function useFocusReturn({
   onCloseAutoFocus,
 }: FocusReturnHandlers): Required<FocusReturnHandlers> {
   const focusReturn = useRef<FocusReturn | null>(null);
+  const { runWhenShown, readFocused } = usePersonalFocus();
 
   /** 開いたときに focus があった要素を記録し、呼び出し側の handler を呼ぶ。 */
   const rememberInvoker = useCallback(
     (event: Event) => {
-      focusReturn.current = focusReturnFrom(document.activeElement);
+      focusReturn.current = focusReturnFrom(readFocused());
       onOpenAutoFocus?.(event);
+      if (event.defaultPrevented) return;
+
+      const { target: surface } = event;
+      runWhenShown((isDelayed) => {
+        if (!isDelayed || !(surface instanceof HTMLElement)) return;
+        if (!surface.contains(document.activeElement)) surface.focus();
+      });
     },
-    [onOpenAutoFocus],
+    [onOpenAutoFocus, readFocused, runWhenShown],
   );
 
   /** 呼び出し側の handler を呼んだうえで、記録した戻し先へ focus を戻す。 */
@@ -89,9 +116,12 @@ export function useFocusReturn({
 
       if (event.defaultPrevented || recorded === null) return;
 
-      if (moveFocusBack(recorded)) event.preventDefault();
+      runWhenShown((isDelayed) => {
+        if (isDelayed && !isUnfocused(document.activeElement)) return;
+        if (moveFocusBack(recorded)) event.preventDefault();
+      });
     },
-    [onCloseAutoFocus],
+    [onCloseAutoFocus, runWhenShown],
   );
 
   return { onCloseAutoFocus: returnFocus, onOpenAutoFocus: rememberInvoker };

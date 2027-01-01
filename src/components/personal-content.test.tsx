@@ -31,7 +31,9 @@ import {
   useDiscardReasons,
   usePersonalEnclosure,
   usePersonalVisibility,
+  useViewerRecheck,
 } from "./personal-content";
+import { type PersonalFocus, runWhenElementShown, usePersonalFocus } from "./personal-layer";
 
 const PERSON: ViewerQuestion = { viewer: "a", viewedAs: "person", attempt: null };
 const SHOWN: PersonalView = { kind: "shown" };
@@ -60,6 +62,7 @@ function show({ question = PERSON, pair = "x", content = FIELD } = {}) {
     isConfirmed: vi.fn<(id: string) => boolean>(() => true),
     hear: vi.fn((_id: string, _hearing: ViewerHearing) => ({
       ask: vi.fn(),
+      refuse: vi.fn(),
       look: vi.fn(),
       stop: vi.fn(),
     })),
@@ -89,7 +92,7 @@ function show({ question = PERSON, pair = "x", content = FIELD } = {}) {
 }
 
 /** 裏に残せる画面に、区画を 1 つ描く。 */
-function showBehind() {
+function showBehind(content: ReactNode = FIELD) {
   const arrive = vi.fn<(id: string, drawing: unknown, element: Element) => void>();
   const watcher = {
     arrive,
@@ -106,7 +109,7 @@ function showBehind() {
     >
       <Activity mode={mode}>
         <PersonalContent {...PERSON} pair="x">
-          {FIELD}
+          {content}
         </PersonalContent>
       </Activity>
     </PersonalWatch>
@@ -173,6 +176,35 @@ function Hearer({ hearing }: { readonly hearing: ViewerHearing }) {
   }, [hear, hearing]);
 
   return null;
+}
+
+/** 囲んでいる区画の、フォーカスの口を外へ渡す。 */
+function FocusProbe({ onRead }: { readonly onRead: (focus: PersonalFocus) => void }) {
+  const focus = usePersonalFocus();
+  useLayoutEffect(() => onRead(focus), [focus, onRead]);
+
+  return null;
+}
+
+/** 現れるたびに、フォーカスを移す処理を渡す。 */
+function Mover({ onShown }: { readonly onShown: (isDelayed: boolean) => void }) {
+  const { runWhenShown } = usePersonalFocus();
+  useLayoutEffect(() => runWhenShown(onShown), [onShown, runWhenShown]);
+
+  return null;
+}
+
+/** フォーカスの口を受け取る中身と、最初に受け取った口を読む関数を作る。 */
+function focusProbe() {
+  const onRead = vi.fn<(focus: PersonalFocus) => void>();
+  const read = () => {
+    const [focus] = onRead.mock.calls[0] ?? [];
+    if (focus === undefined) throw new Error("まだ描いていません");
+
+    return focus;
+  };
+
+  return { onRead, read, probe: <FocusProbe onRead={onRead} /> };
 }
 
 const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
@@ -374,6 +406,47 @@ describe("usePersonalVisibility", () => {
 
     expect(hearing.onConfirmed).not.toHaveBeenCalled();
     expect(hearing.onDropped).toHaveBeenCalledExactlyOnceWith(1);
+  });
+});
+
+/** いまの人を確かめさせる関数を、外へ渡す。 */
+function RecheckProbe({ onRead }: { readonly onRead: (recheck: () => void) => void }) {
+  const recheck = useViewerRecheck();
+  useLayoutEffect(() => onRead(recheck));
+
+  return null;
+}
+
+describe("useViewerRecheck", () => {
+  it("呼ぶたびに、その区画が断られたことを 1 度だけ伝え、聞き続けない", () => {
+    const onRead = vi.fn<(recheck: () => void) => void>();
+    const { watcher } = show({ content: <RecheckProbe onRead={onRead} /> });
+    expect(watcher.hear).not.toHaveBeenCalled();
+
+    onRead.mock.lastCall?.[0]();
+
+    expect(watcher.hear).toHaveBeenCalledOnce();
+    const [id, hearing] = watcher.hear.mock.calls[0] ?? [];
+    const handle = watcher.hear.mock.results[0]?.value;
+    expect(id).toBe(watcher.arrive.mock.calls[0]?.[0]);
+    expect(handle?.refuse).toHaveBeenCalledOnce();
+    expect(handle?.ask).not.toHaveBeenCalled();
+    expect(handle?.stop).toHaveBeenCalledOnce();
+    expect(() => hearing?.onDropped(1)).not.toThrow();
+  });
+
+  it("見え方が替わっても、返す関数は替わらない", () => {
+    const onRead = vi.fn<(recheck: () => void) => void>();
+    const { turn } = show({ content: <RecheckProbe onRead={onRead} /> });
+    turn(HIDDEN);
+
+    expect(new Set(onRead.mock.calls.map(([recheck]) => recheck)).size).toBe(1);
+  });
+
+  it("区画の外では、訊いても何も起きない", () => {
+    const { result } = renderHook(useViewerRecheck);
+
+    expect(() => result.current()).not.toThrow();
   });
 });
 
@@ -779,6 +852,227 @@ describe("PersonalContent", () => {
 
     expect(fire(field("先に戻る"), "click")).toBe(true);
     expect(fire(field("残る"), "click")).toBe(false);
+  });
+
+  // ----- 中でフォーカスを移すとき -----
+  it("見えていれば、渡された処理をその場で行う", () => {
+    const { probe, read } = focusProbe();
+    show({ content: probe });
+    const move = vi.fn();
+    read().runWhenShown(move);
+
+    expect(move.mock.calls).toEqual([[false]]);
+  });
+
+  it("隠れている間は預かり、見せ直したら、フォーカスを戻した後に 1 度だけ行う", () => {
+    const { onRead, probe, read } = focusProbe();
+    const { turn } = show({
+      content: (
+        <>
+          {FIELD}
+          {probe}
+        </>
+      ),
+    });
+    field("本文").focus();
+    turn(HIDDEN);
+    field("本文").blur();
+    const move = vi.fn((_isDelayed: boolean) => document.activeElement);
+    read().runWhenShown(move);
+    expect(move).not.toHaveBeenCalled();
+
+    turn(READY);
+    turn(SHOWN);
+
+    expect(move.mock.calls).toEqual([[true]]);
+    expect(move).toHaveReturnedWith(field("本文"));
+    expect(onRead).toHaveBeenCalledOnce();
+  });
+
+  it("見せる直前に断られたら預かったままにし、見せられたときに行う", () => {
+    const { probe, read } = focusProbe();
+    const { watcher, turn } = show({ content: probe });
+    turn(HIDDEN);
+    const move = vi.fn();
+    read().runWhenShown(move);
+    watcher.reveal.mockReturnValue(false);
+    turn(SHOWN);
+    expect(move).not.toHaveBeenCalled();
+
+    watcher.reveal.mockReturnValue(true);
+    turn(SHOWN);
+
+    expect(move.mock.calls).toEqual([[true]]);
+  });
+
+  it("違う人の中身に替わったら、前の人の操作で預かった処理も、後から渡された処理も行わない", () => {
+    const { probe, read } = focusProbe();
+    const { turn } = show({ content: probe });
+    const previous = read();
+    turn(HIDDEN);
+    const held = vi.fn();
+    previous.runWhenShown(held);
+
+    turn(SHOWN, { question: { ...PERSON, viewer: "b" }, pair: "y" });
+    const late = vi.fn();
+    previous.runWhenShown(late);
+    turn(HIDDEN, { question: { ...PERSON, viewer: "b" }, pair: "y" });
+    turn(SHOWN, { question: { ...PERSON, viewer: "b" }, pair: "y" });
+
+    expect(held).not.toHaveBeenCalled();
+    expect(late).not.toHaveBeenCalled();
+  });
+
+  it("捨てたら、預かった処理も、後から渡された処理も行わない", () => {
+    const { probe, read } = focusProbe();
+    const { turn } = show({ content: probe });
+    const discarded = read();
+    turn(HIDDEN);
+    const held = vi.fn();
+    discarded.runWhenShown(held);
+    turn(DISCARDED);
+    const late = vi.fn();
+    discarded.runWhenShown(late);
+
+    turn(SHOWN);
+
+    expect(held).not.toHaveBeenCalled();
+    expect(late).not.toHaveBeenCalled();
+  });
+
+  it("隠れたまま画面が裏へ回ったら、戻っても、預かった処理を行わない", () => {
+    const { probe, read } = focusProbe();
+    const { turn } = showBehind(probe);
+    turn("visible", HIDDEN);
+    const move = vi.fn();
+    read().runWhenShown(move);
+    turn("hidden", HIDDEN);
+
+    turn("visible", SHOWN);
+
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("画面が裏へ回った後に届いた処理は、戻っても行わない", () => {
+    const { probe, read } = focusProbe();
+    const { turn } = showBehind(probe);
+    turn("hidden", SHOWN);
+    const move = vi.fn();
+    read().runWhenShown(move);
+
+    turn("visible", SHOWN);
+
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("画面が裏から戻ったときに中身が渡した処理は、見えた後に行う", () => {
+    const move = vi.fn();
+    const { turn } = showBehind(<Mover onShown={move} />);
+    turn("hidden", SHOWN);
+
+    turn("visible", SHOWN);
+
+    expect(move.mock.calls).toEqual([[false], [true]]);
+  });
+
+  it("区画の外から中の要素へ移す処理も、見えなければ預かり、見えたら行う", () => {
+    const { turn } = show();
+    turn(HIDDEN);
+    const move = vi.fn();
+    runWhenElementShown(field("本文"), move);
+    expect(move).not.toHaveBeenCalled();
+
+    turn(SHOWN);
+
+    expect(move.mock.calls).toEqual([[true]]);
+  });
+
+  it("外側の区画が隠れていれば、内側の区画が見せてよくなっても預かり、両方が見えたら行う", () => {
+    const { probe, read } = focusProbe();
+    const turn = showEach(
+      <PersonalContent {...PERSON} pair="x">
+        <PersonalContent {...PERSON} pair="x" viewedAs="admin">
+          {probe}
+        </PersonalContent>
+      </PersonalContent>,
+    );
+    turn({ person: HIDDEN, admin: HIDDEN });
+    const move = vi.fn();
+    read().runWhenShown(move);
+    turn({ person: HIDDEN });
+    expect(move).not.toHaveBeenCalled();
+
+    turn({});
+
+    expect(move.mock.calls).toEqual([[true]]);
+  });
+
+  it("外側の区画だけが隠れていても預かり、見えたら、預かった後だと伝えて行う", () => {
+    const { probe, read } = focusProbe();
+    const turn = showEach(
+      <PersonalContent {...PERSON} pair="x">
+        <PersonalContent {...PERSON} pair="x" viewedAs="admin">
+          {probe}
+        </PersonalContent>
+      </PersonalContent>,
+    );
+    turn({ person: HIDDEN });
+    const move = vi.fn();
+    read().runWhenShown(move);
+    expect(move).not.toHaveBeenCalled();
+
+    turn({});
+
+    expect(move.mock.calls).toEqual([[true]]);
+  });
+
+  it("外側の区画が預かっている間に内側の区画を捨てたら、外側が見えても行わない", () => {
+    const { probe, read } = focusProbe();
+    const turn = showEach(
+      <PersonalContent {...PERSON} pair="x">
+        <PersonalContent {...PERSON} pair="x" viewedAs="admin">
+          {probe}
+        </PersonalContent>
+      </PersonalContent>,
+    );
+    turn({ person: HIDDEN });
+    const move = vi.fn();
+    read().runWhenShown(move);
+    turn({ person: HIDDEN, admin: DISCARDED });
+
+    turn({ admin: DISCARDED });
+
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("隠したためにフォーカスを失っていれば失う前の要素を、外へ移っていれば移った先を答える", () => {
+    const { probe, read } = focusProbe();
+    const { turn } = show({
+      content: (
+        <>
+          {FIELD}
+          {probe}
+        </>
+      ),
+    });
+    field("本文").focus();
+    expect(read().readFocused()).toBe(field("本文"));
+
+    turn(HIDDEN);
+    field("本文").blur();
+    expect(read().readFocused()).toBe(field("本文"));
+
+    field("検索").focus();
+    expect(read().readFocused()).toBe(field("検索"));
+  });
+
+  it("隠す前から中にフォーカスが無ければ、隠した後も、フォーカスが無いことを答える", () => {
+    const { probe, read } = focusProbe();
+    const { turn } = show({ content: probe });
+
+    turn(HIDDEN);
+
+    expect(read().readFocused()).toBe(document.body);
   });
 
   // ----- 捨てたとき -----

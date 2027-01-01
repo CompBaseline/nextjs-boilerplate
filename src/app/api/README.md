@@ -51,7 +51,7 @@ the number of endpoints, and every new one would have to be read to confirm they
 | [`submissions/shown/`](submissions/shown) | Receives the report that a screen has shown a success, and ends that record. It changes nothing without evidence of the success, and answers the same either way. A Route Handler rather than a Server Action, because an Action called after moving to another page loses its cookies ([0083](../../../docs/adr/0083-submission-record.md)) |
 | [`submissions/who/`](submissions/who) | Tells a screen whether the person it was opened for is still signed in, in the capacity its content was drawn for. The answer is the status, and the capacity it answered for comes back in a header. When it is still that person, another header says how much longer that sign-in lasts, and the screen does not use an answer that arrives after that. It returns nothing about anyone else who is signed in now |
 | [`submissions/held/seal/`](submissions/held/seal) | Seals a submission for the person signed in, so that a screen can keep it in the tab until its outcome is known. It answers 412, with nothing sealed, when the screen was opened for someone else. A Route Handler rather than a Server Action, because Next.js sends Actions one at a time and a submission without an answer would hold it back |
-| [`submissions/held/open/`](submissions/held/open) | Opens a sealed submission for the person who sent it, and for no one else. When it does not open, the answer does not say why |
+| [`submissions/held/open/`](submissions/held/open) | Opens a sealed submission for the person who sent it, and for no one else. A person who no longer holds the role the submission needs is refused with 403. When the seal itself does not open, the answer does not say why |
 | [`submissions/held/sweep/`](submissions/held/sweep) | Tells a screen which kept submissions are past their time limit. **It does not ask who is signed in**, because a submission can still be in the tab after signing out. It receives only times and returns only whether each may be removed, judged by the server's clock, so it touches neither a person nor the content |
 
 <!-- sample:begin -->
@@ -62,7 +62,7 @@ What the bundled sample adds:
 | `products/` | A BFF that relays incremental fetching of a list |
 | `addresses/` | A BFF that relays address autocomplete from a postal code. Called by a screen during input |
 | `purchases/` | Relays pagination for the purchase history |
-| `inquiries/` | Relays ticket requests for the user’s inquiry stream and the administrative update feed |
+| `inquiries/` | Relays ticket requests for the user’s inquiry stream and the administrative update feed, and fetches earlier messages of an inquiry. The administrative one checks the role here, because it can name any inquiry |
 <!-- sample:end -->
 
 ## Related ADRs

@@ -10,10 +10,11 @@ import type { StreamCursor } from "./cursor";
 import { createEventHold, type EventHold } from "./event-hold";
 import {
   decideReading,
+  decideRefusal,
   type Held,
-  mergeRetakes,
   type ReadingAct,
   type ReadingEvent,
+  type Refusal,
   startReading,
 } from "./reading";
 import { openStream, type StreamSubscription } from "./subscription";
@@ -71,8 +72,14 @@ export type UseStreamOptions<T> = {
    */
   readonly initialCursor: StreamCursor | null;
   readonly schema: $ZodType<T>;
-  /** 整列済みの event を受け取る。最新の関数がそのまま呼ばれる。 */
-  readonly onEvents: (events: readonly T[]) => void;
+  /**
+   * 整列済みの event を受け取る。最新の関数がそのまま呼ばれる。
+   *
+   * @remarks
+   * `isRetaking` は、同じ答えで {@link UseStreamOptions.onResync} も呼ぶかどうかです。届くたびに正本を
+   * 取り直す画面は、true なら取り直しを任せます。
+   */
+  readonly onEvents: (events: readonly T[], isRetaking: boolean) => void;
   /**
    * 正本を取り直す。取り直した位置を {@link UseStreamResult.resume} へ渡す。
    *
@@ -81,6 +88,8 @@ export type UseStreamOptions<T> = {
    * 取り直しを合図した購読は、そのまま発券が束ねた位置から張り直します。
    */
   readonly onResync: () => void;
+  /** 画面が始めた正本の取り直しが、まだ終わっていないか。 */
+  readonly isRetaking: boolean;
   /**
    * 購読する条件が揃っているか。揃うまで接続しない。
    *
@@ -93,6 +102,18 @@ export type UseStreamOptions<T> = {
 export type UseStreamResult = {
   /** 画面へ出す購読の状態。 */
   readonly state: StreamState;
+  /**
+   * 新しい発券でも断られ続け、受け取れていない分があるか。
+   *
+   * @remarks
+   * 位置を持つ購読では、つながると false に戻ります。位置を持たない購読では、つながっても抜けた分は
+   * 届かないので、つながった後に {@link UseStreamResult.retake} で求めた取り直しが終わるまで true のままです。
+   * 切れている間に終わったときは、位置を引き継いでつながり直したら false に戻ります。
+   * その間は、つながり直したことや、また見えたことだけを理由に、{@link UseStreamOptions.onResync} を呼びません。
+   */
+  readonly isRefused: boolean;
+  /** {@link UseStreamResult.isRefused} の間に、利用者の操作で正本を取り直す。 */
+  readonly retake: () => void;
   /** 正本を取り直した位置で購読を再開する。 */
   readonly resume: (cursor: StreamCursor) => void;
 };
@@ -125,6 +146,7 @@ export function useStream<T>({
   schema,
   onEvents,
   onResync,
+  isRetaking,
   enabled = true,
 }: UseStreamOptions<T>): UseStreamResult {
   const [state, setState] = useState<StreamState>(INITIAL_STATE);
@@ -133,14 +155,24 @@ export function useStream<T>({
   const subscription = useRef<StreamSubscription | null>(null);
   const receivers = useRef({ onEvents, onResync });
   const hold = useRef<EventHold<Held<T>> | null>(null);
+  const [refusal, setRefusal] = useState<Refusal>("none");
+  const isRefused = refusal !== "none";
+  const [refusedViewer, setRefusedViewer] = useState(viewer);
+  const turned = decideRefusal(refusal, {
+    kind: "rendered",
+    isRetaking,
+    isOpen: state.kind === "open",
+  });
+  if (refusedViewer !== viewer) {
+    setRefusedViewer(viewer);
+    setRefusal("none");
+  } else if (turned !== refusal) {
+    setRefusal(turned);
+  }
   const isFront = useSyncExternalStore(watchFront, isInFront, isInFrontOnServer);
   const [wasOpen, setWasOpen] = useState(false);
   const isOpen = isShown || (isFront && wasOpen);
   if (wasOpen !== isOpen) setWasOpen(isOpen);
-
-  useEffect(() => {
-    receivers.current = { onEvents, onResync };
-  });
 
   /**
    * 起きたことから次の状態を決める。
@@ -154,6 +186,11 @@ export function useStream<T>({
 
     return decision.acts;
   }, []);
+
+  useEffect(() => {
+    receivers.current = { onEvents, onResync };
+    decide({ kind: "held-back", isHeldBack: isRefused });
+  });
 
   useEffect(() => {
     decide({ kind: "rendered", isTraceable: renderId !== undefined });
@@ -186,7 +223,7 @@ export function useStream<T>({
     const perform = (act: ReadingAct<T>) => {
       switch (act.kind) {
         case "deliver":
-          receivers.current.onEvents(act.events);
+          receivers.current.onEvents(act.events, act.isRetaking);
           break;
         case "retake":
           receivers.current.onResync();
@@ -197,8 +234,11 @@ export function useStream<T>({
         case "hold-resync":
           receive(RESYNC);
           break;
-        case "ask":
-          hearing.ask();
+        case "refuse":
+          hearing.refuse();
+          break;
+        case "turn-refusal":
+          setRefusal((current) => decideRefusal(current, act.event));
           break;
         case "recover":
           recover();
@@ -206,13 +246,14 @@ export function useStream<T>({
       }
     };
     const holding = createEventHold<Held<T>>(
-      (ready) => {
-        for (const held of mergeRetakes(reading.current, ready)) handle({ kind: "ready", held });
+      (held) => {
+        handle({ kind: "ready", held });
+        handle({ kind: "delivered", held });
       },
       () => hearing.ask(),
       {
         max: HELD_EVENTS_MAX,
-        sizeOf: (held) => (held.kind === "events" ? held.events.length : 1),
+        sizeOf: (held) => (held.kind === "events" ? held.events.length : Number(held === OVERFLOW)),
         overflow: OVERFLOW,
       },
     );
@@ -250,7 +291,8 @@ export function useStream<T>({
         setState(next);
         handle({ kind: "changed", state: next });
       },
-      onResync: () => receive(RESYNC),
+      onResync: (cause) => handle({ kind: "missed", cause }),
+      onRefused: () => handle({ kind: "refused" }),
     });
 
     subscription.current = opened;
@@ -263,6 +305,8 @@ export function useStream<T>({
       hold.current = null;
       subscription.current = null;
       decide({ kind: "detached" });
+      // 閉じている間の抜けは、閉じる前に始めた取り直しでは埋まらない。
+      setRefusal((current) => decideRefusal(current, { kind: "detached" }));
     };
   }, [ticketPath, viewer, schema, enabled, hear, isOpen, decide]);
 
@@ -275,5 +319,12 @@ export function useStream<T>({
     [decide],
   );
 
-  return { state, resume };
+  const retake = useCallback(() => {
+    // つながる前に始めた取り直しは、つながるまでの抜けを埋めない。
+    const { isConnected } = reading.current;
+    setRefusal((current) => decideRefusal(current, { kind: "asked", isConnected }));
+    receivers.current.onResync();
+  }, []);
+
+  return { state, isRefused, retake, resume };
 }

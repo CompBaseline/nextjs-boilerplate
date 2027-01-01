@@ -1,10 +1,10 @@
-import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { APIResponse, BrowserContext, Page, Request, Route } from "@playwright/test";
 
 import type { SessionRole } from "@/model/session";
 import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
 
 import { TEST_SESSION_ISSUED_STATUS, TEST_SESSION_PATH } from "../lib/dev-session";
-import { test as base, expect } from "../lib/test";
+import { test as base, expect, REGION } from "../lib/test";
 import {
   CONTROL_PATH,
   OPERATION,
@@ -40,6 +40,7 @@ const TURN_COOKIE_NAMES: ReadonlySet<string> = new Set([
   AUTH_TURN_COOKIE_NAME,
   AUTH_LAST_TURN_COOKIE_NAME,
 ]);
+const WHO_PATH = "/api/submissions/who";
 const RECORD_NAME = /^submission_/;
 const SHOWN_RECORD_NAME = /^submission_[^_]+_v_/;
 
@@ -233,22 +234,108 @@ export async function openAnother(
 }
 
 /**
+ * 画面を開き、開いた人を確かめ終えるまで待つ。
+ *
+ * @remarks
+ * 確かめる前にログインを入れ替えると、開いた画面が、初めから別の人の画面として捨てられる。
+ *
+ * @param page - ページ
+ * @param path - 開く画面
+ * @param open - 画面を開いた後に、続けてする操作。そこで始まった確認の答えも待つ
+ */
+export async function openConfirmed(
+  page: Page,
+  path: string,
+  open?: (page: Page) => Promise<void>,
+): Promise<void> {
+  await actConfirmed(page, async () => {
+    await page.goto(path);
+    await open?.(page);
+  });
+}
+
+/**
+ * 操作をして、そこで始まった、見ている人の確認が終わるまで待つ。
+ *
+ * @param page - ページ
+ * @param act - 見ている人の確認が始まる操作。画面に結果が出るまで待ってから終える
+ */
+export async function actConfirmed(page: Page, act: () => Promise<void>): Promise<void> {
+  let asked = 0;
+  let answered = 0;
+  const isCheck = (request: Request) => new URL(request.url()).pathname === WHO_PATH;
+  const onAsked = (request: Request) => {
+    if (isCheck(request)) asked += 1;
+  };
+  const onAnswered = (request: Request) => {
+    if (isCheck(request)) answered += 1;
+  };
+  page.on("request", onAsked);
+  page.on("requestfinished", onAnswered);
+  page.on("requestfailed", onAnswered);
+
+  await act();
+  await expect(async () => {
+    const answeredBefore = answered;
+    expect(answeredBefore).toBeGreaterThan(0);
+    expect(await areRegionsReady(page)).toBe(true);
+    expect(asked).toBe(answeredBefore);
+  }).toPass();
+
+  page.off("request", onAsked);
+  page.off("requestfinished", onAnswered);
+  page.off("requestfailed", onAnswered);
+}
+
+/**
+ * 人ごとの区画がすべて操作を受けられるかを、描画が 2 回進んだ後に読む。
+ *
+ * @param page - ページ
+ * @returns すべて受けられれば true
+ */
+function areRegionsReady(page: Page): Promise<boolean> {
+  return page.evaluate(async (selector) => {
+    // React は、受け持った要素に、この名前で始まる値を付ける。
+    const isReady = [...document.querySelectorAll(selector)].every((region) =>
+      Object.keys(region).some((key) => key.startsWith("__reactProps$")),
+    );
+    await new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    });
+
+    return isReady;
+  }, REGION);
+}
+
+/**
  * 見ている人を確かめる通信の答えを、渡すまで止める。
  *
  * @param page - ページ
- * @returns 止めた数を読む関数と、答えを渡す関数
+ * @returns 止めた数を読む関数と、答えを渡し、取りに行った分が終わるまで待つ関数。渡した後の確認は止めない
  */
 export async function holdChecks(page: Page) {
-  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const { promise: released, resolve: pass } = Promise.withResolvers<void>();
+  const fetching = new Set<Promise<APIResponse>>();
+  let isReleased = false;
   let arrived = 0;
-  await page.route("**/api/submissions/who", async (route) => {
-    const response = await route.fetch({ maxRetries: RESET_RETRIES });
+  await page.route(`**${WHO_PATH}`, async (route) => {
+    if (isReleased) return route.fallback();
+    const fetched = route.fetch({ maxRetries: RESET_RETRIES });
+    fetching.add(fetched);
+    const response = await fetched;
     arrived += 1;
     await released;
     await route.fulfill({ response });
   });
 
-  return { count: () => arrived, release };
+  return {
+    count: () => arrived,
+    release: async () => {
+      isReleased = true;
+      pass();
+      await Promise.allSettled(fetching);
+    },
+  };
 }
 
 /**

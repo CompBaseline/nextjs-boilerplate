@@ -11,6 +11,7 @@ import {
   type ConnectionEvent,
   decideConnection,
   isCurrentSource,
+  type ResyncCause,
   type StreamConnection,
   type StreamState,
   startConnection,
@@ -97,13 +98,21 @@ export type OpenStreamOptions<T> = {
    * 正本を取り直してほしい。
    *
    * @remarks
-   * 窓を越えて遅れた event を見つけたときと、サーバがそう指示したときに呼びます。取り直した
-   * 位置を {@link StreamSubscription.resume} へ渡すまで、購読は張り直しません。
+   * 理由が `required` なら、取り直した位置を {@link StreamSubscription.resume} へ渡すまで、購読は張り直しません。
    *
    * **{@link OpenStreamOptions.cursor} が `null` の購読は待ちません。** 取り直しても位置は
    * 返ってこないため、掴んでいた位置を捨てて発券が束ねた位置から自分で張り直します。
    */
-  readonly onResync: () => void;
+  readonly onResync: (cause: ResyncCause) => void;
+  /**
+   * 新しい発券でも、接続が開く前に断られ続けている。
+   *
+   * @remarks
+   * 知らせるだけで、張り直しは続け、正本の取り直しは求めません。
+   * {@link OpenStreamOptions.cursor} が `null` の購読は、掴んでいた位置を捨てて張り直します。その間の
+   * event は届かないことがあります。
+   */
+  readonly onRefused: () => void;
   readonly deps?: Partial<StreamDeps>;
 };
 
@@ -292,10 +301,20 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
         options.onState(act.state);
         break;
       case "ask-resync":
-        options.onResync();
+        options.onResync(act.cause);
+        break;
+      case "tell-refused":
+        options.onRefused();
+        break;
+      case "start":
+        void start();
         break;
       case "issue":
         void issue();
+        break;
+      case "announce":
+        options.onState({ kind: "connecting" });
+        handle({ kind: "announced", connection: act.connection });
         break;
       case "open":
         open(act);
@@ -308,7 +327,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
         cancelReconnect = deps.setTimer(
           () => {
             cancelReconnect = null;
-            void start();
+            handle({ kind: "waited", isPending: window.pending() });
           },
           nextDelayMs(act.attempt, deps.random, act.hintMs),
         );
@@ -327,7 +346,12 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
       case "flush-later":
         cancelFlush ??= deps.setTimer(() => {
           cancelFlush = null;
-          flush();
+
+          try {
+            flush();
+          } finally {
+            handle({ kind: "flushed" });
+          }
         }, WINDOW_MS);
         break;
       case "rewind":
@@ -392,7 +416,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
       return;
     }
 
-    handle({ kind: "issued", connection });
+    handle({ kind: "issued", connection, isHidden: deps.isHidden() });
   }
 
   /** 購読を始める。接続を開けなかった例外は、呼んだ側へ投げずに promise の失敗にする。 */

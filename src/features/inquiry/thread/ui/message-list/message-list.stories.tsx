@@ -20,7 +20,7 @@ const meta = {
       },
     },
   },
-  args: { days: toConversationDays(HISTORY.messages), pending: [] },
+  args: { days: toConversationDays(HISTORY.messages), announcedFrom: 1, pending: [] },
 } satisfies Meta<typeof InquiryMessageList>;
 
 export default meta;
