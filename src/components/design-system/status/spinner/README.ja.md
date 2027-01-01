@@ -30,11 +30,11 @@
 | --- | --- | --- |
 | `Skeleton` | 最終コンテンツの**形状が分かる**待機。一覧・カード・テキストブロックの流し込み前 | 装飾。何も伝えない |
 | `Spinner` | 形状を示せない**局所**の処理中。送信中の button、部分的な再取得 | デフォルトは装飾。`label` 指定時のみ伝える |
-| `FeedbackState` | **領域や画面全体**の状態。loading / empty / error / success を同じ枠で切り替える | 自身が `role="status"` / `alert` と `aria-live` を持つ |
+| `FeedbackState` | **領域や画面全体**の状態。loading / empty / error / success を同じ枠で切り替える | 自身が `role="status"` / `alert` を持つ |
 
 分ける軸は 2 つです。**範囲**（局所か、領域全体か）と、**最終形状が予測できるか**。
 
-読み上げの責務も異なります。`Spinner` と `Skeleton` はデフォルトでは何も伝えないため、支援技術のユーザーにとって**唯一の手がかりにしてはいけません**。周囲の文言か `FeedbackState` が状態を伝える前提で置きます。逆に `FeedbackState` は自身が `aria-live` を持つので、その中へさらに読み上げる要素を重ねません（`FeedbackState` の loading は内部で `Spinner` を装飾として使っています）。
+読み上げの責務も異なります。`Spinner` と `Skeleton` はデフォルトでは何も伝えないため、支援技術のユーザーにとって**唯一の手がかりにしてはいけません**。周囲の文言か `FeedbackState` が状態を伝える前提で置きます。逆に `FeedbackState` は自身が状態を伝えるので、その中へさらに読み上げる要素を重ねません（`FeedbackState` の loading は内部で `Spinner` を装飾として使っています）。
 
 ## アクセシビリティ
 

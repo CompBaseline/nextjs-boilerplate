@@ -171,6 +171,89 @@ describe("InquiryConversation", () => {
     expect(screen.queryByRole("button", { name: "以前のやり取りを読む" })).not.toBeInTheDocument();
   });
 
+  it("前からの分と以前の分は読み上げる枠の外に、届いた分は枠の中に置き、取り直しても作り直さない", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    fetchEarlierMessages.mockResolvedValue(MESSAGES.slice(0, 2));
+    const { rerender } = render(<InquiryConversation history={LATEST_HISTORY} seat={SEAT} />, {
+      wrapper: Tab,
+    });
+    const log = screen.getByRole("log");
+    expect(log).toBeEmptyDOMElement();
+    act(() => lastOptions().onEvents([eventFor(5, "発送しました。")], false));
+    const arrived = within(log).getByText("発送しました。");
+
+    await readEarlier();
+    expect(await screen.findByText(MESSAGES[0]?.body ?? "")).toBeVisible();
+    rerender(
+      <InquiryConversation
+        history={{
+          ...LATEST_HISTORY,
+          messages: [
+            ...LATEST_HISTORY.messages,
+            {
+              id: "m5",
+              authorKind: INQUIRY_AUTHOR_KIND.operator,
+              body: "発送しました。",
+              sequence: 5,
+              createdAt: new Date("2026-09-02T05:00:00.000Z"),
+            },
+          ],
+          streamCursor: 5,
+        }}
+        seat={SEAT}
+      />,
+    );
+
+    expect(within(log).getByText("発送しました。")).toBe(arrived);
+    expect(log.querySelectorAll('[data-slot="message"]')).toHaveLength(1);
+    expect(
+      screen
+        .getByRole("region", { name: "サポートとのやり取り" })
+        .querySelectorAll('[data-slot="message"]'),
+    ).toHaveLength(5);
+  });
+
+  it("間が空いた取り直しの後に以前の分を読んでも、枠の中の分は作り直さず、足した分は枠の外に置く", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    fetchEarlierMessages.mockResolvedValue(MESSAGES.slice(0, 3));
+    const { rerender } = render(
+      <InquiryConversation
+        history={{ ...HISTORY, messages: MESSAGES.slice(0, 1), streamCursor: 1 }}
+        seat={SEAT}
+      />,
+      { wrapper: Tab },
+    );
+    const log = screen.getByRole("log");
+    rerender(
+      <InquiryConversation history={{ ...HISTORY, messages: MESSAGES.slice(3) }} seat={SEAT} />,
+    );
+    const arrived = within(log).getByText(MESSAGES[3]?.body ?? "");
+
+    await readEarlier();
+    const added = await screen.findByText(MESSAGES[2]?.body ?? "");
+
+    expect(log).not.toContainElement(added);
+    expect(within(log).getByText(MESSAGES[3]?.body ?? "")).toBe(arrived);
+    expect(log.querySelectorAll('[data-slot="message"]')).toHaveLength(1);
+  });
+
+  it("まだ 1 通も無いときも読み上げる枠を置き、最初の 1 通をその中に出す", () => {
+    const { rerender } = render(<InquiryConversation history={EMPTY_HISTORY} seat={SEAT} />, {
+      wrapper: Tab,
+    });
+    const log = screen.getByRole("log");
+
+    rerender(
+      <InquiryConversation
+        history={{ ...HISTORY, messages: MESSAGES.slice(0, 1), streamCursor: 1 }}
+        seat={SEAT}
+      />,
+    );
+
+    expect(within(log).getByText(MESSAGES[0]?.body ?? "")).toBeVisible();
+    expect(screen.queryByText(/まだやり取りはありません/)).not.toBeInTheDocument();
+  });
+
   it("送信の答えを待つ間は URL を書かず、答えの後に書く", async () => {
     onTestFinished(() => window.history.replaceState(null, "", "/"));
     fetchEarlierMessages.mockResolvedValue(MESSAGES.slice(0, 2));

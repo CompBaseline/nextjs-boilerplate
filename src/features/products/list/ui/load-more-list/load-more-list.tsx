@@ -40,9 +40,9 @@ export const ProductLoadMoreList = withPartSpan(
     return (
       <div className="space-y-6">
         <p
-          aria-live="polite"
           className="text-muted-foreground text-sm outline-hidden"
           ref={countRef}
+          role="status"
           tabIndex={-1}
         >
           {total === undefined

@@ -14,7 +14,8 @@
 | --- | --- |
 | `MessageScroller` | 状態を持つ root です。`autoFollow` で追従の有無を、`scrollEdgeThreshold` で末尾とみなす範囲を決めます。 |
 | `MessageScrollerViewport` | 実際にスクロールする枠です。`region` として公開し、keyboard で到達できます。 |
-| `MessageScrollerContent` | 一覧の中身を縦に並べる領域です。追加をライブ通知の対象とする `log` です。 |
+| `MessageScrollerContent` | 一覧の中身を縦に並べる領域です。これだけでは何も読み上げません。 |
+| `MessageScrollerLog` | 足した項目を読み上げる `log` です。`MessageScrollerContent` の中に置きます。 |
 | `MessageScrollerButton` | 末尾へ戻す操作です。末尾にいる間は render しません。 |
 
 `MessageScroller` は `data-at-end` に末尾にいるかどうかを出します。
@@ -45,9 +46,9 @@ client island です。scroll 位置の観測と要素の寸法変化の検出�
 
 上に項目が足されたときは、追従している間でも、同時に末尾へ新着が届いても、読んでいた項目の位置を保ちます。利用者の求めで末尾へ動いている間は、代わりに、増えた後の末尾へ着きます。中身は呼び出し元の物で、どれが 1 件かをこの component は判断できないため、`data-scroll-anchor` を付けた項目でだけ働きます。
 
-`MessageScrollerContent` は `aria-relevant="additions"` を使用します。新しい項目が加わる一覧に使います。既存項目の編集や削除を伝える必要がある場合は、別途通知します。
+`MessageScrollerLog` には、新しい項目だけを入れます。最初からある項目と、上に足す項目は外に置きます。中に入れると、足したときに新着として読み上げられます。空の間も置き続けます。そうしないと、最初の 1 件が読み上げられないことがあります。`aria-relevant="additions"` を使うので、既存項目の編集や削除を伝える必要がある場合は、別途通知します。
 
-registry の `message-scroller` は `@shadcn/react` を前提とするため copy-in せず、この 4 つを自前で実装しています。上流が持つ項目単位の可視判定と、仮想化のためのレンダリング制御は持ちません。
+registry の `message-scroller` は `@shadcn/react` を前提とするため copy-in せず、この 5 つを自前で実装しています。上流が持つ項目単位の可視判定と、仮想化のためのレンダリング制御は持ちません。
 
 vendor 依存はありません。アイコンは `components` の [`icon.ts`](../../../icon.ts)、操作に `Button` を使います。
 

@@ -211,15 +211,16 @@ export function InquiryConversation({ history, seat }: InquiryConversationProps)
         <MessageScrollerViewport aria-label={VIEWPORT_LABEL} className="px-1" ref={frameRef}>
           <MessageScrollerContent>
             <LoadEarlier {...earlier} />
-            {messages.length === 0 && sending.length === 0 ? (
-              <p className="py-8 text-center text-muted-foreground">{EMPTY_MESSAGE}</p>
-            ) : (
+            <div>
+              {messages.length === 0 && sending.length === 0 ? (
+                <p className="py-8 text-center text-muted-foreground">{EMPTY_MESSAGE}</p>
+              ) : null}
               <InquiryMessageList
                 announcedFrom={announcedFrom}
                 days={toConversationDays(messages)}
                 pending={sending}
               />
-            )}
+            </div>
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />

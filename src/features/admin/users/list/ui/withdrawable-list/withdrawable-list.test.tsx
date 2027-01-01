@@ -2,7 +2,7 @@
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
@@ -113,10 +113,15 @@ describe("WithdrawableUserList", () => {
   });
 
   it("結果を伴わない応答では、確認を閉じない", async () => {
-    renderList(idle);
+    const answer = Promise.withResolvers<WithdrawUserState>();
+    onTestFinished(() => answer.resolve({ status: "idle" }));
+    renderList(() => answer.promise);
 
     await confirmWithdraw();
+    expect(screen.getByRole("button", { name: "退会させています…" })).toBeVisible();
+    await act(async () => answer.resolve({ status: "idle" }));
 
+    expect(await screen.findByRole("button", { name: "退会させる" })).toBeVisible();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

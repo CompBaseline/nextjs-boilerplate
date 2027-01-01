@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -22,7 +22,7 @@ import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { HeldSeat } from "@/model/held-submission/held-form";
-import type { InquiryId } from "@/model/inquiry/inquiry";
+import type { InquiryHistory, InquiryId } from "@/model/inquiry/inquiry";
 import { VIEWER_FIELD } from "@/model/viewer";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
 
@@ -168,6 +168,39 @@ describe("AdminInquiryConversation", () => {
       expect.any(AbortSignal),
     );
     expect(window.location.search).toBe("?from=1");
+  });
+
+  it("間が空いた取り直しの後に以前の分を読んでも、枠の中の分は作り直さず、足した分は枠の外に置く", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    const { messages } = ADMIN_INQUIRY_HISTORY;
+    const conversationOf = (history: InquiryHistory) => (
+      <AdminInquiryConversation
+        history={history}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+        seat={SEAT}
+      />
+    );
+    fetchEarlierMessages.mockResolvedValue(messages.slice(0, 2));
+    const { rerender } = render(
+      conversationOf({
+        ...ADMIN_INQUIRY_HISTORY,
+        messages: messages.slice(0, 1),
+        streamCursor: 1,
+      }),
+      { wrapper: Tab },
+    );
+    const log = screen.getByRole("log");
+    expect(log).toBeEmptyDOMElement();
+    rerender(conversationOf({ ...ADMIN_INQUIRY_HISTORY, messages: messages.slice(2) }));
+    const arrived = within(log).getByText(messages[2]?.body ?? "");
+
+    await userEvent.click(screen.getByRole("button", { name: "以前のやり取りを読む" }));
+    const added = await screen.findByText(messages[1]?.body ?? "");
+
+    expect(log).not.toContainElement(added);
+    expect(within(log).getByText(messages[2]?.body ?? "")).toBe(arrived);
+    expect(log.querySelectorAll('[data-slot="message"]')).toHaveLength(1);
   });
 
   it("取得した正本を並べる", () => {

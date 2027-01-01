@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -136,18 +136,46 @@ describe("InquiryMessageList", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it("読み上げを始める位置より前の分は、足しても読み上げさせない", () => {
-    const { container } = render(<InquiryMessageList announcedFrom={3} days={DAYS} pending={[]} />);
+  it.each([
+    { title: "日の変わり目", from: 3, spacing: "pt-4" },
+    { title: "同じ日の途中", from: 2, spacing: "pt-2" },
+  ])(
+    "新着の位置が$titleなら、そこからだけを読み上げる枠に入れ、日付は 1 度ずつ出す",
+    ({ from, spacing }) => {
+      const { container } = render(
+        <InquiryMessageList announcedFrom={from} days={DAYS} pending={[]} />,
+      );
+      const log = screen.getByRole("log");
+      const messages = [...container.querySelectorAll('[data-slot="message"]')];
+      const markers = [...container.querySelectorAll('[data-slot="marker"]')];
 
-    expect(
-      [...container.querySelectorAll('[data-slot="message"]')]
-        .slice(0, 3)
-        .map((message) => message.getAttribute("aria-live")),
-    ).toEqual(["off", "off", null]);
-    expect(
-      [...container.querySelectorAll('[data-slot="marker"]')].map((marker) =>
-        marker.getAttribute("aria-live"),
-      ),
-    ).toEqual(["off", null]);
+      expect(messages.map((message) => log.contains(message))).toEqual(
+        messages.map((_, index) => index + 1 >= from),
+      );
+      expect(markers.map((marker) => marker.textContent)).toEqual(["2026/09/01", "2026/09/02"]);
+      expect(markers.map((marker) => log.contains(marker))).toEqual([false, true]);
+      expect(messages.every((message) => message.hasAttribute("data-scroll-anchor"))).toBe(true);
+      expect(log).toHaveClass(spacing);
+      expect(container.querySelector("[aria-live]")).toBeNull();
+    },
+  );
+
+  it("新着が無くても読み上げる枠を置き、送信中の 1 通はその中に出す", () => {
+    const { rerender } = render(
+      <InquiryMessageList announcedFrom={100} days={DAYS} pending={[]} />,
+    );
+    const log = screen.getByRole("log");
+    expect(log).toBeEmptyDOMElement();
+
+    rerender(
+      <InquiryMessageList
+        announcedFrom={100}
+        days={DAYS}
+        pending={[{ id: "draft-1", body: "確認します" }]}
+      />,
+    );
+
+    expect(screen.getByRole("log")).toBe(log);
+    expect(within(log).getByText("確認します")).toBeVisible();
   });
 });

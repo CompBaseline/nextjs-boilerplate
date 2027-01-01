@@ -115,9 +115,9 @@ export type FilterBarSummaryProps = ComponentProps<"div"> & {
  * 絞り込んだ結果の件数と、条件をすべて解除する導線。
  *
  * @remarks
- * 件数は `aria-live` で伝える。条件を変えた結果が一覧の見た目だけに現れると、画面を見ていない
+ * 件数は `role="status"` で伝える。条件を変えた結果が一覧の見た目だけに現れると、画面を見ていない
  * 利用者には何件になったか分からない。URL 遷移で一覧全体が入れ替わる場合は読み上げが重複しない
- * よう、`aria-live` は件数の要素だけに閉じている。
+ * よう、`role="status"` は件数の要素だけに閉じている。
  *
  * @see Storybook `Navigation/FilterBar`
  */
@@ -134,7 +134,7 @@ export function FilterBarSummary({
       data-slot="filter-bar-summary"
       {...props}
     >
-      <p aria-live="polite" className="text-muted-foreground">
+      <p className="text-muted-foreground" role="status">
         {total === undefined ? `${count} 件` : `全 ${total} 件中 ${count} 件`}
       </p>
       {children}

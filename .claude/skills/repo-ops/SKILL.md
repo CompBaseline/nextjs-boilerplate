@@ -331,9 +331,9 @@ does not touch mise itself.
 ## 9. Removing a worktree does not stop the servers started from it
 
 `git worktree remove` deletes the checkout and its registration; it does not touch the processes whose
-working directory was inside it. A `pnpm dev` or `pnpm storybook` left running in the background keeps
-its port and keeps serving the code it had loaded, so whoever opens that port next sees a worktree that
-no longer exists, and the worktree that wants the port cannot have it. `make review-clean` behaves the
+working directory was inside it. A `pnpm dev`, `pnpm storybook` or `make vrt-compare` left running in
+the background keeps its port and keeps serving the code it had loaded, so whoever opens that port next
+sees a worktree that no longer exists, and the worktree that wants the port cannot have it. `make review-clean` behaves the
 same way: the review targets stop their own server on Ctrl-C, and the clean-up removes their worktrees,
 but a server started by hand is not theirs to stop.
 

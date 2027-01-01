@@ -1,4 +1,4 @@
-import type { BrowserContext, Page, Request, Route } from "@playwright/test";
+import type { APIResponse, BrowserContext, Page, Request, Route } from "@playwright/test";
 
 import type { SessionRole } from "@/model/session";
 import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
@@ -241,13 +241,26 @@ export async function openAnother(
  *
  * @param page - ページ
  * @param path - 開く画面
- * @param open - 画面を開いた後に、続けて開く物。開くと訊き直すので、その答えも待つ
+ * @param open - 画面を開いた後に、続けてする操作。そこで始まった確認の答えも待つ
  */
 export async function openConfirmed(
   page: Page,
   path: string,
   open?: (page: Page) => Promise<void>,
 ): Promise<void> {
+  await actConfirmed(page, async () => {
+    await page.goto(path);
+    await open?.(page);
+  });
+}
+
+/**
+ * 操作をして、そこで始まった、見ている人の確認が終わるまで待つ。
+ *
+ * @param page - ページ
+ * @param act - 見ている人の確認が始まる操作。画面に結果が出るまで待ってから終える
+ */
+export async function actConfirmed(page: Page, act: () => Promise<void>): Promise<void> {
   let asked = 0;
   let answered = 0;
   const isCheck = (request: Request) => new URL(request.url()).pathname === WHO_PATH;
@@ -261,8 +274,7 @@ export async function openConfirmed(
   page.on("requestfinished", onAnswered);
   page.on("requestfailed", onAnswered);
 
-  await page.goto(path);
-  await open?.(page);
+  await act();
   await expect(async () => {
     const answeredBefore = answered;
     expect(answeredBefore).toBeGreaterThan(0);
@@ -299,19 +311,31 @@ function areRegionsReady(page: Page): Promise<boolean> {
  * 見ている人を確かめる通信の答えを、渡すまで止める。
  *
  * @param page - ページ
- * @returns 止めた数を読む関数と、答えを渡す関数
+ * @returns 止めた数を読む関数と、答えを渡し、取りに行った分が終わるまで待つ関数。渡した後の確認は止めない
  */
 export async function holdChecks(page: Page) {
-  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const { promise: released, resolve: pass } = Promise.withResolvers<void>();
+  const fetching = new Set<Promise<APIResponse>>();
+  let isReleased = false;
   let arrived = 0;
   await page.route(`**${WHO_PATH}`, async (route) => {
-    const response = await route.fetch({ maxRetries: RESET_RETRIES });
+    if (isReleased) return route.fallback();
+    const fetched = route.fetch({ maxRetries: RESET_RETRIES });
+    fetching.add(fetched);
+    const response = await fetched;
     arrived += 1;
     await released;
     await route.fulfill({ response });
   });
 
-  return { count: () => arrived, release };
+  return {
+    count: () => arrived,
+    release: async () => {
+      isReleased = true;
+      pass();
+      await Promise.allSettled(fetching);
+    },
+  };
 }
 
 /**

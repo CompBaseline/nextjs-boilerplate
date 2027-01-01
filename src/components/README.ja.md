@@ -145,7 +145,7 @@ subcomponent が多い compound では、root の `@example` で組み合わせ�
 
 - **系統の属性は Portal の出口を含む位置に置く。** `overlay/` のコンポーネントは Radix の Portal で `document.body` 直下へ出るため、本文の内側の要素に属性を置くと overlay の中身だけデフォルトの系統でレンダリングされる（`tokens/README.md`「属性を置く場所は、Portal を含む位置でなければならない」）
 - token 側が示す 2 択（`body` 相当に置く / Portal の `container` を系統の内側へ向ける）のうち、このレイヤーは**前者**を採る。本文はレイアウトシェルが外枠へ置く `data-surface` で server がレンダリングした時点から効き、overlay の中身は [`foundation/surface`](design-system/foundation/surface/README.ja.md) のブリッジが `body` へ同じ値を載せる。hydration の後でも足りるのは、overlay が操作で開くものだからである。系統のために `container` を差し替えることは採らない —— 呼び出し側が毎回指定することになる。人の中身の見え方に従う `container` は、それぞれのコンポーネントの中で渡すので、呼び出し側は何も指定しない
-- **Portal を使うコンポーネントは `container={usePersonalLayer()}` を渡す**（[`personal-layer.ts`](./personal-layer.ts)）。`PersonalContent` の内側では、中身の外、`body` の下にあって、中身と一緒に隠れ、取り除かれる要素を返す。それ以外では何も返さず、Portal はデフォルトの出口を使う。渡さないコンポーネントは、それを開いた中身が隠れている間も見えたままになる
+- **Portal を使うコンポーネントは `container={usePersonalLayer()}` を渡す**（[`personal-layer.ts`](./personal-layer.ts)）。`PersonalContent` の内側では、中身の外、`body` の下にあって、中身と一緒に隠れ、取り除かれる要素を返す。それ以外では何も返さず、Portal はデフォルトの出口を使う。渡さないコンポーネントは、それを開いた中身が隠れている間も見えたままになる。面はどれも同じ重なりの帯にあり、DOM で後ろの面ほど上に描かれる。次に開く面が上に出るように、何も開いていない要素を、開いている物の後ろへ移しておく。z-index は足さない
 - **記号に色を焼き込まない。** check mark のような記号は画像ではなく罫線や `currentColor` でレンダリングする。画像にすると系統や配色で token が変わっても追従しない
 
 ### 発光

@@ -603,13 +603,7 @@ export function createHeldDesk<T, TField extends string>({
    */
   async function send(seal: string, round: number): Promise<void> {
     const earlier = heldLedger.answerOf(seal);
-    if (earlier !== null) {
-      await earlier;
-      const isCurrent =
-        screen.phase === "sending" && screen.seal === seal && screen.round === round;
-
-      return isCurrent ? send(seal, round) : undefined;
-    }
+    if (earlier !== null) return sendAfter(earlier, seal, round);
 
     const { pair } = screen;
     if (heldLedger.isSettled(seal)) {
@@ -675,6 +669,20 @@ export function createHeldDesk<T, TField extends string>({
         return settled;
       }
     }
+  }
+
+  /**
+   * 同じ封の前の送信の答えを待ち、画面がまだ同じ回の送信を待っていれば送る。
+   *
+   * @param earlier - 前の送信の答え
+   * @param seal - 送る控えの封
+   * @param round - 同じ封を何回目に送るか
+   * @throws 待った後の送信が投げた、Next.js の画面遷移の合図
+   */
+  async function sendAfter(earlier: Promise<void>, seal: string, round: number): Promise<void> {
+    await earlier;
+    const isCurrent = screen.phase === "sending" && screen.seal === seal && screen.round === round;
+    if (isCurrent) await send(seal, round);
   }
 
   /**

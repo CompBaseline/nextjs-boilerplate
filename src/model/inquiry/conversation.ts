@@ -25,6 +25,16 @@ export type ConversationDay = {
   readonly messages: readonly InquiryMessage[];
 };
 
+/** 新着として伝える分と、そうでない分に分けたやり取り。 */
+export type AnnouncedConversation = {
+  /** 画面を開いたときからある分と、読み足した以前の分。 */
+  readonly settled: readonly ConversationDay[];
+  /** 画面を開いた後に増えた分。 */
+  readonly arrived: readonly ConversationDay[];
+  /** {@link arrived} の最初の日が、{@link settled} の最後の日の続きか。続きなら、日付はもう出ている。 */
+  readonly isSameDay: boolean;
+};
+
 /**
  * 正本のメッセージと、購読で届いたメッセージを 1 本の並びに畳む。
  *
@@ -162,4 +172,41 @@ export function toConversationDays(
   }
 
   return days;
+}
+
+/**
+ * 日付の区切りを保って、当てはまるメッセージだけを残す。1 通も残らない日は落とす。
+ *
+ * @param days - 日付で区切った並び
+ * @param isPicked - 残すか
+ * @returns 残ったメッセージの並び
+ */
+function pickMessages(
+  days: readonly ConversationDay[],
+  isPicked: (message: InquiryMessage) => boolean,
+): readonly ConversationDay[] {
+  return days
+    .map(({ day, messages }) => ({ day, messages: messages.filter(isPicked) }))
+    .filter(({ messages }) => messages.length > 0);
+}
+
+/**
+ * 日付で区切った並びを、新着として伝える位置で分ける。
+ *
+ * @param days - 日付で区切った並び
+ * @param announcedFrom - 新着として伝える分の、最初の位置
+ * @returns 位置より前の分と、その位置からの分
+ */
+export function splitAnnounced(
+  days: readonly ConversationDay[],
+  announcedFrom: number,
+): AnnouncedConversation {
+  const settled = pickMessages(days, ({ sequence }) => sequence < announcedFrom);
+  const arrived = pickMessages(days, ({ sequence }) => sequence >= announcedFrom);
+
+  return {
+    settled,
+    arrived,
+    isSameDay: arrived.length > 0 && settled.at(-1)?.day === arrived[0]?.day,
+  };
 }

@@ -17,9 +17,7 @@ describe("ConnectionStatus", () => {
   it("状態の変化を、割り込まずに伝える意味論を持つ", () => {
     render(<ConnectionStatus status={CONNECTION_STATUS.RECONNECTING} />);
 
-    const status = screen.getByRole("status");
-
-    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("status")).toHaveTextContent("再接続中");
   });
 
   it("状態を data 属性として公開する", () => {

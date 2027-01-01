@@ -17,7 +17,7 @@ It accepts `Button`'s props as they are (except `children` / `onClick` / `type`)
 
 `label` is required. An icon-only action has no discernible purpose for assistive technology without a name. Several copy actions sit on the same screen, so use **words that say what is being copied**, such as 「識別子を写す」 ("copy identifier").
 
-Right after copying, a word for screen readers only is put into a live region. The marker changing to a check alone does not tell users who are not looking at the screen whether it succeeded.
+Right after copying, a word for screen readers only is put into a live region next to the button. The marker changing to a check alone does not tell users who are not looking at the screen whether it succeeded.
 
 ## Failure does not stop anything
 

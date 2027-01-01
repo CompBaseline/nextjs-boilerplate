@@ -12,6 +12,7 @@ import {
   MessageScroller,
   MessageScrollerButton,
   MessageScrollerContent,
+  MessageScrollerLog,
   MessageScrollerViewport,
 } from "./message-scroller";
 
@@ -48,6 +49,17 @@ function maxScrollTop(element: HTMLElement): number {
 
 function getViewport(): HTMLElement {
   return screen.getByRole("region", { name: "やり取り" });
+}
+
+/** 項目を並べる領域。 */
+function getContent(): HTMLElement {
+  const content = document.querySelector<HTMLElement>('[data-slot="message-scroller-content"]');
+
+  if (content === null) {
+    throw new Error("項目を並べる領域がありません");
+  }
+
+  return content;
 }
 
 /** 利用者が viewport を動かしたことを、jsdom に無い layout の代わりに再現する。 */
@@ -89,7 +101,7 @@ function notifyResize(target: Element): void {
 /** 内容が伸びたことを ResizeObserver の通知として再現する。 */
 function growContent(element: HTMLElement, by: number): void {
   metricsOf(element).scrollHeight += by;
-  notifyResize(screen.getByRole("log"));
+  notifyResize(getContent());
 }
 
 /** 内容はそのままで枠の高さだけが変わったことを再現する。 */
@@ -216,14 +228,13 @@ function Items({ from, isMarked = true, to }: { from: number; isMarked?: boolean
 }
 
 describe("MessageScroller", () => {
-  it("スクロールする枠を名前つきの region として、一覧を log として公開する", () => {
+  it("スクロールする枠を名前つきの region として公開する", () => {
     render(<Fixture />);
 
     const viewport = getViewport();
 
     expect(viewport.tagName).toBe("SECTION");
     expect(viewport).toHaveAttribute("tabindex", "0");
-    expect(screen.getByRole("log")).toHaveAttribute("aria-relevant", "additions");
   });
 
   it("初期表示で末尾を映す", () => {
@@ -620,7 +631,7 @@ describe("MessageScroller", () => {
       </MessageScroller>,
     );
 
-    expect(() => growContent(screen.getByRole("log"), 500)).not.toThrow();
+    expect(() => growContent(getContent(), 500)).not.toThrow();
     expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
   });
 
@@ -633,7 +644,7 @@ describe("MessageScroller", () => {
       </MessageScroller>,
     );
 
-    expect(() => growContent(screen.getByRole("log"), 500)).not.toThrow();
+    expect(() => growContent(getContent(), 500)).not.toThrow();
   });
 
   it("呼び出し元の ref へ viewport と一覧の要素を渡す", () => {
@@ -654,7 +665,7 @@ describe("MessageScroller", () => {
     );
 
     expect(viewportRef.current).toBe(getViewport());
-    expect(contentElement).toBe(screen.getByRole("log"));
+    expect(contentElement).toBe(getContent());
   });
 
   it("呼び出し元の ref へ末尾へ戻す操作の要素を渡す", () => {
@@ -715,7 +726,7 @@ describe("MessageScroller", () => {
 
     /** 高さが変わったことの通知を届ける。 */
     function notifyGrowth(): void {
-      act(() => notifyResize(screen.getByRole("log")));
+      act(() => notifyResize(getContent()));
     }
 
     it.each([
@@ -845,6 +856,17 @@ describe("MessageScrollerContent", () => {
     const { container } = render(<Fixture />);
 
     expect(container.querySelector('[data-slot="message-scroller-content"]')).not.toBeNull();
+  });
+});
+
+describe("MessageScrollerLog", () => {
+  it("1 件も無い間も、追加だけを読み上げる log として置く", () => {
+    render(<MessageScrollerLog />);
+
+    const log = screen.getByRole("log");
+
+    expect(log).toBeEmptyDOMElement();
+    expect(log).toHaveAttribute("aria-relevant", "additions");
   });
 });
 

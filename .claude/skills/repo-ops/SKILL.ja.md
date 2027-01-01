@@ -312,7 +312,7 @@ make actions-mise-pin-lint
 ## 9. worktree を消しても、そこから起動したサーバーは止まらない
 
 `git worktree remove` が消すのはチェックアウトとその登録で、作業ディレクトリがその中にあったプロセスには
-触れない。バックグラウンドに残った `pnpm dev` や `pnpm storybook` はポートを掴んだまま、読み込み済みの
+触れない。バックグラウンドに残った `pnpm dev`、`pnpm storybook`、`make vrt-compare` はポートを掴んだまま、読み込み済みの
 コードを配り続ける ── 次にそのポートを開いた人はもう存在しない worktree を見ることになり、そのポートを
 使いたい worktree は使えない。`make review-clean` も同じで、見直し用のターゲットは自分のサーバーを Ctrl-C で
 止め、片付けはその worktree を消すが、手で起動したサーバーはそれらが止めるものではない。

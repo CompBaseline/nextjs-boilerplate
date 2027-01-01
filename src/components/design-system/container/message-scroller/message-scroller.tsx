@@ -444,10 +444,10 @@ export function MessageScrollerViewport({
 }
 
 /**
- * 中身を縦に並べ、`role="log"` と `aria-relevant="additions"` で追加分を通知対象にする領域。
+ * 中身を縦に並べる領域。
  *
  * @remarks
- * 新しい項目が積み上がる一覧に使う。既存項目の変更や削除を伝える必要がある場合は、別の通知手段を用意する。
+ * 足した項目は読み上げない。読み上げる分は {@link MessageScrollerLog} に入れる。
  *
  * @see Storybook `Container/MessageScroller`
  */
@@ -469,10 +469,32 @@ export function MessageScrollerContent({ className, ref, ...props }: ComponentPr
 
   return (
     <div
-      aria-relevant="additions"
       className={cn("flex flex-col gap-4", className)}
       data-slot="message-scroller-content"
       ref={attachRef}
+      {...props}
+    />
+  );
+}
+
+/**
+ * 足した項目を読み上げる枠。{@link MessageScrollerContent} の中に置く。
+ *
+ * @remarks
+ * 前からある分や上に足す分は、この枠の外に置く。中に入れると、足したときに新着として読み上げられる。
+ *
+ * **1 件も無い間も置き続ける。** 最初の 1 件と同時に置くと、その 1 件が読み上げられないことがある。
+ *
+ * 伝えるのは追加だけで、変更と削除は伝えない。
+ *
+ * @see Storybook `Container/MessageScroller`
+ */
+export function MessageScrollerLog({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      aria-relevant="additions"
+      className={cn("flex flex-col gap-4", className)}
+      data-slot="message-scroller-log"
       role="log"
       {...props}
     />
