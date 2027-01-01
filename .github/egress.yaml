@@ -61,6 +61,7 @@ workflows:
   storybook-build: &fonts
     - fonts.googleapis.com
     - fonts.gstatic.com
+  merge-queue: *fonts
   purge-verify: *fonts # sample:line
   deploy-docs: *fonts
 

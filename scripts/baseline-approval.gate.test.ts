@@ -47,6 +47,10 @@ function approval(answers: object, ...options: readonly string[]) {
         GITHUB_REPOSITORY: "owner/name",
         PR: "7",
         HEAD_SHA: HEAD,
+        QUEUE_PRS: JSON.stringify([
+          { number: 7, sha: OTHER },
+          { number: 9, sha: HEAD },
+        ]),
       },
     },
   );
@@ -146,6 +150,37 @@ const CASES = [
 ];
 
 describe("基準画像の承認を判定するコマンド", { timeout: 30_000 }, () => {
+  it("キューの最終画像を承認していれば、先行 PR が別の画像を指していても通す", () => {
+    const result = approval(
+      {
+        ...LABELLED,
+        [`contents/baseline/images?ref=${OTHER}`]: OTHER,
+        [`commits/${HEAD}/pulls`]: [{ number: 9 }],
+        "issues/7/events": "",
+        "issues/9/events": { ...EVENT, pullRequest: 9 },
+        "pulls/9": LABELLED["pulls/7"],
+      },
+      "--merge-group",
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("#9");
+  });
+
+  it("キューの最終画像と異なる先行 PR の承認だけでは通さない", () => {
+    const result = approval(
+      {
+        ...MOVED,
+        [`commits/${HEAD}/pulls`]: [{ number: 9 }],
+        "issues/9/events": "",
+      },
+      "--merge-group",
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("今とは別の基準画像");
+  });
+
   it.each(CASES)(
     "$name なら、終了コード $status と、人が読む 1 行だけを出す",
     ({ answers, status, message }) => {
