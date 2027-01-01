@@ -277,6 +277,9 @@ reason to capture: evaluating before arrival sees the `Suspense` fallback (skele
 Skeletons often have neither landmarks nor headings, and **it fails in the direction of no violations**, so
 a missed wait cannot be seen in the result.
 
+A screen with a frame that the browser scrolls to the end on opening gets that frame's CSS selector as
+`scrolledToEnd`. Only capture waits for it, until the frame is at its end.
+
 ## What to do when it fails
 
 **There are three ways to fail, and each calls for a different next step.** A retake fixes only pixels;
@@ -549,9 +552,9 @@ that lost their target fail, are owned by the top of [`lib/screens.ts`](lib/scre
 
 Only screens with **no way to open them** may be excluded. "Not written yet" is not a reason.
 
-A declaration for a screen to open has `route` / `name` / `path`, plus `signedIn` / `mask` / `settled` only
-when needed. A route not opened has `route` and `skip` (a reason, and a removal condition under which that
-reason disappears).
+A declaration for a screen to open has `route` / `name` / `path`, plus `signedIn` / `mask` / `settled` /
+`scrolledToEnd` only when needed. A route not opened has `route` and `skip` (a reason, and a removal
+condition under which that reason disappears).
 
 - **Protected screens are not uncapturable; they are just opened differently.** Opened without a session,
   they redirect to login, and what gets captured is the login screen. `signedIn` declares **down to the
