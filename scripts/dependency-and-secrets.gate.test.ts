@@ -144,6 +144,12 @@ describe("検査の job", () => {
     }
   });
 
+  it("依存の走査は、lockfile か、走査の道具の版が変わる差分で動く", () => {
+    const paths = String(step("dependencies").with?.["only"]).split("\n");
+
+    expect(paths).toEqual(expect.arrayContaining(["pnpm-lock.yaml", "mise.toml"]));
+  });
+
   it("昇格とみなすのは、PR でない実行と、保護ブランチ宛の PR", () => {
     expect(checking.env?.["PROMOTION"]).toBe(
       `\${{ github.event_name != 'pull_request' || contains(fromJSON('["production", "staging", "develop"]'), github.base_ref) || startsWith(github.base_ref, 'release/') || startsWith(github.base_ref, 'hotfix/') }}`,
