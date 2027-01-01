@@ -15,6 +15,7 @@ import {
   holdSubmission,
   issue,
   noticeOf,
+  openConfirmed,
   RESET_RETRIES,
   test,
   visibleButton,
@@ -492,7 +493,7 @@ for (const { when, isDiscardedFirst } of [
         value: new EventTarget(),
       });
     });
-    await old.goto(BULK_ISSUE_SCREEN.path);
+    await openConfirmed(old, BULK_ISSUE_SCREEN.path);
     const sender = await openWatched(context, BULK_ISSUE_SCREEN.path);
     const reported: string[] = [];
     sender.on("request", (request) => {
