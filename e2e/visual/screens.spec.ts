@@ -35,6 +35,7 @@ const screens = selectScreens(
   process.env["E2E_ONLY"],
 );
 const bands = loadBands();
+/** 末尾にいるとみなす、残りの画素数。位置の端数の分だけを許す。 */
 const SCROLL_END_THRESHOLD = 1;
 
 for (const screen of screens) {

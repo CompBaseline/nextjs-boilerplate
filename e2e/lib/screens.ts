@@ -76,6 +76,13 @@ export type Screen = {
    * 同じ URL で別の面が出うる画面では、目当ての面にしか無い要素を選びます。
    */
   readonly settled?: string;
+  /**
+   * 撮る前に、末尾まで送り終えているべき枠の CSS 選択子。
+   *
+   * @remarks
+   * **開いたときに、ブラウザの側で末尾まで送る枠を持つ画面にだけ与えます。** 当てはまる枠が 1 つも
+   * 無ければ、撮らずに落ちます。
+   */
   readonly scrolledToEnd?: string;
 };
 
@@ -90,6 +97,7 @@ export type ScreenDeclaration =
       readonly mask?: readonly string[];
       /** 撮る前に現れているべき要素の CSS 選択子（{@link Screen.settled}）。 */
       readonly settled?: string;
+      /** 撮る前に末尾まで送り終えているべき枠の CSS 選択子（{@link Screen.scrolledToEnd}）。 */
       readonly scrolledToEnd?: string;
     }
   | {

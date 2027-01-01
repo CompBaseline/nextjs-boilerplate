@@ -241,7 +241,7 @@ export async function openAnother(
  *
  * @param page - ページ
  * @param path - 開く画面
- * @param open - 画面を開いた後に、続けて開く物。開くと訊き直すので、その答えも待つ
+ * @param open - 画面を開いた後に、続けてする操作。そこで始まった確認の答えも待つ
  */
 export async function openConfirmed(
   page: Page,
@@ -254,6 +254,12 @@ export async function openConfirmed(
   });
 }
 
+/**
+ * 操作をして、そこで始まった、見ている人の確認が終わるまで待つ。
+ *
+ * @param page - ページ
+ * @param act - 見ている人の確認が始まる操作。画面に結果が出るまで待ってから終える
+ */
 export async function actConfirmed(page: Page, act: () => Promise<void>): Promise<void> {
   let asked = 0;
   let answered = 0;
