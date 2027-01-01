@@ -62,7 +62,7 @@ SSOT は `tokens/primitives.json`（生の値）と `tokens/themes/<系統>/<配
 
 ## `cn()`・variant・CSS Modules
 
-**`cn()`**（`src/components/cn.ts`）は `clsx` + `tailwind-merge` の 1 関数で、class の条件分岐と Tailwind utility の競合解決の唯一のエントリポイントである。`clsx` / `tailwind-merge` を利用側から直接 import しない。
+**`cn()`**（`src/components/cn.ts`）は `clsx` + `tailwind-merge` の 1 関数で、class の条件分岐と Tailwind utility の競合解決の唯一のエントリポイントである。`clsx` / `tailwind-merge` を利用側から直接 import しない。`tailwind-merge` は token を読まないので、太さ・影・文字の影・ぼかしの token を Tailwind の既定に無い名前で足すときは、その名前を `cn.ts` の設定にも足す。足さないと別の種類の utility と読まれ、競合しない指定が消えたり、後の指定が前を置き換えなかったりする。設定と生成された token が食い違うと `cn.test.ts` が落ちる。
 
 **variant** は `class-variance-authority` で書き、`<部品>.definition.ts` に置く（`button.definition.ts` の `BUTTON_VARIANT` / `BUTTON_SIZE` がその形）。レンダリングする `<部品>.tsx` は定義を import して使う。variant が表すのは**同時に成り立たない見た目**だけで、状態の有無や構造の差し替えを variant にしない（[0027](../adr/0027-ui-component-policy.ja.md)）。真偽値の props が増え始めたら、slot（`children` / `asChild`）かコンポーネントの分割へ直す合図である。
 
