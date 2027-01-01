@@ -129,9 +129,9 @@ async function expectAdditionKept(
     .first()
     .locator('input[name="productId"]')
     .inputValue();
-  const addition = page
-    .locator(`main form:has(input[name="productId"][value="${productId}"])`)
-    .getByRole("button", enabled);
+  const form = page.locator(`main form:has(input[name="productId"][value="${productId}"])`);
+  const addition = form.getByRole("button", enabled);
+  const reason = form.getByRole("alert").filter({ hasText: CHANGED, visible: true });
   // 追加するとカートが開き、名前の終わりが「閉じる」に変わる。
   const cartToggle = page
     .getByRole("button", { name: /^カート \d+ 点を(?:開く|閉じる)$/ })
@@ -145,6 +145,7 @@ async function expectAdditionKept(
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(cartToggle).toHaveCount(0);
     await expect(addition).toBeVisible();
+    await expect(reason).toBeVisible();
     await checks.release();
     await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
   } finally {
@@ -153,6 +154,7 @@ async function expectAdditionKept(
   }
 
   await expect(noticeOf(page, CHANGED)).toBeVisible();
+  await expect(reason).toBeVisible();
   await expect(addition).toBeVisible();
 }
 
