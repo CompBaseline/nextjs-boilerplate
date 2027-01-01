@@ -1,11 +1,11 @@
 import type { Page } from "@playwright/test";
 
-import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
+import { breakpointWidth, loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 import { OPERATION } from "./backend";
 import { expect, holdNextAction, noticeOf, openAnother, test, visibleButton } from "./test";
 
 /** カートが引き出しで出て、メニューも畳まれる幅。 */
-const NARROW_WIDTH = (loadBreakpoints().get("md") as number) - 1;
+const NARROW_WIDTH = breakpointWidth(loadBreakpoints(), "md") - 1;
 
 /** 脇に絞り込みを常設できる幅。 */
 const WIDE_WIDTH = 1280;
