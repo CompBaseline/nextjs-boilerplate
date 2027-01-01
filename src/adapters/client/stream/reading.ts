@@ -135,6 +135,13 @@ function requested(state: ReadingState): ReadingState {
   return { ...state, gap: isTracked ? "requested" : "none" };
 }
 
+/**
+ * 確かめた物を受けて、正本を取り直すか。
+ *
+ * @param state - いまの状態
+ * @param held - 確かめた物
+ * @returns 取り直しの求めがあるか、あふれた分を受け直す位置が無ければ true
+ */
 function needsRetake<T>(state: ReadingState, held: readonly Held<T>[]): boolean {
   return held.some(
     ({ kind }) => kind === "resync" || (kind === "overflow" && state.cursor === null),
@@ -160,6 +167,13 @@ function deliver<T>(state: ReadingState, held: readonly Held<T>[]): ReadingDecis
   };
 }
 
+/**
+ * 新着を渡し終えた後に、残った抜けを埋める。両方に当たるときは、つなぎ直さずに取り直す。
+ *
+ * @param state - いまの状態
+ * @param held - 確かめた物。届いた順
+ * @returns 取り直しを求めた状態か、いまのままの状態と、すること
+ */
 function fillAfter<T>(state: ReadingState, held: readonly Held<T>[]): ReadingDecision<T> {
   if (needsRetake(state, held)) return { state: requested(state), acts: [{ kind: "retake" }] };
 
@@ -216,6 +230,13 @@ function follow<T>(state: ReadingState, next: StreamState): ReadingDecision<T> {
     : { state: followed, acts: [{ kind: "recover" }] };
 }
 
+/**
+ * 断られ続けて抜けた分の、次の進みを決める。
+ *
+ * @param refusal - いまの進み
+ * @param event - 起きたこと
+ * @returns 次の進み
+ */
 export function decideRefusal(refusal: Refusal, event: RefusalEvent): Refusal {
   switch (event.kind) {
     case "rendered":

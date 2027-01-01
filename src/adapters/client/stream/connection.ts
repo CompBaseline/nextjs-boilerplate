@@ -210,14 +210,32 @@ function mayConnect(state: ConnectionState): boolean {
   return !state.isHalted && !state.isAwaitingResync;
 }
 
+/**
+ * いまの接続を捨てる。
+ *
+ * @param state - いまの状態
+ * @returns 接続の番号を進めた状態
+ */
 function closeSource(state: ConnectionState): ConnectionState {
   return { ...state, generation: state.generation + 1 };
 }
 
+/**
+ * いまの接続と、張り直しの待ちを捨てる。
+ *
+ * @param state - いまの状態
+ * @returns 接続の番号を進め、窓が閉じるのを待つのもやめた状態
+ */
 function dropSource(state: ConnectionState): ConnectionState {
   return { ...closeSource(state), isReconnectDue: false };
 }
 
+/**
+ * 掴んでいた位置を捨てる。
+ *
+ * @param state - いまの状態
+ * @returns 次の接続を、新しい発券が束ねた位置から始める状態
+ */
 function forgetPosition(state: ConnectionState): ConnectionState {
   return { ...state, ticket: null, isAnchored: false };
 }
@@ -296,6 +314,12 @@ function connect(state: ConnectionState, ticket: Ticket): ConnectionDecision {
   };
 }
 
+/**
+ * 画面が見えるまで、始めるのを待つ。
+ *
+ * @param state - いまの状態
+ * @returns 待つ状態と、すること
+ */
 function waitForVisible(state: ConnectionState): ConnectionDecision {
   return { state: { ...state, isDelayed: true }, acts: [{ kind: "start-when-visible" }] };
 }
@@ -323,6 +347,13 @@ function start(
   };
 }
 
+/**
+ * 届いた発券を持ち、つなぐ。画面が隠れていれば、使わずに見えるのを待つ。打ち切ったか、取り直しを待っていれば、持つだけにする。
+ *
+ * @param state - いまの状態
+ * @param event - 届いた発券と、画面が見えていないか
+ * @returns 発券を持った状態と、すること
+ */
 function receiveTicket(
   state: ConnectionState,
   { connection, isHidden }: Extract<ConnectionEvent, { kind: "issued" }>,
@@ -334,6 +365,15 @@ function receiveTicket(
   return isHidden ? waitForVisible(issued) : connect(issued, ticket);
 }
 
+/**
+ * 接続が落ちた後の張り直しを予約する。
+ *
+ * @remarks
+ * 開く前に落ちた発券は捨てます。新しい発券で続けて落ちた回数が上限に届いたら、知らせることも足します。
+ *
+ * @param state - いまの状態
+ * @returns 予約した後の状態と、すること
+ */
 function lose(state: ConnectionState): ConnectionDecision {
   const closed = closeSource(state);
 
