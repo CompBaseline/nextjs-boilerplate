@@ -320,7 +320,7 @@ export async function comeBackConfirmed(page: Page): Promise<void> {
  * 見ている人を確かめる通信の答えを、渡すまで止める。
  *
  * @param page - ページ
- * @returns 止めた数を読む関数と、答えを渡す関数
+ * @returns 止めた数を読む関数と、答えを渡し、取りに行った分が終わるまで待つ関数。渡した後の確認は止めない
  */
 export async function holdChecks(page: Page) {
   const { promise: released, resolve: pass } = Promise.withResolvers<void>();
