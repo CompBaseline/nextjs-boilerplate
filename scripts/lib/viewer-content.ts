@@ -93,14 +93,22 @@ export function toEntryUrl(path: string): string {
 }
 
 /**
- * TSX として構文木を作る。
+ * TSX の module として構文木を作る。
+ *
+ * @remarks
+ * import も export も無い中身は script として読まれ、`await (save)(x)` の `await` が関数の名前になります。
+ * そのときは、空の export を足して読み直します。
  *
  * @param path - ファイルのパス
  * @param content - ファイルの中身
  * @returns 親をたどれる構文木
  */
 function parse(path: string, content: string): ts.SourceFile {
-  return ts.createSourceFile(path, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const read = (text: string) =>
+    ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = read(content);
+
+  return ts.isExternalModule(source) ? source : read(`${content}\nexport {};`);
 }
 
 /**
