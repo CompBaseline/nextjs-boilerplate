@@ -310,6 +310,29 @@ describe("readRequiredContexts", () => {
 });
 
 describe("readWorkflowContexts", () => {
+  it.each([
+    "on: merge_group",
+    "on: [merge_group]",
+    "on:\n  merge_group:",
+    "on:\n  merge_group:\n    types: [checks_requested]",
+  ])("%s をキュー専用として読む", (trigger) => {
+    const parsed = readWorkflowContexts("queue.yaml", `${trigger}\njobs:\n  lint:\n`);
+
+    expect(parsed.mergeGroupOnly).toBe(true);
+  });
+
+  it.each([
+    "on: [merge_group, push]",
+    "on:\n  merge_group: []",
+    "on:\n  merge_group:\n    types: [destroyed]",
+    "on:\n  merge_group:\n    branches: [main]",
+    "on:\n  merge_group:\n  pull_request:",
+  ])("%s は全キューに対する専用の報告元として扱わない", (trigger) => {
+    const parsed = readWorkflowContexts("queue.yaml", `${trigger}\njobs:\n  lint:\n`);
+
+    expect(parsed.mergeGroupOnly).toBeUndefined();
+  });
+
   // ----- 正常系 -----
   it("job id を context 名として読む", () => {
     const parsed = readWorkflowContexts(
@@ -495,6 +518,49 @@ describe("readWorkflowContexts", () => {
 });
 
 describe("findViolations", () => {
+  it("PR とマージキューがそれぞれ専用の job で同じ context を報告できる", () => {
+    const queue = readWorkflowContexts(
+      ".github/workflows/queue.yaml",
+      "on:\n  merge_group:\n    types: [checks_requested]\njobs:\n  lint:\n",
+    );
+
+    const pr = readWorkflowContexts(
+      ".github/workflows/lint.yaml",
+      "on: pull_request\njobs:\n  lint:\n",
+    );
+    expect(findViolations(["lint"], [pr, queue])).toEqual([]);
+  });
+
+  it("同じ context を報告するキュー側の job でも matrix を許さない", () => {
+    const queue = readWorkflowContexts(
+      ".github/workflows/queue.yaml",
+      "on: merge_group\njobs:\n  lint:\n    strategy:\n      matrix:\n        os: [linux, macos]\n",
+    );
+
+    const pr = readWorkflowContexts(
+      ".github/workflows/lint.yaml",
+      "on: pull_request\njobs:\n  lint:\n",
+    );
+    expect(findViolations(["lint"], [pr, queue])).toEqual([
+      "`lint`: .github/workflows/queue.yaml の job が matrix を持ちます。報告される名前が行ごとに枝分かれするため、この名前では報告されません",
+    ]);
+  });
+
+  it("push も受ける workflow との context 重複を許さない", () => {
+    const pr = readWorkflowContexts(
+      ".github/workflows/lint.yaml",
+      "on: [pull_request, push]\njobs:\n  lint:\n",
+    );
+    const queue = readWorkflowContexts(
+      ".github/workflows/queue.yaml",
+      "on: merge_group\njobs:\n  lint:\n",
+    );
+
+    expect(findViolations(["lint"], [pr, queue])).toEqual([
+      "`lint`: 2 個の job が同じ名前を宣言しています（.github/workflows/lint.yaml / .github/workflows/queue.yaml）。どの結果を必須にしているのか決まりません",
+    ]);
+  });
+
   // ----- 正常系 -----
   it("すべての PR で報告される context に違反を報告しない", () => {
     expect(findViolations(["lint"], [workflow()])).toEqual([]);

@@ -211,23 +211,31 @@ function requestedSync(pr: PullRequest): boolean {
  * @param pr - 一覧取得時点の PR。
  * @param repository - 対象の GitHub リポジトリ。
  * @param base - マージ先のコミット ID。
+ * @param queued - `sync-before-merge` による通常の取り込みも判定するか。
  * @returns 現在の head のマージ判定。保護、更新、対象外などで処理できない場合は `undefined`。
  */
 function inspectPullRequest(
   pr: PullRequest,
   repository: string,
   base: string,
+  queued: boolean,
 ): MergePlan | undefined {
-  const rules = api<{ type: string }[]>(
+  const rules = api<{ type: string }[][]>(
     `repos/${repository}/rules/branches/${encodeURIComponent(pr.head.ref)}`,
+    "--paginate",
+    "--slurp",
   );
   if (
-    rules.some(({ type }) => ["pull_request", "update", "required_linear_history"].includes(type))
+    rules
+      .flat()
+      .some(({ type }) =>
+        ["pull_request", "merge_queue", "update", "required_linear_history"].includes(type),
+      )
   ) {
     return undefined;
   }
   if (fetchHead(pr.head.ref) !== pr.head.sha) return undefined;
-  return preparePullRequestMerge(process.cwd(), pr.head.sha, base, requestedSync(pr));
+  return preparePullRequestMerge(process.cwd(), pr.head.sha, base, queued);
 }
 
 /**
@@ -335,12 +343,15 @@ function updatePullRequest(
  * 最新の base を含む待機 PR がなければ、取り込める待機 PR から先頭の1件を選ぶ。
  * @param candidates - 対象 base に向かう更新候補。
  * @param inspect - 各 PR の競合と取り込み状況を判定する関数。
+ * @param mergeQueue - base で GitHub のマージキューが必須か。既定は `false`。
  * @returns 更新する PR と処理。既に取り込み済みの待機 PR があるか、更新可能な PR がない場合は `undefined`。
  */
 export function selectQueuedUpdate(
   candidates: PullRequest[],
   inspect: (pr: PullRequest) => MergePlan | undefined,
+  mergeQueue = false,
 ): { pr: PullRequest; plan: BranchUpdate } | undefined {
+  if (mergeQueue) return undefined;
   const queued = candidates
     .filter(requestedSync)
     .sort((first, second) => first.number - second.number);
@@ -372,6 +383,13 @@ function main(): void {
     console.log("起動後に base が更新されたため、この実行はスキップします");
     return;
   }
+  const rules = api<{ type: string }[][]>(
+    `repos/${repository}/rules/branches/${encodeURIComponent(branch)}`,
+    "--paginate",
+    "--slurp",
+  );
+  const mergeQueue = rules.flat().some(({ type }) => type === "merge_queue");
+  if (mergeQueue && event === "schedule") return;
   const pages = api<PullRequest[][]>(
     `repos/${repository}/pulls`,
     "--method",
@@ -393,16 +411,17 @@ function main(): void {
   /**
    * PR ごとの判定失敗を記録して残りの候補を調べられるようにする。
    * @param pr - 判定対象の PR。
+   * @param queued - `sync-before-merge` による通常の取り込みも判定するか。
    * @returns マージ判定。判定できない場合は `undefined`。
    */
-  const inspect = (pr: PullRequest) => {
+  const inspect = (pr: PullRequest, queued: boolean) => {
     try {
-      const plan = inspectPullRequest(pr, repository, base);
+      const plan = inspectPullRequest(pr, repository, base, queued);
       if (plan?.kind === "current") {
         console.log(
           `PR #${pr.number}: 最新の base を取り込み済みです。処理が終わるまで次の更新を待ちます`,
         );
-      } else if (!plan && requestedSync(pr)) {
+      } else if (!plan && queued) {
         console.log(`PR #${pr.number}: 自動更新の条件を満たしていないため保留します`);
       }
       return plan;
@@ -426,12 +445,13 @@ function main(): void {
     }
   };
 
-  const next = selectQueuedUpdate(candidates, inspect);
+  const next = selectQueuedUpdate(candidates, (pr) => inspect(pr, true), mergeQueue);
   if (next) update(next.pr, next.plan);
 
   if (event !== "schedule") {
-    for (const pr of candidates.filter((candidate) => !requestedSync(candidate))) {
-      const plan = inspect(pr);
+    for (const pr of candidates) {
+      if (!mergeQueue && requestedSync(pr)) continue;
+      const plan = inspect(pr, false);
       if (plan?.kind === "baseline") update(pr, plan);
     }
   }

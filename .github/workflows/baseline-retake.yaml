@@ -73,7 +73,7 @@ concurrency:
 
 jobs:
   retake:
-    # A run outside a pull request has no branch to push a pointer onto.
+    # A merge group can contain multiple pull requests. Retake only from the comparison for one PR.
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -453,6 +453,7 @@ jobs:
       # Refusing is the honest move: the person merges base in and the next
       # comparison picks the label up again.
       - name: Refuse a branch that is behind its base
+        id: capture-base
         if: steps.gate.outputs.deferred == 'false'
         env:
           GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
@@ -460,12 +461,16 @@ jobs:
           BASE: ${{ steps.pr.outputs.base_ref }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          behind="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD_SHA" --jq .behind_by)"
+          set -euo pipefail
+          comparison="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD_SHA")"
+          behind="$(jq -er '.behind_by | numbers' <<<"$comparison")"
           if [ "$behind" != "0" ]; then
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body \
               "❌ base より ${behind} コミット遅れています。判定される木と撮る木が食い違うため、${BASE} を取り込んでください。"
             exit 1
           fi
+          base_sha="$(jq -er '.base_commit.sha | select(test("^[a-f0-9]{40}$"))' <<<"$comparison")"
+          echo "sha=$base_sha" >> "$GITHUB_OUTPUT"
 
       # Asked of the ruleset itself. A second copy of the guarded branch patterns here would
       # drift from `.github/settings/rulesets/`, which is what enforces them.
@@ -478,8 +483,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          guarded="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/rules/branches/$BRANCH" \
-            --jq 'any(.[]; .type == "pull_request")')"
+          branch="$(jq -nr --arg ref "$BRANCH" '$ref | @uri')"
+          rules="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/rules/branches/$branch" --paginate --slurp)"
+          guarded="$(jq 'any(.[][]; .type == "pull_request" or .type == "merge_queue")' <<<"$rules")"
 
           if [ "$guarded" = 'true' ]; then
             echo 'route=pull-request' >> "$GITHUB_OUTPUT"
@@ -769,6 +775,33 @@ jobs:
 
           ids="$(IFS=,; echo "${taken[*]}")"
           echo "ids=${ids}" >> "$GITHUB_OUTPUT"
+
+      - name: Recheck the pull request before publishing baselines
+        id: publish-guard
+        if: steps.gate.outputs.deferred == 'false'
+        env:
+          GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.pr.outputs.number }}
+          BASE: ${{ steps.pr.outputs.base_ref }}
+          BASE_SHA: ${{ steps.capture-base.outputs.sha }}
+          HEAD_REF: ${{ steps.pr.outputs.head_ref }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          pr="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/pulls/$PR")"
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg base "$BASE" --arg head "$HEAD_REF" \
+            --arg sha "$HEAD_SHA" '.state == "open" and .base.ref == $base and
+              .head.ref == $head and .head.repo.full_name == $repo and .head.sha == $sha' <<<"$pr" >/dev/null || {
+            echo '❌ 撮り直し中に PR が更新されました。新しい比較から撮り直してください。'
+            exit 1
+          }
+
+          branch="$(jq -nr --arg ref "$BASE" '$ref | @uri')"
+          current="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .sha)"
+          if [ "$current" != "$BASE_SHA" ]; then
+            echo '❌ 撮り直し中に base が更新されました。最新の base を取り込んでから撮り直してください。'
+            exit 1
+          fi
 
       # The same command a developer runs as `make baseline-push`, so the shape of what lands
       # in the store does not depend on who took the screenshots.

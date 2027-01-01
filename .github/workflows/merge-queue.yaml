@@ -1,0 +1,309 @@
+name: Merge Queue CI
+
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.group.outputs.prs }}
+      baseline_changed: ${{ steps.group.outputs.baseline_changed }}
+      same_repository: ${{ steps.group.outputs.same_repository }}
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            fonts.googleapis.com
+            fonts.gstatic.com
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up the pinned Node
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Identify the pull requests and baseline in the merge group
+        id: group
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/merge-queue"
+          for source in index.ts commits.ts; do
+            git show "${BASE_SHA}:scripts/merge-queue/$source" > "${RUNNER_TEMP}/merge-queue/$source"
+          done
+          node "${RUNNER_TEMP}/merge-queue/index.ts"
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      APP_ENV: ci
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            fonts.googleapis.com
+            fonts.gstatic.com
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up the pinned Node and pnpm
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node aqua:pnpm/pnpm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install dependencies
+        uses: ./.github/actions/setup-deps
+
+      - name: Typecheck the merge group
+        run: pnpm typecheck
+
+      - name: Lint the merge group
+        run: pnpm lint:ci
+
+      - name: Build the merge group
+        run: pnpm build
+
+  test:
+    uses: ./.github/workflows/test.yaml
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+
+  vrt:
+    needs: resolve
+    uses: ./.github/workflows/vrt.yaml
+    secrets:
+      BASELINE_APP_ID: ${{ needs.resolve.outputs.same_repository == 'true' && secrets.BASELINE_APP_ID || '' }}
+      BASELINE_APP_PRIVATE_KEY: ${{ needs.resolve.outputs.same_repository == 'true' && secrets.BASELINE_APP_PRIVATE_KEY || '' }}
+
+  e2e:
+    needs: resolve
+    uses: ./.github/workflows/e2e.yaml
+    permissions:
+      contents: read
+      issues: write
+    secrets:
+      BASELINE_APP_ID: ${{ needs.resolve.outputs.same_repository == 'true' && secrets.BASELINE_APP_ID || '' }}
+      BASELINE_APP_PRIVATE_KEY: ${{ needs.resolve.outputs.same_repository == 'true' && secrets.BASELINE_APP_PRIVATE_KEY || '' }}
+
+  ci-gate:
+    needs: [resolve, build, test, vrt, e2e, baseline-approval, label-gate]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            fonts.googleapis.com
+            fonts.gstatic.com
+      - name: Require every merge-group check to pass
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null
+
+  baseline-approval:
+    needs: resolve
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            fonts.googleapis.com
+            fonts.gstatic.com
+      - name: Require a verified merge group
+        env:
+          RESULT: ${{ needs.resolve.result }}
+          BASELINE_CHANGED: ${{ needs.resolve.outputs.baseline_changed }}
+        run: |
+          test "$RESULT" = success && { [ "$BASELINE_CHANGED" = true ] || [ "$BASELINE_CHANGED" = false ]; }
+
+      - name: Check out the trusted approval code
+        if: needs.resolve.outputs.baseline_changed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.merge_group.base_sha }}
+          persist-credentials: false
+
+      - name: Set up the pinned Node and pnpm
+        if: needs.resolve.outputs.baseline_changed == 'true'
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node aqua:pnpm/pnpm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        if: needs.resolve.outputs.baseline_changed == 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Require approval of the image set in the merge group
+        if: needs.resolve.outputs.baseline_changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_PRS: ${{ needs.resolve.outputs.prs }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: pnpm exec tsx scripts/delivery/baseline-store approval --merge-group
+
+  label-gate:
+    needs: resolve
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            fonts.googleapis.com
+            fonts.gstatic.com
+      - name: Require a verified merge group
+        env:
+          RESULT: ${{ needs.resolve.result }}
+        run: test "$RESULT" = success
+
+      - name: Check out the trusted measurement gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.merge_group.base_sha }}
+          persist-credentials: false
+
+      - name: Set up the pinned Node
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check label-triggered measurements for each pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_PRS: ${{ needs.resolve.outputs.prs }}
+        run: |
+          set -euo pipefail
+          numbers="$(jq -er 'select(length > 0) | .[].number' <<<"$QUEUE_PRS")"
+          for pr in $numbers; do
+            entry="$(jq -ce --argjson number "$pr" '.[] | select(.number == $number)' <<<"$QUEUE_PRS")"
+            sha="$(jq -er '.sha' <<<"$entry")"
+            branch="$(jq -er '.ref' <<<"$entry")"
+            PR_NUMBER="$pr" HEAD_SHA="$sha" HEAD_BRANCH="$branch" node scripts/ci-gate/index.ts --labels
+          done

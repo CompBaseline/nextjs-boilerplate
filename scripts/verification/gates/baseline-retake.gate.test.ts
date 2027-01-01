@@ -79,6 +79,8 @@ type Answers = {
   readonly commit?: { readonly parents: number; readonly message: string };
   /** 開いている PR の一覧。 */
   readonly pulls?: string;
+  readonly currentPull?: string;
+  readonly baseCommit?: string;
   /** この commit の検査。 */
   readonly checks?: readonly Check[];
   /** 最初の `sleep` の後に見える、この commit の検査。渡さなければ `sleep` は失敗する。 */
@@ -126,6 +128,8 @@ answer() {
 }
 case "$name $*" in
   *"/pulls "*) file=pulls.json; answer "$@" ;;
+  *"/pulls/7 "* | *"/pulls/7") file=current-pull.json; answer "$@" ;;
+  *"/commits/release%2Fv1 --jq .sha"*) file=base-commit.json; answer "$@" ;;
   *"/commits/"*" --jq "*) file=commit.json; answer "$@" ;;
   *"workflows/ci.yaml/runs"*) file=ci-runs.json; answer "$@" ;;
   *"/artifacts?name=heavy-plan"*) file=plans.json; answer "$@" ;;
@@ -206,6 +210,8 @@ function runStep(
   );
 
   writeFileSync(join(directory, "pulls.json"), answers.pulls ?? "[]");
+  writeFileSync(join(directory, "current-pull.json"), answers.currentPull ?? "{}");
+  writeFileSync(join(directory, "base-commit.json"), JSON.stringify({ sha: answers.baseCommit }));
   writeFileSync(
     join(directory, "commit.json"),
     JSON.stringify({
@@ -717,6 +723,46 @@ describe("PR を引き当てる step", () => {
         false,
       );
     }
+  });
+});
+
+describe("基準画像を公開する直前の確認", () => {
+  const pull = {
+    state: "open",
+    base: { ref: "release/v1" },
+    head: { ref: "feature/head", sha: "head", repo: { full_name: "owner/name" } },
+  };
+  const env = { PR: "7", BASE: "release/v1", BASE_SHA: "base" };
+
+  it("撮り直しに使った base と PR が一致すれば続行する", () => {
+    const result = runStep(
+      "publish-guard",
+      { currentPull: JSON.stringify(pull), baseCommit: "base" },
+      env,
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.calls).toContain("/commits/release%2Fv1 --jq .sha");
+  });
+
+  it("撮り直し中にキューで base が進んだら公開を止める", () => {
+    const result = runStep(
+      "publish-guard",
+      { currentPull: JSON.stringify(pull), baseCommit: "advanced-base" },
+      env,
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("撮り直し中に base が更新されました");
+  });
+
+  it("同じ head でも PR のベースが変わったら公開を止める", () => {
+    const currentPull = JSON.stringify({ ...pull, base: { ref: "release/v2" } });
+    const result = runStep("publish-guard", { currentPull }, env);
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("撮り直し中に PR が更新されました");
+    expect(result.calls).not.toContain("/commits/");
   });
 });
 
