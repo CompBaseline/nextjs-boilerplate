@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   collectWindows,
@@ -51,8 +51,11 @@ function isolatedMarks() {
 
   return {
     loop,
-    direct: (name: string, ids: Record<string, string> = {}) =>
-      run("sh", [script, name], { env: { ...env, ...ids } }),
+    direct: (name: string, ids: Record<string, string> = {}, input?: string) => {
+      const result = run("sh", [script, name], { env: { ...env, ...ids } });
+      if (input !== undefined) result.child.stdin?.end(input);
+      return result;
+    },
     hook: (event: string, session: string) => {
       const payload = {
         session_id: session,
@@ -199,6 +202,60 @@ describe("collectWindows", () => {
     expect(other.windows().map((w) => w.marks)).toEqual([
       { openedAt: epoch, reviewStartedAt: epoch, mergedAt: epoch },
     ]);
+  });
+
+  it("開いている本人の Codex 窓だけに所見を保存し、更新はその一件を置き換える", async () => {
+    const repo = isolatedMarks();
+    const a = { CODEX_THREAD_ID: "a" };
+    await expect(repo.direct("--feedback-note", a, "最初の所見")).rejects.toMatchObject({
+      code: 1,
+    });
+    await repo.hook("session-start", "a");
+    await repo.hook("session-start", "b");
+    const windows = repo.windows();
+    const note = (sessionId: string) =>
+      join(
+        repo.loop,
+        "marks",
+        windows.find((window) => window.codex?.sessionId === sessionId)?.id ?? "",
+        "feedbackNote",
+      );
+
+    await repo.direct("--feedback-note", a, "最初の所見\n");
+    const atLimit = "あ".repeat(1365) + "\n";
+    await repo.direct("--feedback-note", a, atLimit);
+    expect(readFileSync(note("a"), "utf8")).toBe(atLimit);
+    await repo.direct("--feedback-note", a, "更新した所見\n");
+    await expect(repo.direct("--feedback-note", a, "あ".repeat(1400))).rejects.toMatchObject({
+      code: 1,
+    });
+    expect(readFileSync(note("a"), "utf8")).toBe("更新した所見\n");
+    expect(existsSync(note("b"))).toBe(false);
+
+    await repo.hook("session-end", "a");
+    await expect(repo.direct("--feedback-note", a, "閉じたあと")).rejects.toMatchObject({
+      code: 1,
+    });
+    expect(readFileSync(note("a"), "utf8")).toBe("更新した所見\n");
+    expect(repo.windows()).toHaveLength(2);
+  });
+
+  it("所見の入力中でも窓を閉じられ、閉じた窓に入力の残りを保存しない", async () => {
+    const repo = isolatedMarks();
+    await repo.hook("session-start", "a");
+    const save = repo.direct("--feedback-note", { CODEX_THREAD_ID: "a" });
+    const rejected = expect(save).rejects.toMatchObject({ code: 1 });
+    save.child.stdin?.write("入力中の所見");
+    await vi.waitFor(() => {
+      expect(readdirSync(repo.loop).some((name) => name.startsWith(".feedback."))).toBe(true);
+    });
+    await repo.hook("session-end", "a");
+    save.child.stdin?.end();
+    await rejected;
+
+    const [window] = repo.windows();
+    expect(window?.marks.closedAt).toEqual([expect.any(Number)]);
+    expect(existsSync(join(repo.loop, "marks", window?.id ?? "", "feedbackNote"))).toBe(false);
   });
 
   it("手動圧縮と並行したコミットは前後いずれかの窓に一度だけ入る", { timeout: 20000 }, async () => {

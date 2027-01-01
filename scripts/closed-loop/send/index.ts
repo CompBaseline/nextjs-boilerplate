@@ -5,7 +5,7 @@
 //   closed-loop-send             送る
 //   closed-loop-send --dry-run   集計を表示する。issue は投稿しない
 //   closed-loop-send --status    送出候補と直近の失敗をローカルで表示する
-//   closed-loop-send --no-summary 読解を省き、集計だけを送る
+//   closed-loop-send --no-summary モデルによる読解を省く
 //
 // 送出先は `.git` の remote から導く（[remote.ts](../remote.ts)）。**設定項目で宛先を持たない**
 // —— このリポジトリが押している先そのものが、決定の言う issue トラッカーである
@@ -32,6 +32,7 @@ import {
   parseCreateResponse,
   parseFailure,
 } from "../delivery.js";
+import { parseCodexFinding } from "../feedback-note.js";
 import { issueTitle, renderIssueBody } from "../issue.js";
 import { readIssuePages } from "../issue-pages.js";
 import { marksReader } from "../marks-reader.js";
@@ -55,12 +56,14 @@ import {
 import {
   occupantOf,
   parseSent,
+  type RecordedFinding,
   type SentIndex,
   selectSendWindows,
   withSent,
 } from "../sent-index.js";
 import {
   buildPrompt,
+  containsQuote,
   issueLabels,
   MODEL_ARGS,
   parseSummary,
@@ -481,11 +484,11 @@ function declaredSkills(): ReadonlySet<string> {
 
 /**
  * 観測窓に対応する Issue の送出内容を組み立てる。
- * @param candidate - 送出対象の窓と候補判定で取得済みの観測
- * @returns タイトル、本文、読解できなかった理由の分類と読解結果
+ * @param candidate - 送出対象の窓と候補判定で取得済みの観測または保存所見
+ * @returns タイトル、本文、所見の状態と、あれば所見
  * @throws 組み立てた題か本文に、秘密らしい形があるとき
  */
-function prepareIssue({ window, measured }: SendCandidate) {
+function prepareIssue({ window, measured, finding }: SendCandidate) {
   const { observation: measuredValues, claudeEvents } = measured ?? readWindowObservation(window);
   const observation = {
     ...measuredValues,
@@ -493,11 +496,13 @@ function prepareIssue({ window, measured }: SendCandidate) {
   };
   const noSummary = NO_SUMMARY || window.codex !== undefined;
   const candidates = noSummary ? [] : selectMaterial(claudeEvents);
+  const saved = NO_SUMMARY ? undefined : finding;
   const summary =
-    candidates.length === 0
+    saved ??
+    (candidates.length === 0
       ? undefined
-      : readWithModel(buildPrompt(observation, candidates), candidates);
-  const gap = readingGap(summary, candidates.length > 0, noSummary);
+      : readWithModel(buildPrompt(observation, candidates), candidates));
+  const gap = saved ? "保存済みの所見" : readingGap(summary, candidates.length > 0, noSummary);
   const title = issueTitle(window);
   const body = renderIssueBody(window, observation, summary, gap);
   if ([title, body].some(looksSecret)) throw new DeliveryError("prepare");
@@ -507,6 +512,7 @@ function prepareIssue({ window, measured }: SendCandidate) {
 type SendCandidate = {
   readonly window: ClosedLoopWindow;
   readonly measured?: ReturnType<typeof readWindowObservation>;
+  readonly finding?: Summary;
 };
 
 type PlannedDelivery = SendCandidate & {
@@ -685,12 +691,12 @@ function deliver(file: string): boolean {
   }
   const state = readIndex(file);
   const { sharing: roots, left, unseen } = splitByOrigin(file, slug, state.index);
-  const { pending, exclusions, unreadable, broken, unlisted } = pendingWindows(
+  const { pending, exclusions, unreadable, unreadableNotes, broken, unlisted } = pendingWindows(
     file,
     roots,
     state.index,
   );
-  const unread = broken.length > 0 || unlisted > 0;
+  const unread = broken.length > 0 || unlisted > 0 || unreadableNotes > 0;
   console.log(exclusions);
   if (broken.length > 0) {
     console.error(`打刻を読めない窓は送らずに残します: ${broken.map(withoutSecret).join(" ")}`);
@@ -770,6 +776,7 @@ function pendingWindows(file: string, roots: readonly string[], index: SentIndex
     index,
     readWindowObservation,
     ({ id }) => hasAttempt(file, id),
+    recordedFinding,
   );
   const candidates = new Map<string, SendCandidate>(
     pending.map((candidate) => [candidate.window.id, candidate]),
@@ -777,8 +784,48 @@ function pendingWindows(file: string, roots: readonly string[], index: SentIndex
   const exclusions =
     `送出対象外: 送出済み ${excluded.sent} 件 / 開いている窓 ${excluded.open} 件` +
     ` / 段階打刻なし・失敗と中断は観測上0件 ${excluded.noStumble} 件` +
-    ` / 段階打刻なし・観測不足 ${excluded.unmeasured} 件`;
-  return { pending: [...candidates.values()], exclusions, unreadable, broken, unlisted };
+    ` / 段階打刻なし・観測不足 ${excluded.unmeasured} 件` +
+    ` / Codex の所見なし ${excluded.missing} 件 / 起票条件を満たさない所見 ${excluded.invalid} 件` +
+    ` / 読めない所見 ${excluded.unreadable} 件`;
+  return {
+    pending: [...candidates.values()],
+    exclusions,
+    unreadable,
+    unreadableNotes: excluded.unreadable,
+    broken,
+    unlisted,
+  };
+}
+
+/**
+ * 保存所見が無い状態、起票条件を満たさない状態、読み取れない状態を分ける。
+ * @param window - 所見の置き場を特定する作業窓
+ * @returns Codex の保存所見の判定。別のクライアントなら undefined
+ */
+function recordedFinding(
+  window: ClosedLoopWindow,
+): RecordedFinding<ReturnType<typeof readWindowObservation>> | undefined {
+  const { codex, id } = window;
+  if (codex === undefined) return undefined;
+  try {
+    const note = marksReader.readMark(codex.root, id, "feedbackNote");
+    if (note === null) return { kind: "missing" };
+    const summary = parseCodexFinding(note);
+    if (summary === undefined) return { kind: "invalid" };
+
+    const sections = Object.values(summary.sections);
+    let quoted = false;
+    let checkedText = false;
+    const measured = readWindowObservation(window, (text) => {
+      if (text.trim() === "") return;
+      checkedText = true;
+      quoted ||= sections.some((section) => containsQuote(section, [{ text }], 10));
+    });
+    if (!measured.hasMaterial || !checkedText) return { kind: "unreadable" };
+    return quoted ? { kind: "invalid" } : { kind: "ready", summary, measured };
+  } catch {
+    return { kind: "unreadable" };
+  }
 }
 
 /**

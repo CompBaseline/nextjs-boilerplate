@@ -47,7 +47,9 @@ itself uses the pinned Graphify CLI with the selected graph explicitly.
 
 For local Codex sessions, review the project's lifecycle hooks with `/hooks`. Session start opens or resumes the work window and queues delivery of closed windows. Manual compaction rotates the window, and session end closes it.
 
-Use `make closed-loop-send-dry` to inspect pending observations. The [shared closed-loop mechanism](../.agents/README.md#closed-loop) sends only the Codex counts and phase timestamps and feeds them into the existing weekly workflow.
+Save evidence and a concrete improvement with the [feedback-note procedure](../CODEX.md#closed-loop-feedback).
+Use `make closed-loop-send-dry` to inspect pending delivery. The [shared closed-loop mechanism](../.agents/README.md#closed-loop)
+adds a publishable note as a requirement for closed Codex windows and feeds eligible issues into the weekly workflow.
 
 ## Writing assets
 

@@ -5,6 +5,11 @@
 import type { Observation } from "./observation.js";
 import { isSubstantive, markAt, type WindowMarks } from "./phases.js";
 import { toRepoSlug } from "./remote.js";
+import type { Summary } from "./summarize.js";
+
+export type RecordedFinding<Measured> =
+  | { readonly kind: "ready"; readonly summary: Summary; readonly measured: Measured }
+  | { readonly kind: "missing" | "invalid" | "unreadable" };
 
 export type SentEntry = {
   /** 送出先の `owner/repo`（小文字）。宛先を記録していなかった頃の項目には無い。 */
@@ -122,16 +127,17 @@ export function parseSent(raw: unknown): SentIndex {
 }
 
 /**
- * 閉じた未送出の窓を、段階打刻または窓の観測から選ぶ。
+ * 閉じた未送出の窓を、試行印、保存所見、または窓の観測から選ぶ。
  *
  * @param windows - 作業窓の一覧。
  * @param index - 送出済みの窓の索引。
  * @param measure - 段階打刻がない窓に帰属する観測を読む。
  * @param attempted - 投稿結果が未確認の試行印が残っている窓か。
- * @returns 送出候補、理由ごとの対象外件数、段階打刻も観測も読めない窓。
+ * @param recorded - Codex の保存所見の判定。通常の観測で選ぶ窓なら undefined。
+ * @returns 送出・照合候補、理由ごとの対象外件数、必要な所見や観測を読めない窓。
  * @remarks
  * 段階打刻がなくても確認できた失敗・中断を拾います。両方を確認して 0 件だった場合と欠測を分けます。
- * 試行印が残る窓は観測を読み直さずに候補へ残します。記録が消えても、投稿済みかもしれない窓の照合を続けるためです。
+ * 試行印が残る窓は所見や観測を読み直さずに候補へ残します。記録が消えても、投稿済みかもしれない窓の照合を続けるためです。
  */
 export function selectSendWindows<
   T extends WindowMarks,
@@ -141,27 +147,49 @@ export function selectSendWindows<
   index: SentIndex,
   measure: (window: T) => Measured,
   attempted: (window: T) => boolean = () => false,
+  recorded: (window: T) => RecordedFinding<Measured> | undefined = () => undefined,
 ) {
   const known = new Set(index.entries.map((entry) => entry.windowId));
-  const pending: { window: T; measured?: Measured }[] = [];
+  const pending: { window: T; measured?: Measured; finding?: Summary }[] = [];
   const unreadable: T[] = [];
-  const excluded = { sent: 0, open: 0, noStumble: 0, unmeasured: 0 };
+  const excluded = {
+    sent: 0,
+    open: 0,
+    noStumble: 0,
+    unmeasured: 0,
+    missing: 0,
+    invalid: 0,
+    unreadable: 0,
+  };
 
   for (const window of windows) {
     if (known.has(window.id)) {
       excluded.sent += 1;
     } else if (markAt(window, "closedAt") === null) {
       excluded.open += 1;
-    } else if (isSubstantive(window) || attempted(window)) {
+    } else if (attempted(window)) {
       pending.push({ window });
     } else {
-      const measured = measure(window);
+      const finding = recorded(window);
+      if (finding !== undefined && finding.kind !== "ready") {
+        excluded[finding.kind] += 1;
+        if (finding.kind === "unreadable") unreadable.push(window);
+        continue;
+      }
+      const saved = finding === undefined ? {} : { finding: finding.summary };
+      if (isSubstantive(window)) {
+        pending.push(
+          finding === undefined ? { window } : { window, ...saved, measured: finding.measured },
+        );
+        continue;
+      }
+      const measured = finding?.measured ?? measure(window);
       const { toolFailures, interrupts } = measured.observation;
       if (
         (toolFailures !== undefined && toolFailures > 0) ||
         (interrupts !== undefined && interrupts > 0)
       ) {
-        pending.push({ window, measured });
+        pending.push({ window, ...saved, measured });
       } else if (toolFailures === undefined || interrupts === undefined) {
         excluded.unmeasured += 1;
         unreadable.push(window);

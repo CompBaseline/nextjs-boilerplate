@@ -51,7 +51,9 @@ Codex CLI は、信頼済みプロジェクトの `.codex/config.toml` を読み
 
 ローカルの Codex セッションでは、`/hooks` でプロジェクトのライフサイクルフックを確認する。セッション開始でウィンドウを開くか再開し、閉じたウィンドウを送出対象にする。手動圧縮でウィンドウを切り替え、セッション終了で閉じる。
 
-未送出の観測は `make closed-loop-send-dry` で確認できる。[共通のクローズドループ](../.agents/README.ja.md#closed-loop) は Codex の件数と段の打刻だけを送出し、既存の週次処理へ渡す。
+[所見の記録手順](../CODEX.md#closed-loop-feedback)で根拠と具体的な改善案を保存する。
+未送出の候補は `make closed-loop-send-dry` で確認できる。[共通のクローズドループ](../.agents/README.ja.md#closed-loop)
+は閉じた Codex の窓の起票に公開可能な所見を追加条件とし、条件を満たした Issue を週次の集計へ渡す。
 
 ## 資産を書くとき
 

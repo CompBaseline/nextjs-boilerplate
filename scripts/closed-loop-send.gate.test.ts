@@ -225,6 +225,26 @@ function setup() {
   function converse(id: string, ...messages: object[]) {
     converseIn(main, id, ...messages);
   }
+  function codexRecord(id: string, message: string) {
+    const codexHome = path.join(realpathSync(root), "codex");
+    const transcript = path.join(codexHome, "sessions", `${id}.jsonl`);
+    Object.assign(env, { CODEX_HOME: codexHome });
+    mkdirSync(path.dirname(transcript), { recursive: true });
+    writeFileSync(
+      transcript,
+      [
+        { type: "session_meta", payload: { id, cwd: realpathSync(main) } },
+        {
+          type: "event_msg",
+          timestamp: "1970-01-01T00:01:50Z",
+          payload: { type: "user_message", message },
+        },
+      ]
+        .map((entry) => JSON.stringify(entry))
+        .join("\n"),
+    );
+    writeFileSync(path.join(main, "tmp/closed-loop/marks", id, "codex"), `${id}\n${transcript}\n`);
+  }
   function sender(cwd = main, ...args: string[]) {
     const result = spawnSync(
       process.execPath,
@@ -290,6 +310,7 @@ function setup() {
     mark,
     converse,
     converseIn,
+    codexRecord,
     sender,
     hook,
     status,
@@ -856,6 +877,98 @@ ${transcript}
     expect(readdirSync(privateDir)).toEqual(["closed-loop-sent.json"]);
     expect(fixture.lines("lookups")).toEqual([]);
     expect(fixture.lines("posts")).toEqual([]);
+  });
+
+  it("Codex は閉じた窓の検証済み所見だけを一度起票し、モデルを呼ばない", () => {
+    const fixture = setup();
+    const note = [
+      "kind: tooling",
+      "## Friction",
+      "復元時の失敗理由が診断から分からない。",
+      "## Evidence",
+      "scripts/tool.ts の復元チェックが失敗した。",
+      "## Suggested Improvement",
+      "診断に失敗した段階を表示する。",
+    ].join("\n");
+    const directory = (id: string) => path.join(fixture.main, "tmp/closed-loop/marks", id);
+    for (const id of ["w1-counts", "w2-invalid", "w3-open", "w4-quoted", "w5-nostage"]) {
+      fixture.mark(id);
+      fixture.codexRecord(
+        id,
+        id === "w4-quoted"
+          ? "作業ツリーの状態を調べ、インデックスの内容を読みました。scripts/tool.ts の復元チェックが失敗した。出ている番号も確認します。"
+          : "ここまでの所見を記録してほしい。",
+      );
+    }
+    writeFileSync(
+      path.join(directory("w2-invalid"), "feedbackNote"),
+      `${note}\n/Users/example/local`,
+    );
+    writeFileSync(path.join(directory("w3-open"), "feedbackNote"), note);
+    writeFileSync(path.join(directory("w4-quoted"), "feedbackNote"), note);
+    writeFileSync(path.join(directory("w5-nostage"), "feedbackNote"), note);
+    rmSync(path.join(directory("w5-nostage"), "implStartedAt"));
+    rmSync(path.join(directory("w3-open"), "closedAt"));
+
+    const skipped = fixture.sender();
+    expect(skipped.status, skipped.stderr).toBe(0);
+    expect(skipped.stdout).toContain("Codex の所見なし 1 件 / 起票条件を満たさない所見 2 件");
+    expect(fixture.lines("environments")).toEqual([]);
+
+    writeFileSync(path.join(directory("w3-open"), "closedAt"), "120\n");
+    const preview = fixture.sender(fixture.main, "--dry-run");
+    expect(preview.status, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain("診断に失敗した段階を表示する。");
+    expect(fixture.lines("environments")).toEqual([]);
+    expect(existsSync(fixture.index)).toBe(false);
+
+    expect(fixture.sender(fixture.main, "--dry-run", "--no-summary").stdout).not.toContain(
+      "診断に失敗した段階を表示する。",
+    );
+    const posted = fixture.sender();
+    expect(posted.status, posted.stderr).toBe(0);
+    expect(fixture.sender().status).toBe(0);
+    expect(fixture.lines("posts")).toEqual(["w3-open"]);
+    expect(fixture.lines("model-args")).toEqual([]);
+    const [issue]: Array<{ labels: string[]; body: string }> = JSON.parse(
+      readFileSync(path.join(fixture.root, "remote.json"), "utf8"),
+    );
+    expect(issue?.labels).toEqual(["feedback", "feedback/tooling"]);
+    expect(issue?.body).toContain("Codex が作業中に保存した所見");
+    expect(issue?.body).toContain("## 根拠\n\nscripts/tool.ts の復元チェックが失敗した。");
+    expect(issue?.body).toContain("診断に失敗した段階を表示する。");
+    expect(issue?.body).not.toContain("ここまでの所見を記録してほしい。");
+  });
+
+  it("読み取り上限を超えた Codex 所見は未計測で終えず、準備失敗として知らせる", () => {
+    const fixture = setup();
+    fixture.mark("w1-unreadable");
+    fixture.codexRecord("w1-unreadable", "所見を保存する。");
+    const notePath = path.join(fixture.main, "tmp/closed-loop/marks/w1-unreadable/feedbackNote");
+    writeFileSync(notePath, "a".repeat(4097));
+
+    const result = fixture.sender();
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("読めない所見 1 件");
+    expect(result.stderr).toContain("送出失敗: prepare");
+    expect(fixture.lines("environments")).toEqual([]);
+    expect(fixture.lines("posts")).toEqual([]);
+  });
+
+  it("定量値だけの Codex 記録では所見の引用照合ができないため起票しない", () => {
+    const fixture = setup();
+    fixture.mark("w1-countonly");
+    fixture.codexRecord("w1-countonly", "");
+    writeFileSync(
+      path.join(fixture.main, "tmp/closed-loop/marks/w1-countonly/feedbackNote"),
+      "kind: tooling\n## Evidence\n検査の起動に失敗した。\n## Suggested Improvement\n失敗した段階を表示する。\n",
+    );
+
+    const result = fixture.sender();
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("読めない所見 1 件");
+    expect(fixture.lines("environments")).toEqual([]);
   });
 
   describe("会話の読解", () => {

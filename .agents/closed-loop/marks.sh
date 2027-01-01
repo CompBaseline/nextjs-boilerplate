@@ -173,6 +173,8 @@ usage() {
   marks.sh --list     現在の窓の打刻を `<name> <epoch>` の行で出す
   marks.sh --window   現在の窓の id を出す（無ければ開く）
   marks.sh --names    書ける打刻の名前を出す
+  marks.sh --feedback-note
+                      現在の Codex の窓に標準入力の所見を保存する
   marks.sh --hook <event>
                       hook から呼ばれる。<event> は次のいずれか:
                         session-start  `source` が窓を終わらせるものなら回す。でなければ続ける
@@ -308,6 +310,7 @@ unattributed() {
     printf '%s %s %s\n' "$(date +%s)" "${mark_name}" "${reason}" >>"${LOOP_DIR}/unattributed.log" || :
   fi
   (printf '打刻していません: %s (%s)\n' "${mark_name}" "${reason}" >&2) || :
+  [ "${mark_name}" != --feedback-note ] || exit 1
   exit 0
 }
 
@@ -336,6 +339,35 @@ read_window() {
   else
     current=$(current_window_unsafe) || current=""
   fi
+}
+
+save_feedback_note() {
+  CLOSED_LOOP_CODEX=1
+  select_direct_session --feedback-note
+  read_window || unattributed --feedback-note invalid-pointer
+  [ -n "${current}" ] && ! is_window_closed "${current}" ||
+    unattributed --feedback-note no-open-window
+  expected_window=${current}
+
+  input=$(umask 077; mktemp "${LOOP_DIR}/.feedback.XXXXXXXX") ||
+    unattributed --feedback-note write-failed
+  trap 'rm -f "${input}"; release_lock' EXIT
+  head -c 4097 >"${input}" || unattributed --feedback-note write-failed
+  [ -s "${input}" ] && [ "$(wc -c <"${input}")" -le 4096 ] ||
+    unattributed --feedback-note invalid-note-size
+
+  LOCK_ATTEMPTS=8
+  acquire_lock || unattributed --feedback-note lock-timeout
+  read_window || unattributed --feedback-note invalid-pointer
+  [ "${current}" = "${expected_window}" ] && ! is_window_closed "${current}" ||
+    unattributed --feedback-note no-open-window
+
+  note="${LOOP_DIR}/marks/${current}/feedbackNote"
+  draft="${LOCK_HELD}/next.${lock_owner}"
+  [ ! -L "${note}" ] && [ ! -d "${note}" ] ||
+    unattributed --feedback-note invalid-note-file
+  mv -f "${input}" "${draft}" || unattributed --feedback-note write-failed
+  mv -f "${draft}" "${note}" || unattributed --feedback-note write-failed
 }
 
 # 閉じた窓に届いた打刻は、次の窓を開いてそこへ入れる。`closedAt` と `openedAt` は例外。
@@ -408,6 +440,10 @@ case "${1:-}" in
     ;;
   --names)
     for known in ${KNOWN_MARKS}; do printf '%s\n' "${known}"; done
+    ;;
+  --feedback-note)
+    [ "$#" -eq 1 ] || exit 2
+    save_feedback_note
     ;;
   --window)
     prepare_direct "$1"

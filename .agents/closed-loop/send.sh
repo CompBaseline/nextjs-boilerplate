@@ -82,7 +82,7 @@ usage() {
   send.sh            閉じたまま未送出の窓を送る（前景。結果を出す）
   send.sh --hook     自動送出が有効なら、切り離して静かに送る（SessionStart）
   send.sh --no-summary
-                     モデルによる読解を省き、集計だけを送る
+                     集計だけを送る。Codex の起票条件には保存済み所見の検証が必要
   send.sh --dry-run  何を送るかだけ出す。issue は投稿しない
   send.sh --status   自動送出の設定、未送出候補と直近の失敗をローカルで確認する
 

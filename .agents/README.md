@@ -124,8 +124,19 @@ attach the session ID and local transcript path to the window. The sender reads 
 and checks the session, worktree, and time range before counting events or selecting Claude Code
 review excerpts. For Codex it also looks for the same file name in the archive, and then for the `.zst` file Codex compresses an old
 transcript into. A window with an unavailable or unverified source reports its transcript observations
-as unmeasured. Only counts and phase timestamps are sent for Codex. GitHub receives no transcript
-content, local paths, or session IDs. Codex tool failures are omitted when result status is unavailable.
+as unmeasured. Codex tool failures are omitted when result status is unavailable.
+
+Codex records publishable findings through `marks.sh --feedback-note` as described in
+[`CODEX.md`](../CODEX.md#closed-loop-feedback). The command replaces the open session's own note
+under the same rotation lock. The note lives beside its window marks in the untracked ledger.
+For a closed Codex window, the sender checks the existing stage, failure or interruption criterion
+and requires a note with a recognized classification, evidence and a concrete improvement.
+It compares the note against the verified transcript locally and skips the window when it cannot
+complete that check or detects a quotation. It adds
+the window's counts and phase timestamps and uses the existing destination and retry checks.
+Windows with no publishable finding still appear in local observations. An unresolved attempt
+is still reconciled against existing issues. The sender uses the saved finding directly and sends
+no Codex transcript excerpts to the summary model.
 
 Codex skills prefix each direct mark and `git commit` with `CLOSED_LOOP_CODEX=1` so the caller is known even if the session ID is lost.
 Git passes that flag to post-commit. A direct call can also identify Codex by the presence of `CODEX_THREAD_ID` or `CODEX_SESSION_ID`,
@@ -150,7 +161,8 @@ Automatic delivery is on by default only in a clone whose `origin` is the templa
 For a Claude Code window, `send.sh` passes selected excerpts of human messages to the local Claude CLI and publishes its
 findings, classification labels and the calls to skills this repository declares. It selects messages that show friction first,
 then fills the limit with ordinary messages, those around a skill call first. Excerpts stay out of the issue: a section that repeats one, or
-looks like a secret, is dropped. `--no-summary` sends the counts alone.
+looks like a secret, is dropped. `--no-summary` sends counts alone for an eligible window.
+For Codex it still requires the saved finding to pass the publication filter.
 
 ## `doc-router/`
 

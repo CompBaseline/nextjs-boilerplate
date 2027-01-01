@@ -78,6 +78,25 @@ describe("decodeCodexTranscript", () => {
 });
 
 describe("countCodexEvents", () => {
+  it("所見の引用検査には同じ窓のユーザー発話と応答だけを渡す", () => {
+    const transcript = [
+      header,
+      line("event_msg", { type: "user_message", message: "発話本文" }),
+      line("event_msg", { type: "user_message" }),
+      line("event_msg", { type: "turn_aborted" }),
+      line("response_item", { type: "message", content: [{ text: "応答本文" }, {}] }),
+      line("response_item", { type: "function_call_output", output: "ツール結果" }),
+      line("response_item", { type: "custom_tool_call_output", output: {} }),
+      line("response_item", { type: "function_call", arguments: "所見を書き込むための引数" }),
+      line("event_msg", { type: "user_message", message: "窓の外" }, "1970-01-01T00:02:00Z"),
+    ].join("\n");
+    const seen: string[] = [];
+
+    countCodexEvents(transcript, window, (text) => seen.push(text));
+
+    expect(seen).toEqual(["発話本文", "応答本文", "ツール結果"]);
+  });
+
   it("同じセッションの窓内から定量値だけを読み出す", () => {
     const transcript = [
       header,

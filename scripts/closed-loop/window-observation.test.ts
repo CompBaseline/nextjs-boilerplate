@@ -269,7 +269,11 @@ describe("readWindowObservation", () => {
     const failure = JSON.stringify({
       type: "response_item",
       timestamp: stamp,
-      payload: { type: "function_call_output", is_error: true },
+      payload: {
+        type: "function_call_output",
+        is_error: true,
+        output: "このツールの結果は手元の確認だけに使う。",
+      },
     });
     writeFileSync(claude.transcriptPath, `${claudeLine(root)}\n${interrupt}`);
     writeFileSync(codex.transcriptPath, `${codexLines(root)}\n${failure}`);
@@ -286,6 +290,12 @@ describe("readWindowObservation", () => {
       writeFileSync(join(marks, "closedAt"), "120\n");
       if (source !== undefined) {
         writeFileSync(join(marks, client), `${source.sessionId}\n${source.transcriptPath}\n`);
+      }
+      if (client === "codex") {
+        writeFileSync(
+          join(marks, "feedbackNote"),
+          "kind: tooling\n## Evidence\n検査の起動に失敗した。\n## Suggested Improvement\n失敗した段階を表示する。\n",
+        );
       }
     }
 
