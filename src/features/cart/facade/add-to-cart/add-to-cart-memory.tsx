@@ -61,7 +61,7 @@ export type AdditionMark = {
   readonly pair: string;
 };
 
-/** 商品ごとの、最後に届いた成功。 */
+/** 商品ごとの、最後の成功。後に押した同じ商品の結果がもう届いていた成功は含まない。 */
 const LastAddedContext = createContext<ReadonlyMap<string, AdditionMark>>(new Map());
 
 /** カートが、本文へ被せる引き出しで開く幅。`CartHeaderAction` と同じ。 */
@@ -168,11 +168,11 @@ export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
             );
             lastArrivalRef.current += 1;
             const mark = { productId, order, arrival: lastArrivalRef.current, pair };
+            if (order < (answeredRef.current.get(productId) ?? 0)) return { isLatest: false, mark };
+            answeredRef.current.set(productId, order);
             if (result.status === "success") {
               setLastAdded((latest) => new Map([...latest, [productId, mark]]));
             }
-            if (order < (answeredRef.current.get(productId) ?? 0)) return { isLatest: false, mark };
-            answeredRef.current.set(productId, order);
 
             setFailures((latest) => {
               const others = latest.filter((failure) => failure.productId !== productId);
@@ -234,8 +234,8 @@ export function useOpenCartFailures(): readonly AddToCartAnswer[] {
  * 失敗した追加の後に、同じ商品を別のボタンから追加できたかを読む。
  *
  * @remarks
- * 数えるのは、後から押して、失敗より後に届いた成功だけです。後の追加も失敗なら、前の失敗も残します。
- * 押したボタンが裏の画面にあると、どこにも失敗が出なくなるためです。
+ * 数えるのは、後から押して、失敗より後に届いた成功だけです。それより後に押した追加がもう失敗していれば、
+ * その成功は数えません。押したボタンが裏の画面にあると、どこにも失敗が出なくなるためです。
  *
  * 押したときのログインの印が違えば、別の人の追加かもしれないので数えません。
  *

@@ -482,6 +482,28 @@ describe("useIsAddedSince", () => {
     expect(isAdded()).toBe(false);
   });
 
+  it("さらに後に押した追加がもう失敗していれば、間に押した追加が入っても数えない", async () => {
+    const { isAdded, start, answer, fail } = renderSince();
+    await fail();
+    const middle = start();
+    await answer(start(), failedAddition("最後の失敗"));
+
+    await answer(middle, SUCCEEDED);
+
+    expect(isAdded()).toBe(false);
+  });
+
+  it("数えた後に、先に押した追加が入っても、数えたままにする", async () => {
+    const { isAdded, start, answer, fail } = renderSince();
+    const earlier = start();
+    await fail();
+    await answer(start(), SUCCEEDED);
+
+    await answer(earlier, SUCCEEDED);
+
+    expect(isAdded()).toBe(true);
+  });
+
   it("ログインの印が替わった後の追加は数えない", async () => {
     const { isAdded, start, answer, fail } = renderSince();
     await fail();
