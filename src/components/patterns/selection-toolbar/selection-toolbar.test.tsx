@@ -84,12 +84,9 @@ describe("SelectionToolbar", () => {
   });
 
   it("選択が始まる前から live region を置く", () => {
-    const { container } = render(<SelectionToolbar selectedCount={0} />);
+    render(<SelectionToolbar selectedCount={0} />);
 
-    expect(container.querySelector("[data-slot='selection-toolbar-count']")).toHaveAttribute(
-      "aria-live",
-      "polite",
-    );
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("選択件数を伝える", () => {

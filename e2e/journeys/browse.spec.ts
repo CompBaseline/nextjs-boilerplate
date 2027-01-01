@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { SHOT_ENGINE } from "../lib/browsers";
 import { expect, test } from "../lib/test";
-import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
+import { breakpointWidth, loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 
 /**
  * 商品を探して 1 件へ辿り着くまで。
@@ -86,7 +86,7 @@ test("カートが引き出しで出る狭い幅で、一覧から数量を変�
   page,
 }) => {
   await page.setViewportSize({
-    width: (loadBreakpoints().get("md") as number) - 1,
+    width: breakpointWidth(loadBreakpoints(), "md") - 1,
     height: VIEWPORT_HEIGHT,
   });
   await page.goto("/products");

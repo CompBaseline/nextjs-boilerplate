@@ -26,11 +26,11 @@ Adjust size and color with `className`. Without a color it inherits `currentColo
 | --- | --- | --- |
 | `Skeleton` | A wait where **the shape of the final content is known**. Before a list, card or text block is filled in | Decorative. Conveys nothing |
 | `Spinner` | A **local** in-progress process whose shape cannot be shown. A submitting button, a partial refetch | Decorative by default. Conveys only when `label` is given |
-| `FeedbackState` | The state of **a region or the whole screen**. Switches loading / empty / error / success in the same frame | Carries `role="status"` / `alert` and `aria-live` itself |
+| `FeedbackState` | The state of **a region or the whole screen**. Switches loading / empty / error / success in the same frame | Carries `role="status"` / `alert` itself |
 
 There are two axes for choosing: **scope** (local, or a whole region) and **whether the final shape is predictable**.
 
-The announcement responsibility also differs. `Spinner` and `Skeleton` convey nothing by default, so **they must never be the only cue** for users of assistive technology. Place them on the premise that the surrounding text or a `FeedbackState` conveys the state. Conversely, `FeedbackState` carries `aria-live` itself, so do not stack another announcing element inside it (the loading state of `FeedbackState` uses `Spinner` internally as decoration).
+The announcement responsibility also differs. `Spinner` and `Skeleton` convey nothing by default, so **they must never be the only cue** for users of assistive technology. Place them on the premise that the surrounding text or a `FeedbackState` conveys the state. Conversely, `FeedbackState` announces its state itself, so do not stack another announcing element inside it (the loading state of `FeedbackState` uses `Spinner` internally as decoration).
 
 ## Accessibility
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { STREAM_STOP_REASON } from "@/adapters/client/stream/subscription";
+import { STREAM_STOP_REASON } from "@/adapters/client/stream/connection";
 import { CONNECTION_STATUS } from "@/components/app-starter/connection-status/connection-status.definition";
 
 import { toFeedConnectionStatus } from "./connection-status";

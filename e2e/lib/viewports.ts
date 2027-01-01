@@ -84,6 +84,22 @@ export function parseBreakpoints(json: string): ReadonlyMap<string, number> {
   return parsed;
 }
 
+/**
+ * ブレークポイントの幅を、名前で読む。
+ *
+ * @param breakpoints - ブレークポイント名と px 幅の対応
+ * @param name - ブレークポイント名
+ * @returns px 幅
+ * @throws その名前が無いとき
+ */
+export function breakpointWidth(breakpoints: ReadonlyMap<string, number>, name: string): number {
+  const width = breakpoints.get(name);
+
+  if (width === undefined) throw new Error(`ブレークポイントがありません: ${name}`);
+
+  return width;
+}
+
 /** 帯の境界として読むブレークポイントの名前。 */
 const BAND_EDGES = ["md", "lg"] as const;
 

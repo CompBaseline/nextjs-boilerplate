@@ -1,11 +1,11 @@
 import type { Page } from "@playwright/test";
 
-import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
+import { breakpointWidth, loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 import { OPERATION } from "./backend";
-import { expect, holdNextAction, noticeOf, test, visibleButton } from "./test";
+import { expect, holdNextAction, noticeOf, openAnother, test, visibleButton } from "./test";
 
 /** カートが引き出しで出て、メニューも畳まれる幅。 */
-const NARROW_WIDTH = (loadBreakpoints().get("md") as number) - 1;
+const NARROW_WIDTH = breakpointWidth(loadBreakpoints(), "md") - 1;
 
 /** 脇に絞り込みを常設できる幅。 */
 const WIDE_WIDTH = 1280;
@@ -244,16 +244,16 @@ test("発送: 応答を待つ間に別の画面へ移り、便が一覧から消
 });
 
 test("キャンペーンの停止: 成立と一緒に取り直した一覧を読めなくても、結果は残り、再試行で一覧に戻る", async ({
-  page,
+  context,
   backend,
   signInAs,
 }) => {
+  await signInAs("admin");
+  await backend.plan({});
+  const page = await openAnother(context, { path: "/admin/campaigns" });
   const result = noticeOf(page, "WELCOME の配布を停止しました");
   const failure = noticeOf(page, "キャンペーンの一覧を表示できませんでした");
   const list = page.getByRole("region", { name: "キャンペーンの一覧" }).filter({ visible: true });
-  await signInAs("admin");
-  await backend.plan({});
-  await page.goto("/admin/campaigns");
   await visibleButton(page, "WELCOME の操作").click();
   await page.getByRole("menu").getByRole("menuitem", { name: "停止する" }).click();
   await backend.plan({ unreadable: OPERATION.defineCampaign });

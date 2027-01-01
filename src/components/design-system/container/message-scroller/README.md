@@ -10,7 +10,8 @@ Handles the scroll position of a list that keeps being appended to. While at the
 | --- | --- |
 | `MessageScroller` | The root that holds the state. `autoFollow` decides whether to follow, and `scrollEdgeThreshold` the range treated as the end. |
 | `MessageScrollerViewport` | The frame that actually scrolls. Exposed as a `region` and reachable by keyboard. |
-| `MessageScrollerContent` | The region that stacks the list's content vertically. The `log` marks additions as relevant for live announcements. |
+| `MessageScrollerContent` | The region that stacks the list's content vertically. It announces nothing by itself. |
+| `MessageScrollerLog` | The `log` that announces what is added to it. Placed inside `MessageScrollerContent`. |
 | `MessageScrollerButton` | The action that returns to the end. Not rendered while at the end. |
 
 `MessageScroller` exposes whether it is at the end in `data-at-end`.
@@ -43,9 +44,9 @@ The focus line of `MessageScrollerViewport` is drawn by `MessageScroller`. Drawn
 
 When items are added above, the item being read keeps its place, even while following and even when a new item arrives at the end at the same time. While it is moving to the end because the user asked, it goes to the new end instead. This works only for items marked with `data-scroll-anchor`, because the content is the caller's and the component cannot tell what one item is.
 
-`MessageScrollerContent` uses `aria-relevant="additions"`. Use it for a list of new entries. Give edits or deletions a separate announcement if those actions need feedback.
+Put only new entries in `MessageScrollerLog`. Entries that were there from the start, or are added above, stay outside it; inside, they would be announced as new when added. Keep it in place even while it is empty, or the first entry may not be announced. It uses `aria-relevant="additions"`, so give edits or deletions a separate announcement if those actions need feedback.
 
-The registry's `message-scroller` assumes `@shadcn/react`, so it is not copied in; these 4 are implemented here. It does not have upstream's per-item visibility detection or rendering control for virtualization.
+The registry's `message-scroller` assumes `@shadcn/react`, so it is not copied in; these 5 are implemented here. It does not have upstream's per-item visibility detection or rendering control for virtualization.
 
 It has no vendor dependency. Icons come from `components`' [`icon.ts`](../../../icon.ts), and the action uses `Button`.
 

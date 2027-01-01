@@ -1135,6 +1135,15 @@ describe("PersonalContent", () => {
     expect(read().readFocused()).toBe(field("検索"));
   });
 
+  it("隠す前から中にフォーカスが無ければ、隠した後も、フォーカスが無いことを答える", () => {
+    const { probe, read } = focusProbe();
+    const { turn } = show({ content: probe });
+
+    turn(HIDDEN);
+
+    expect(read().readFocused()).toBe(document.body);
+  });
+
   // ----- 捨てたとき -----
   it.each([
     { title: "見せていた", before: SHOWN },

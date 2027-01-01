@@ -29,7 +29,8 @@ export function hideableArea() {
     hide: () => {
       const { activeElement } = document;
       hidden = { focused: activeElement };
-      if (activeElement instanceof HTMLElement) activeElement.blur();
+      const elements = Array.from(document.querySelectorAll<HTMLElement>("*"));
+      elements.find((element) => element === activeElement)?.blur();
     },
     show: () => {
       const focused = hidden?.focused;

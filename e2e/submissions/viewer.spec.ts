@@ -5,7 +5,16 @@ import { SCREEN_VIEWER_HEADER, VIEWER_FIELD } from "@/model/viewer";
 
 import { changeNotice, comeBack, FILLED_REGION, VIEWER_CHANGED } from "../lib/test";
 import { HISTORY_PAGE_SIZE } from "./backend";
-import { expect, holdChecks, noticeOf, openConfirmed, test, visibleButton } from "./test";
+import {
+  actConfirmed,
+  expect,
+  holdChecks,
+  noticeOf,
+  openConfirmed,
+  pauseClock,
+  test,
+  visibleButton,
+} from "./test";
 
 const CHANGED = "ログインしている人が変わったため、送っていません。";
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
@@ -120,26 +129,32 @@ async function expectAdditionKept(
     .first()
     .locator('input[name="productId"]')
     .inputValue();
-  const addition = page
-    .locator(`main form:has(input[name="productId"][value="${productId}"])`)
-    .getByRole("button", enabled);
+  const form = page.locator(`main form:has(input[name="productId"][value="${productId}"])`);
+  const addition = form.getByRole("button", enabled);
+  const reason = form.getByRole("alert").filter({ hasText: CHANGED, visible: true });
   // 追加するとカートが開き、名前の終わりが「閉じる」に変わる。
   const cartToggle = page
     .getByRole("button", { name: /^カート \d+ 点を(?:開く|閉じる)$/ })
     .filter({ visible: true });
   await expect(cartToggle).toHaveCount(1);
   const checks = await holdChecks(page);
+  await pauseClock(page);
 
   try {
     await submit(page);
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(cartToggle).toHaveCount(0);
     await expect(addition).toBeVisible();
+    await expect(reason).toBeVisible();
+    await checks.release();
+    await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
   } finally {
-    checks.release();
+    await checks.release();
+    await page.clock.resume();
   }
 
   await expect(noticeOf(page, CHANGED)).toBeVisible();
+  await expect(reason).toBeVisible();
   await expect(addition).toBeVisible();
 }
 
@@ -297,33 +312,38 @@ test("会員情報: 画面の準備ができる前に送って断られた理由
   await expect.poll(() => heldCount).toBeGreaterThan(0);
 
   await signInAs(role, other);
-  try {
-    const [answered] = await Promise.all([
-      page.waitForResponse((response) => {
-        const request = response.request();
+  await actConfirmed(page, async () => {
+    try {
+      const [answered] = await Promise.all([
+        page.waitForResponse((response) => {
+          const request = response.request();
 
-        return request.method() === "POST" && request.isNavigationRequest();
-      }),
-      submit(page),
-    ]);
+          return request.method() === "POST" && request.isNavigationRequest();
+        }),
+        submit(page),
+      ]);
 
-    expect(await answered.text()).toContain(CHANGED);
-    await expect(noticeOf(page, CHANGED)).toBeVisible();
-  } finally {
-    release();
-  }
+      expect(await answered.text()).toContain(CHANGED);
+      await expect(noticeOf(page, CHANGED)).toBeVisible();
+    } finally {
+      release();
+    }
+  });
   const form = page.locator(`main ${FILLED_REGION} form`);
   const checks = await holdChecks(page);
+  await pauseClock(page);
   try {
     await signInAs(role, other);
     await expect(async () => {
       await comeBack(page);
       await expect(form).toHaveCSS("visibility", "hidden", { timeout: 1_000 });
     }).toPass();
+    await checks.release();
+    await expect(form).toBeVisible();
   } finally {
-    checks.release();
+    await checks.release();
+    await page.clock.resume();
   }
-  await expect(form).toBeVisible();
   await expect(page.locator(FILLED_REGION).filter({ has: noticeOf(page, CHANGED) })).toBeVisible();
   await expect(changeNotice(page, VIEWER_CHANGED)).toHaveCount(0);
   expect((await backend.report(other)).written).toEqual([]);
@@ -341,16 +361,24 @@ test("カートに戻す: 別の人がログインした後の古い画面から
   const restore = page.getByRole("button", { name: /カートに戻す/ }).filter({ visible: true });
   const restored = async (as?: string) =>
     (await backend.report(as)).written.filter((written) => CART_SCREEN.write.test(written));
+  const countRemovals = async () =>
+    (await backend.report()).written.filter((written) =>
+      /^DELETE \/v1\/carts\/me\/items\//.test(written),
+    ).length;
   const openRemoved = async () => {
     await backend.plan({ firstLine: { productId: OTHER_PRODUCT_ID } });
     await signInAs("user");
     await openConfirmed(page, CART_SCREEN.path);
     await backend.plan({});
-    await page
-      .getByRole("button", { name: /を削除する$/ })
-      .first()
-      .click();
-    await expect(restore).toBeVisible();
+    const before = await countRemovals();
+    await actConfirmed(page, async () => {
+      await page
+        .getByRole("button", { name: /を削除する$/ })
+        .first()
+        .click();
+      await expect(restore).toBeVisible();
+      await expect.poll(countRemovals).toBe(before + 1);
+    });
   };
   await openRemoved();
 
@@ -442,7 +470,7 @@ test("購入履歴の画面は、画面を開いた人のときだけ続きを�
     });
   await backend.plan({ endlessHistory: true });
   await signInAs("user");
-  await page.goto("/purchases");
+  await openConfirmed(page, "/purchases");
   await expect(orders.first()).toBeVisible();
   const opened = await shownOrders();
   expect(opened).toEqual(pageFrom(0));

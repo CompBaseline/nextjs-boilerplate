@@ -62,6 +62,16 @@ describe("CopyButton", () => {
     expect(screen.queryByText("写しました")).not.toBeInTheDocument();
   });
 
+  it("合図の文言を、操作の外の status に出す", async () => {
+    render(<CopyButton label="識別子を写す" value="abc" />);
+
+    await clickCopy();
+
+    const announcement = screen.getByRole("status");
+    expect(announcement).toHaveTextContent("写しました");
+    expect(screen.getByRole("button", { name: "識別子を写す" })).not.toContainElement(announcement);
+  });
+
   it("合図の文言を呼び出し元が変えられる", async () => {
     render(<CopyButton copiedLabel="コピー済み" label="識別子を写す" value="abc" />);
 

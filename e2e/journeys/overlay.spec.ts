@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "../lib/test";
-import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
+import { breakpointWidth, loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 
 /**
  * 被せた面と、画面の移動と、戻る操作。
@@ -18,7 +18,7 @@ import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
  */
 
 /** 被せる姿の入口が出る幅。脇に常設できる幅では、そもそもこの面が無い。 */
-const NARROW_WIDTH = (loadBreakpoints().get("md") as number) - 1;
+const NARROW_WIDTH = breakpointWidth(loadBreakpoints(), "md") - 1;
 
 /** 脇のカートを常設できる幅。ここでは、カートの引き出しがまだ読み込まれない。 */
 const WIDE_WIDTH = 1280;
@@ -791,6 +791,11 @@ test("カートの引き出しを読み込む間に押してから移ると、�
   await page.goto(MYPAGE.path);
   await expectScreen(page, MYPAGE);
   await page.waitForLoadState("networkidle");
+  // 移る先が要る部品を読み終えておく。先読みが下で止まると、移る操作も終わらない。見出しは部品を
+  // 待たずに出ることがあるので、部品が要る一覧まで待つ。
+  await visit(page, COUPONS);
+  await expect(page.getByRole("list", { name: "保有クーポンの一覧" })).toBeVisible();
+  await visit(page, MYPAGE);
 
   const gate = Promise.withResolvers<void>();
   let isHolding = true;
@@ -815,6 +820,8 @@ test("カートの引き出しを読み込む間に押してから移ると、�
   // 移った先の画面が要る読み込みまでは止めない。
   isHolding = false;
   await visit(page, COUPONS);
+  // 止めた数には、ほかの画面の先読みも入る。引き出しが読み終わっていないことは、ここで見る。
+  await expect(entry).not.toHaveAttribute("aria-haspopup", "dialog");
   gate.resolve();
 
   await expect(

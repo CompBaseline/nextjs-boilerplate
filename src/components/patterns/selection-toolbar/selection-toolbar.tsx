@@ -124,7 +124,7 @@ export function SelectionToolbar({
       data-slot="selection-toolbar"
       {...props}
     >
-      <p aria-live="polite" data-slot="selection-toolbar-count">
+      <p data-slot="selection-toolbar-count" role="status">
         {hasSelection ? formatSelection(selectedCount, totalCount, unit) : null}
       </p>
       {hasSelection ? (

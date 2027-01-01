@@ -24,7 +24,7 @@ describe("PurchaseLoadMoreList", () => {
   it("読み込み済みの件数をライブリージョンに表示する", () => {
     render(<PurchaseLoadMoreList entries={ENTRIES} loadMore={{ status: "idle" }} />);
 
-    expect(screen.getByText("4 件を表示中")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("status")).toHaveTextContent("4 件を表示中");
   });
 
   it("総数は出さない", () => {
