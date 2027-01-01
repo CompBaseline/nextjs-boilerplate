@@ -124,7 +124,7 @@ SSOT は `tokens/primitives.json`（生の値）と `tokens/themes/<系統>/<配
 - 依存コンポーネントの生成物を整理する。既に取り込み済みなら重複を消して import を実体への相対パスへ向け直し、未取り込みなら名前を報告して残す
 - `component-template.md` を `README.md` としてコピーする。placeholder は同じ作業で具体化する
 - 成功時に台帳（`shadcn-manifest.yaml`）へ `kind: copy-in` / `layer` / `as` / `directory` / `dependencies` / `source[].commit` を upsert する。`source` は registry の JSON が申告する上流ファイルのパスと commit で、後の 3-way merge の base になる
-- CLI の `pnpm add` が workspace root への追加を拒んで**ファイルが 1 つも書かれないまま止まる**問題を、この 1 回に限って `npm_config_ignore_workspace_root_check` で通す
+- CLI の `pnpm add` が workspace root への追加を拒んで**ファイルが 1 つも書かれないまま止まる**問題を、この 1 回に限って `pnpm_config_ignore_workspace_root_check` で通す
 
 ### 取り込んだ後
 

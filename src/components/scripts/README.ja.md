@@ -29,7 +29,7 @@ shadcn CLI は取り込むコンポーネントの npm 依存を `pnpm add` で�
 ワークスペースを持つため pnpm が root への追加を拒み、**ファイルが 1 つも書かれないまま**取り込みが
 止まります。依存インストールはファイル書き出しより先に走るので、コンポーネントの種類に依らずすべて止まります。
 
-CLI 側に抑止する手段が無いので、`add:ui` の実行時にだけ `npm_config_ignore_workspace_root_check` を
+CLI 側に抑止する手段が無いので、`add:ui` の実行時にだけ `pnpm_config_ignore_workspace_root_check` を
 立てて許可します。`.npmrc` に置かないのは、そこへ書くと**あらゆる `pnpm add` で root への誤追加が
 黙って通る**ためです。許可の範囲は `pnpm add:ui` の 1 回に閉じ、手で打つ `pnpm add` には効きません。
 

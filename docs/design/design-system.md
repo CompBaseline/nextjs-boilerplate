@@ -120,7 +120,7 @@ The location is decided after first separating the `patterns` or `shell` candida
 - It sorts out the generated artifacts of dependency components. If one is already taken in, it removes the duplicate and points the import at a relative path to the real one; if not, it reports the name and leaves it
 - It copies `component-template.md` as `README.md`. The placeholders are made concrete in the same piece of work
 - On success it upserts `kind: copy-in` / `layer` / `as` / `directory` / `dependencies` / `source[].commit` into the ledger (`shadcn-manifest.yaml`). `source` is the path and commit of the upstream files declared by the registry's JSON, and becomes the base of a later 3-way merge
-- The problem where the CLI's `pnpm add` refuses to add to the workspace root and **stops without a single file written** is let through with `npm_config_ignore_workspace_root_check`, for this one invocation only
+- The problem where the CLI's `pnpm add` refuses to add to the workspace root and **stops without a single file written** is let through with `pnpm_config_ignore_workspace_root_check`, for this one invocation only
 
 ### After Taking It In
 

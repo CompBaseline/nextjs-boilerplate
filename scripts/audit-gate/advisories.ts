@@ -8,7 +8,7 @@ const rawAdvisorySchema = z.object({
   severity: z.string(),
   title: z.string(),
   url: z.string(),
-  patched_versions: z.string(),
+  patched_versions: z.string().nullable(),
   findings: z.array(z.object({ paths: z.array(z.string()) })).optional(),
 });
 
@@ -33,14 +33,6 @@ const auditSchema = z.object({
 const failureSchema = z.object({
   error: z.object({ code: z.string().regex(/^[A-Z0-9_]+$/) }),
 });
-
-/**
- * 修正版が存在しないことを表す npm の印。
- *
- * @remarks
- * 「該当なし」を空文字ではなく**満たしようのない範囲**で表す綴りで、advisory DB 側の約束です。
- */
-const NO_PATCH = "<0.0.0";
 
 /** advisory の URL の末尾に付く GHSA の ID。 */
 const GHSA_ID = /\/(GHSA-[\w-]+)$/;
@@ -88,7 +80,7 @@ export function parseAudit(text: string): Advisory[] {
       severity: raw.severity,
       title: raw.title,
       url: raw.url,
-      patched: raw.patched_versions === NO_PATCH ? undefined : raw.patched_versions,
+      patched: raw.patched_versions ?? undefined,
       paths: (raw.findings ?? []).flatMap((finding) => finding.paths),
     }))
     .sort((a, b) => a.module.localeCompare(b.module));
