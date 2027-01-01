@@ -363,7 +363,7 @@ test("カートに戻す: 別の人がログインした後の古い画面から
     (await backend.report(as)).written.filter((written) => CART_SCREEN.write.test(written));
   const countRemovals = async () =>
     (await backend.report()).written.filter((written) =>
-      /^DELETE \/v1\/carts\/me\/items\//.test(written),
+      written.startsWith("DELETE /v1/carts/me/items/"),
     ).length;
   const openRemoved = async () => {
     await backend.plan({ firstLine: { productId: OTHER_PRODUCT_ID } });
