@@ -246,6 +246,9 @@ make e2e-metadata   # 索引させる設定で build して起動し、公開面
 `Suspense` の fallback（skeleton）を画面として見る。skeleton は landmark も見出しも持たないことが
 多く、**違反が出ない方向へ倒れる**ので、待ち漏れは結果からは判らない。
 
+開いたときにブラウザの側で末尾まで送る枠を持つ画面には、その枠の CSS 選択子を `scrolledToEnd` に書く。
+待つのは撮影だけで、枠が末尾に着くまで待つ。
+
 ## 落ちたときにどれをやるか
 
 **落ち方は 3 つあり、次にやることが違う。**撮り直しが直すのは画素だけで、残る 2 つは撮り直しても
@@ -490,8 +493,8 @@ landmark・`main`・h1（`region` / `landmark-one-main` / `page-has-heading-one`
 
 外してよいのは**開く手段が無い**画面だけである。「まだ書けていない」は理由にならない。
 
-宣言 1 つは、開く画面なら `route` / `name` / `path` に、要るときだけ `signedIn` / `mask` / `settled` を
-添える。開かない route は `route` と `skip`（理由と、その理由が消える撤去条件）を持つ。
+宣言 1 つは、開く画面なら `route` / `name` / `path` に、要るときだけ `signedIn` / `mask` / `settled` /
+`scrolledToEnd` を添える。開かない route は `route` と `skip`（理由と、その理由が消える撤去条件）を持つ。
 
 - **保護された画面は撮れないのではなく、開き方が違うだけである。**session を持たずに開くとログインへ
   送られ、撮れるのはログイン画面になる。`signedIn` に**役割まで**宣言するのは、認証だけでは足りない
