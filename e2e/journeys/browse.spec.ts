@@ -273,18 +273,23 @@ test("問い合わせの会話を上へ遡った後に新着が届いても、�
   let isSubscribing = false;
   let event: string | null = null;
 
-  await page.route("**/api/inquiries/me/stream-ticket", async (route) => {
-    isSubscribing = true;
-    await scrolled;
-    await route.fulfill({
-      json: {
-        url: new URL("/api/stream", page.url()).href,
-        expiresAt: new Date(Date.now() + 600_000).toISOString(),
-      },
-    });
-  });
-  // 応答は 1 回で閉じる。張り直しにも返すと、同じ新着が 2 度届いて、取り直しが始まる。
-  await page.route("**/api/stream?*", async (route) => {
+  // 購読は発券の口と同じ URL へ来させ、method で分ける。発券は POST、購読は GET で届く。
+  await page.route("**/api/inquiries/me/stream-ticket*", async (route) => {
+    const request = route.request();
+
+    if (request.method() === "POST") {
+      isSubscribing = true;
+      await scrolled;
+      await route.fulfill({
+        json: {
+          url: request.url(),
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        },
+      });
+      return;
+    }
+
+    // 応答は 1 回で閉じる。張り直しにも返すと、同じ新着が 2 度届いて、取り直しが始まる。
     if (event === null) return;
     const body = event;
     event = null;
