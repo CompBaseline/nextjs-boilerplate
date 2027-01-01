@@ -347,6 +347,11 @@ export async function holdChecks(page: Page) {
   };
 }
 
+export async function pauseClock(page: Page): Promise<void> {
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 3_000);
+}
+
 /**
  * 定義の画面で、条件をすべて入れて、確認から送る。
  *

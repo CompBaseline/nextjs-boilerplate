@@ -16,6 +16,7 @@ import {
   issue,
   noticeOf,
   openConfirmed,
+  pauseClock,
   RESET_RETRIES,
   test,
   visibleButton,
@@ -153,6 +154,7 @@ test("同じ人がログインし直しても、確かめる間だけ隠れ、�
   await openTyped(page);
   await addressField(page).focus();
   const checks = await holdChecks(page);
+  await pauseClock(page);
 
   try {
     await signInAs("user");
@@ -162,6 +164,7 @@ test("同じ人がログインし直しても、確かめる間だけ隠れ、�
     expect(await typedValues(page)).toBe(1);
   } finally {
     await checks.release();
+    await page.clock.resume();
   }
 
   await expect(addressField(page)).toBeVisible();
@@ -188,6 +191,7 @@ test("開いた確認のダイアログは、確かめる間だけ隠れ、同�
     await expect(dialog).toBeVisible({ timeout: 1_000 });
   }).toPass();
   const checks = await holdChecks(page);
+  await pauseClock(page);
 
   try {
     await signInAs("user");
@@ -196,6 +200,7 @@ test("開いた確認のダイアログは、確かめる間だけ隠れ、同�
     await expect(dialog).toBeHidden();
   } finally {
     await checks.release();
+    await page.clock.resume();
   }
 
   await expect(dialog).toBeVisible();
@@ -507,8 +512,7 @@ for (const { when, isDiscardedFirst } of [
     const cookies = await cookieOf(context);
     const checks = await holdChecks(sender);
     // 確かめる間は、画面の時計を止める。応答の遅さで、アプリの待つ期限を過ぎさせない。
-    await sender.clock.install();
-    await sender.clock.pauseAt(Date.now() + 3_000);
+    await pauseClock(sender);
 
     await signInAs(role, `${subject}-other`);
     await comeBack(sender);
@@ -583,6 +587,7 @@ for (const { where, reopens } of [
     await expect(dialog).toHaveCount(reopens ? 0 : 1);
     const { sent } = await backend.report();
     const checks = await holdChecks(page);
+    await pauseClock(page);
 
     try {
       await signInAs(role);
@@ -592,6 +597,7 @@ for (const { where, reopens } of [
       await expect(terms).toHaveCount(1);
     } finally {
       await checks.release();
+      await page.clock.resume();
     }
     await expect(terms).toBeVisible();
 

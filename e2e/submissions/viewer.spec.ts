@@ -12,6 +12,7 @@ import {
   holdChecks,
   noticeOf,
   openConfirmed,
+  pauseClock,
   test,
   visibleButton,
 } from "./test";
@@ -257,23 +258,26 @@ test("会員情報: 画面の準備ができる前に送って断られた理由
   await expect.poll(() => heldCount).toBeGreaterThan(0);
 
   await signInAs(role, other);
-  try {
-    const [answered] = await Promise.all([
-      page.waitForResponse((response) => {
-        const request = response.request();
+  await actConfirmed(page, async () => {
+    try {
+      const [answered] = await Promise.all([
+        page.waitForResponse((response) => {
+          const request = response.request();
 
-        return request.method() === "POST" && request.isNavigationRequest();
-      }),
-      submit(page),
-    ]);
+          return request.method() === "POST" && request.isNavigationRequest();
+        }),
+        submit(page),
+      ]);
 
-    expect(await answered.text()).toContain(CHANGED);
-    await expect(noticeOf(page, CHANGED)).toBeVisible();
-  } finally {
-    release();
-  }
+      expect(await answered.text()).toContain(CHANGED);
+      await expect(noticeOf(page, CHANGED)).toBeVisible();
+    } finally {
+      release();
+    }
+  });
   const form = page.locator(`main ${FILLED_REGION} form`);
   const checks = await holdChecks(page);
+  await pauseClock(page);
   try {
     await signInAs(role, other);
     await expect(async () => {
@@ -282,6 +286,7 @@ test("会員情報: 画面の準備ができる前に送って断られた理由
     }).toPass();
   } finally {
     await checks.release();
+    await page.clock.resume();
   }
   await expect(form).toBeVisible();
   await expect(page.locator(FILLED_REGION).filter({ has: noticeOf(page, CHANGED) })).toBeVisible();
