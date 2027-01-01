@@ -24,8 +24,9 @@ const openedLayers = new Set<HTMLElement>();
 /** 開いた物を読めるようにした描き先。空になったら、先の面が開いているかを見て戻す。 */
 const unhidden = new Set<Element>();
 
-let openings = 0;
-const openedAt = new WeakMap<Node, number>();
+const outerSurfaces = new WeakSet<Node>();
+const NOT_SURFACE_SELECTOR = ["script", "style", '[data-slot^="consent-banner"]'].join();
+let outerObserver: MutationObserver | null = null;
 
 /**
  * 描き先に、中身のある物が在るかを調べる。内側に置いた別の描き先は数えない。
@@ -41,46 +42,46 @@ function isVacant(node: Node): boolean {
   return watchedLayers.has(node) && [...node.childNodes].every(isVacant);
 }
 
-function watchedFrom(layer: HTMLElement): readonly HTMLElement[] {
-  const places: HTMLElement[] = [];
-  for (let place: HTMLElement | null = layer; place !== null; place = place.parentElement) {
-    if (watchedLayers.has(place)) places.push(place);
-  }
-
-  return places;
-}
-
-function recordOpening(layer: HTMLElement): void {
-  openings += 1;
-  for (const place of watchedFrom(layer)) openedAt.set(place, openings);
-}
-
-function putVacantLast(parent: HTMLElement): void {
+function putVacantLast(parent: Element): void {
   const children = [...parent.children];
   const last = children.findLastIndex(
-    (child) => (watchedLayers.has(child) || watchedLayers.has(parent)) && !isVacant(child),
+    (child) =>
+      (watchedLayers.has(child) || watchedLayers.has(parent) || outerSurfaces.has(child)) &&
+      !isVacant(child),
   );
   children[last]?.after(...children.slice(0, last).filter(isVacant));
 }
 
 function keepVacantLast(layer: HTMLElement): void {
-  putVacantLast(layer);
-  for (const { parentElement } of watchedFrom(layer)) {
-    if (parentElement !== null) putVacantLast(parentElement);
+  for (let place: Element | null = layer; place !== null; place = place.parentElement) {
+    putVacantLast(place);
   }
 }
 
-function returnInOrder(layer: HTMLElement): void {
-  const own = openedAt.get(layer);
-  if (own === undefined) {
-    recordOpening(layer);
-
-    return;
-  }
-  const later = [...(layer.parentElement?.children ?? [])].find(
-    (child) => watchedLayers.has(child) && !isVacant(child) && (openedAt.get(child) ?? 0) > own,
+function isOuterSurface(element: Element): boolean {
+  return (
+    !watchedLayers.has(element) && element.hasChildNodes() && !element.matches(NOT_SURFACE_SELECTOR)
   );
-  later?.before(layer);
+}
+
+function watchOuterSurfaces(): void {
+  if (outerObserver !== null) return;
+  outerObserver = new MutationObserver((records) => {
+    const added = new Set(records.flatMap(({ addedNodes }) => [...addedNodes]));
+    const surfaces = [...document.body.children].filter(
+      (child) => added.has(child) && isOuterSurface(child),
+    );
+    if (surfaces.length === 0) return;
+    for (const surface of surfaces) outerSurfaces.add(surface);
+    putVacantLast(document.body);
+  });
+  outerObserver.observe(document.body, { childList: true });
+}
+
+function stopWatchingOuterSurfaces(): void {
+  if (watchedLayers.size > 0) return;
+  outerObserver?.disconnect();
+  outerObserver = null;
 }
 
 /**
@@ -125,26 +126,23 @@ function hideEmptied(): void {
  */
 export function keepOpenedReadable(layer: HTMLElement): () => void {
   watchedLayers.add(layer);
-  if (!isVacant(layer)) returnInOrder(layer);
-  keepVacantLast(layer);
+  if (!isVacant(layer)) keepVacantLast(layer);
   if (isFilled(layer) && !layer.hasAttribute("aria-hidden")) unhide(layer);
 
   const observer = new MutationObserver((records) => {
     const added = records.flatMap(({ addedNodes }) => [...addedNodes]);
-    if (added.some((node) => !watchedLayers.has(node) && node.hasChildNodes())) {
-      unhide(layer);
-      recordOpening(layer);
-    }
+    if (added.some((node) => !watchedLayers.has(node) && node.hasChildNodes())) unhide(layer);
     if (!isFilled(layer)) openedLayers.delete(layer);
-    if (isVacant(layer)) openedAt.delete(layer);
     hideEmptied();
     keepVacantLast(layer);
   });
   observer.observe(layer, { childList: true });
+  watchOuterSurfaces();
 
   return () => {
     observer.disconnect();
     watchedLayers.delete(layer);
+    stopWatchingOuterSurfaces();
     openedLayers.delete(layer);
     unhidden.delete(layer);
     hideEmptied();

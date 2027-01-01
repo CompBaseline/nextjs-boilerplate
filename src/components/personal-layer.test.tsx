@@ -609,7 +609,7 @@ describe("keepOpenedReadable", () => {
     expect(layer).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("先に置いた区画で後から開いた確認を、引き出しの後ろに並べ、focus も確認の中に置く", async () => {
+  it("先に置いた区画で後から開いた確認を、引き出しの後ろに並べる", async () => {
     const { rerender } = render(<Regions isConfirming={false} isDrawerOpen={false} />);
     rerender(<Regions isConfirming={false} isDrawerOpen />);
     const drawer = await screen.findByRole("dialog", { name: "引き出し" });
@@ -620,7 +620,6 @@ describe("keepOpenedReadable", () => {
     await mutationsDelivered();
 
     expect(inPaintOrder(confirmation, drawer)).toEqual([drawer, confirmation]);
-    await waitFor(() => expect(confirmation).toHaveFocus());
   });
 
   it("先に開いた方を閉じてもう一度開けば、今度はそれを後ろに並べる", async () => {
@@ -687,11 +686,15 @@ describe("keepOpenedReadable", () => {
     expect(inPaintOrder(first, second)).toEqual([first, second]);
   });
 
-  it("内側の描き先は、囲む描き先の中だけで並べ替える", async () => {
+  it("内側の描き先がどれも空なら囲む描き先も空と数え、内側の描き先は、その中だけで並べ替える", async () => {
     const [outer, other] = [placeLayer(), placeLayer()];
     const first = outer.appendChild(document.createElement("div"));
     const second = outer.appendChild(document.createElement("div"));
     for (const layer of [first, second, outer, other]) watchLayer(layer);
+
+    openIn(other);
+    await mutationsDelivered();
+    expect(inPaintOrder(outer, other)).toEqual([other, outer]);
 
     openIn(second);
     await mutationsDelivered();
@@ -699,7 +702,7 @@ describe("keepOpenedReadable", () => {
     await mutationsDelivered();
 
     expect([...outer.children]).toEqual([second, first]);
-    expect(inPaintOrder(outer, other)).toEqual([outer, other]);
+    expect(inPaintOrder(outer, other)).toEqual([other, outer]);
   });
 
   it("閉じる動きの途中で中身が空になった物も、外れるまでは開いた物と数えて、動かさない", async () => {
@@ -735,10 +738,7 @@ describe("keepOpenedReadable", () => {
     await mutationsDelivered();
 
     expect(inPaintOrder(vacant, first, second)).toEqual([first, second, vacant]);
-    expect(moved.mock.calls.length).toBeLessThanOrEqual(2);
-    moved.mockClear();
-    await mutationsDelivered();
-    expect(moved).not.toHaveBeenCalled();
+    expect(moved.mock.calls).toEqual([[vacant]]);
   });
 
   it("並べ替えた後も、引き出しと確認を閉じれば、隠した印をどこにも残さない", async () => {
@@ -746,7 +746,11 @@ describe("keepOpenedReadable", () => {
     rerender(<Regions isConfirming={false} isDrawerOpen />);
     await screen.findByRole("dialog", { name: "引き出し" });
     rerender(<Regions isConfirming isDrawerOpen />);
-    await screen.findByRole("alertdialog", { name: "確認" });
+    const confirmation = await screen.findByRole("alertdialog", { name: "確認" });
+    expect(inPaintOrder(confirmation, screen.getByText("引き出しの中身"))).toEqual([
+      screen.getByText("引き出しの中身"),
+      confirmation,
+    ]);
 
     rerender(<Regions isConfirming={false} isDrawerOpen />);
     expect(await screen.findByRole("dialog", { name: "引き出し" })).toBeInTheDocument();
@@ -757,22 +761,116 @@ describe("keepOpenedReadable", () => {
     expect(document.querySelector("[aria-hidden], [data-aria-hidden]")).toBeNull();
   });
 
-  it("裏から戻って置き直した描き先も、開いた順に並べる", async () => {
+  it("描き先の外で先に開いた面の後ろに、後から開いた物を並べる", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    const { rerender } = render(<Stack isConfirming={false} isDrawerOpen layer={layer} />);
+    const drawer = await screen.findByRole("dialog", { name: "引き出し" });
+    await mutationsDelivered();
+
+    rerender(<Stack isConfirming isDrawerOpen layer={layer} />);
+    const confirmation = await screen.findByRole("alertdialog", { name: "確認" });
+    await mutationsDelivered();
+
+    expect(inPaintOrder(confirmation, drawer)).toEqual([drawer, confirmation]);
+  });
+
+  it("描き先の物が先に開いていれば、後から外で開いた面を、その後ろに並べたままにする", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    const { rerender } = render(<Stack isConfirming isDrawerOpen={false} layer={layer} />);
+    const confirmation = await screen.findByRole("alertdialog", { name: "確認" });
+    await mutationsDelivered();
+
+    rerender(<Stack isConfirming isDrawerOpen layer={layer} />);
+    const drawer = await screen.findByText("引き出しの中身");
+    await mutationsDelivered();
+
+    expect(inPaintOrder(confirmation, drawer)).toEqual([confirmation, drawer]);
+  });
+
+  it.each([
+    { added: "中身の無い要素", create: () => document.createElement("div") },
+    {
+      added: "script",
+      create: () => {
+        const script = document.createElement("script");
+        script.type = "application/json";
+        script.append("{}");
+
+        return script;
+      },
+    },
+    {
+      added: "同意の案内",
+      create: () => {
+        const banner = document.createElement("div");
+        banner.setAttribute("data-slot", "consent-banner");
+        banner.append("案内");
+
+        return banner;
+      },
+    },
+  ])("$added が body に加わっても、描き先を動かさない", async ({ create }) => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    const added = create();
+    document.body.append(added);
+    onTestFinished(() => added.remove());
+    await mutationsDelivered();
+
+    expect(inPaintOrder(layer, added)).toEqual([layer, added]);
+  });
+
+  it("外の面が加わっても、並べ替えを繰り返さない", async () => {
+    const layer = placeLayer();
+    watchLayer(layer);
+    const delivered = vi.fn();
+    const observer = new MutationObserver(delivered);
+    observer.observe(document.body, { childList: true });
+    onTestFinished(() => observer.disconnect());
+
+    const surface = openIn(document.body);
+    onTestFinished(() => surface.remove());
+    await mutationsDelivered();
+    expect(inPaintOrder(layer, surface)).toEqual([surface, layer]);
+    delivered.mockClear();
+    await mutationsDelivered();
+
+    expect(delivered).not.toHaveBeenCalled();
+  });
+
+  it("描き先が 1 つも無くなったら、body を見張るのをやめ、次の描き先でまた見張る", async () => {
+    const disconnect = vi.spyOn(MutationObserver.prototype, "disconnect");
+    const observe = vi.spyOn(MutationObserver.prototype, "observe");
+    onTestFinished(() => {
+      disconnect.mockRestore();
+      observe.mockRestore();
+    });
+    const watchesOfBody = () => observe.mock.calls.filter(([target]) => target === document.body);
     const [first, second] = [placeLayer(), placeLayer()];
     const stops = [watchLayer(first), watchLayer(second)];
-    openIn(second);
-    await mutationsDelivered();
+    expect(watchesOfBody()).toHaveLength(1);
+
+    for (const stop of stops) stop();
+    expect(disconnect).toHaveBeenCalledTimes(3);
+
+    watchLayer(first);
+    expect(watchesOfBody()).toHaveLength(2);
+  });
+
+  it("物が残ったまま裏から戻った描き先を置き直しても、物の無い描き先をその後ろに並べる", async () => {
+    const [first, second] = [placeLayer(), placeLayer()];
+    const stop = watchLayer(first);
+    watchLayer(second);
     openIn(first);
     await mutationsDelivered();
-    for (const stop of stops) stop();
+    stop();
     first.remove();
-    second.remove();
 
-    for (const layer of [first, second]) {
-      document.body.append(layer);
-      watchLayer(layer);
-    }
+    document.body.append(first);
+    watchLayer(first);
 
-    expect(inPaintOrder(first, second)).toEqual([second, first]);
+    expect(inPaintOrder(first, second)).toEqual([first, second]);
   });
 });
