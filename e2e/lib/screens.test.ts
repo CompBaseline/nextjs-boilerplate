@@ -90,8 +90,19 @@ describe("resolveScreens", () => {
     expect(resolveScreens(["/"], withSettled)[0]?.settled).toBe('[data-slot="quote"]');
   });
 
-  it("目印を持たない画面は、待たずに撮る側へ渡る", () => {
-    expect(resolveScreens(["/", "/_global-error"], declarations)[0]?.settled).toBeUndefined();
+  it("末尾まで送る枠の宣言を、撮る側まで運ぶ", () => {
+    const withScroller: readonly ScreenDeclaration[] = [
+      { route: "/", name: "home", path: "/", scrolledToEnd: '[data-slot="viewport"]' },
+    ];
+
+    expect(resolveScreens(["/"], withScroller)[0]?.scrolledToEnd).toBe('[data-slot="viewport"]');
+  });
+
+  it("目印も末尾まで送る枠も持たない画面は、待たずに撮る側へ渡る", () => {
+    const [home] = resolveScreens(["/", "/_global-error"], declarations);
+
+    expect(home?.settled).toBeUndefined();
+    expect(home?.scrolledToEnd).toBeUndefined();
   });
 
   it("動的な区間を宣言された URL へ置き換える", () => {

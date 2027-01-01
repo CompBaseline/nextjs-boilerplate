@@ -76,6 +76,7 @@ export type Screen = {
    * 同じ URL で別の面が出うる画面では、目当ての面にしか無い要素を選びます。
    */
   readonly settled?: string;
+  readonly scrolledToEnd?: string;
 };
 
 /** route 1 つに対する宣言。開くか、開かない理由を持つ。 */
@@ -89,6 +90,7 @@ export type ScreenDeclaration =
       readonly mask?: readonly string[];
       /** 撮る前に現れているべき要素の CSS 選択子（{@link Screen.settled}）。 */
       readonly settled?: string;
+      readonly scrolledToEnd?: string;
     }
   | {
       readonly route: string;
@@ -133,7 +135,13 @@ export const SCREENS: readonly ScreenDeclaration[] = [
   },
   { route: "/mypage", name: "mypage", path: "/mypage", signedIn: "user" },
   { route: "/mypage/edit", name: "profile-edit", path: "/mypage/edit", signedIn: "user" },
-  { route: "/mypage/inquiry", name: "inquiry", path: "/mypage/inquiry", signedIn: "user" },
+  {
+    route: "/mypage/inquiry",
+    name: "inquiry",
+    path: "/mypage/inquiry",
+    signedIn: "user",
+    scrolledToEnd: '[data-slot="message-scroller-viewport"]',
+  },
   { route: "/mypage/coupons", name: "coupons", path: "/mypage/coupons", signedIn: "user" },
   {
     route: "/onboarding",
@@ -221,6 +229,7 @@ export const SCREENS: readonly ScreenDeclaration[] = [
     name: "admin-inquiry-detail",
     path: "/admin/inquiries/0195f0c2-0000-7000-9000-000000000001",
     signedIn: "admin",
+    scrolledToEnd: '[data-slot="message-scroller-viewport"]',
   },
   // sample:end
   { route: "/login", name: "login", path: "/login" },
@@ -302,13 +311,14 @@ export function resolveScreens(
 
   const screens = declarations
     .filter((entry): entry is Extract<ScreenDeclaration, { name: string }> => "name" in entry)
-    .map(({ route, name, path, signedIn, mask, settled }) => ({
+    .map(({ route, name, path, signedIn, mask, settled, scrolledToEnd }) => ({
       route,
       name,
       path,
       signedIn,
       mask,
       settled,
+      scrolledToEnd,
     }));
 
   const malformed = screens.filter((screen) => !SCREEN_NAME.test(screen.name));
