@@ -5,6 +5,7 @@ import { PRIMITIVE_TOKEN, SEMANTIC_TOKEN } from "@/model/generated/design-token"
 import { cn } from "./cn";
 
 describe("cn", () => {
+  // ----- 正常系 -----
   it("条件付きの class 名を連結する", () => {
     expect(cn("flex", false, undefined, "items-center")).toBe("flex items-center");
   });
@@ -37,10 +38,18 @@ describe("cn", () => {
     ["shadow-panel", "shadow-none"],
     ["shadow-sm", "shadow-glow-primary"],
     ["text-shadow-glow", "text-shadow-none"],
+    ["blur-panel", "blur-none"],
     ["backdrop-blur-panel", "backdrop-blur-none"],
   ])("影とぼかしは、token の名前でも最後の指定だけを残す: %s, %s", (former, latter) => {
     expect(cn(former, latter)).toBe(latter);
   });
+
+  it.each(["shadow-glow-primary shadow-primary", "text-shadow-glow text-shadow-primary"])(
+    "影と影の色は、両方残す: %s",
+    (classNames) => {
+      expect(cn(classNames)).toBe(classNames);
+    },
+  );
 
   it.each([
     ...[...PRIMITIVE_TOKEN["font-weight"], ...SEMANTIC_TOKEN["font-weight"]].map((name) => [

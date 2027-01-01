@@ -2,8 +2,8 @@ import { type ClassValue, clsx } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
 const mergeClassNames = extendTailwindMerge({
-  // 既定は、後ろに `text-*` があると前の `leading-*` を消す。Tailwind v4 の文字の大きさは先に置いた
-  // 行の高さを保つので、CSS の側に合わせて残す。
+  // 既定は、後ろに文字の大きさがあると前の `leading-*` を消す。Tailwind v4 の文字の大きさは先に
+  // 置いた行の高さを保つので、CSS の側に合わせて残す。
   override: { conflictingClassGroups: { "font-size": [] } },
   extend: {
     theme: {
