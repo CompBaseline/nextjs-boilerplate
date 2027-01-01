@@ -266,13 +266,23 @@ describe("readWindowObservation", () => {
       timestamp: stamp,
       message: { content: [{ type: "text", text: "[Request interrupted by user]" }] },
     });
+    const call = JSON.stringify({
+      type: "response_item",
+      timestamp: stamp,
+      payload: { type: "function_call", call_id: "shell-1", name: "exec_command" },
+    });
     const failure = JSON.stringify({
       type: "response_item",
       timestamp: stamp,
-      payload: { type: "function_call_output", is_error: true },
+      payload: {
+        type: "function_call_output",
+        call_id: "shell-1",
+        exit_code: 2,
+        output: "手元だけの出力",
+      },
     });
     writeFileSync(claude.transcriptPath, `${claudeLine(root)}\n${interrupt}`);
-    writeFileSync(codex.transcriptPath, `${codexLines(root)}\n${failure}`);
+    writeFileSync(codex.transcriptPath, `${codexLines(root)}\n${call}\n${failure}`);
     for (const [name, client, source] of [
       ["claude", "claude", claude],
       ["codex", "codex", codex],
@@ -345,7 +355,12 @@ esac
       "w60-legacy",
     ]);
     expect(observations[0]).toMatchObject({ interrupts: 1 });
-    expect(observations[1]).toMatchObject({ toolFailures: 1 });
+    expect(observations[1]).toMatchObject({
+      toolFailures: 1,
+      toolFailureBreakdown: [{ tool: "shell", reason: "exit", count: 1 }],
+    });
+    expect(dryRun).toContain("道具の失敗の内訳: shell / exit 1 回");
+    expect(dryRun).not.toContain("手元だけの出力");
     expect(dryRun).toContain("段階打刻なし・観測不足 1 件");
     for (const observation of observations) {
       if (observation === undefined) throw new Error("観測を読み戻せません");

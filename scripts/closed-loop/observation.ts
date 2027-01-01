@@ -7,6 +7,7 @@
 // 食い違いようがない。
 
 import { markAt, toPhases, type WindowMarks } from "./phases.js";
+import { parseToolFailures, type ToolFailure } from "./tool-failures.js";
 import type { TranscriptCounts } from "./transcript.js";
 
 type ObservedPhase = {
@@ -33,6 +34,7 @@ export type Observation = {
   readonly humanPrompts?: number;
   readonly toolCalls?: number;
   readonly toolFailures?: number;
+  readonly toolFailureBreakdown?: readonly ToolFailure[];
   readonly interrupts?: number;
   /** このリポジトリが宣言するスキルの呼び出し回数 */
   readonly skills?: Readonly<Record<string, number>>;
@@ -78,6 +80,9 @@ export function toObservation(
           humanPrompts: counts.humanPrompts,
           toolCalls: totalToolCalls(counts),
           toolFailures: counts.toolErrors,
+          ...(counts.toolFailureBreakdown === undefined
+            ? {}
+            : { toolFailureBreakdown: counts.toolFailureBreakdown }),
           interrupts: counts.interruptions,
         }),
   };
@@ -118,6 +123,10 @@ export function renderObservation(observation: Observation): string {
     if (value !== undefined) {
       lines.push(`${key}: ${value}`);
     }
+  }
+
+  if (observation.toolFailureBreakdown !== undefined) {
+    lines.push("toolFailureBreakdown: " + JSON.stringify(observation.toolFailureBreakdown));
   }
 
   if (observation.phases.length > 0) {
@@ -276,6 +285,9 @@ export function parseObservation(body: string): Observation | undefined {
     return undefined;
   }
 
+  const toolFailures = numberOf(scalars.get("toolFailures"));
+  const toolFailureBreakdown = parseToolFailures(scalars.get("toolFailureBreakdown"), toolFailures);
+
   return {
     windowId,
     ...(scalars.get("client") === "codex" ? { client: "codex" } : {}),
@@ -285,7 +297,8 @@ export function parseObservation(body: string): Observation | undefined {
     ...defined("pr", numberOf(scalars.get("pr"))),
     ...defined("humanPrompts", numberOf(scalars.get("humanPrompts"))),
     ...defined("toolCalls", numberOf(scalars.get("toolCalls"))),
-    ...defined("toolFailures", numberOf(scalars.get("toolFailures"))),
+    ...defined("toolFailures", toolFailures),
+    ...(toolFailureBreakdown === undefined ? {} : { toolFailureBreakdown }),
     ...defined("interrupts", numberOf(scalars.get("interrupts"))),
   };
 }
