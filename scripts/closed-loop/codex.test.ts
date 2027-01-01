@@ -124,6 +124,7 @@ describe("countCodexEvents", () => {
       humanPrompts: 1,
       toolCalls: 2,
       toolFailures: 2,
+      toolFailureBreakdown: [{ tool: "unknown", reason: "unknown", count: 2 }],
       interrupts: 1,
     });
   });
@@ -138,6 +139,39 @@ describe("countCodexEvents", () => {
     ].join("\n");
 
     expect(countCodexEvents(transcript, window)?.humanPrompts).toBe(1);
+  });
+
+  it("結果の呼び出し ID と明示された原因で失敗を分類する", () => {
+    const transcript = [
+      header,
+      line("response_item", { type: "function_call", call_id: "a", name: "exec_command" }),
+      line("response_item", { type: "custom_tool_call", call_id: "b", name: "apply_patch" }),
+      line("response_item", { type: "custom_tool_call_output", call_id: "b", is_error: true }),
+      line("response_item", {
+        type: "function_call_output",
+        call_id: "a",
+        exit_code: 2,
+      }),
+      line(
+        "response_item",
+        { type: "function_call", call_id: "outside", name: "exec_command" },
+        "1970-01-01T00:00:59.999Z",
+      ),
+      line("response_item", {
+        type: "function_call_output",
+        call_id: "outside",
+        error_code: "TIMEOUT",
+      }),
+    ].join("\n");
+    expect(countCodexEvents(transcript, window)).toMatchObject({
+      toolCalls: 2,
+      toolFailures: 3,
+      toolFailureBreakdown: [
+        { tool: "edit", reason: "unknown", count: 1 },
+        { tool: "shell", reason: "exit", count: 1 },
+        { tool: "unknown", reason: "timeout", count: 1 },
+      ],
+    });
   });
 
   it("成否が見えない場合は失敗を未計測のままにする", () => {

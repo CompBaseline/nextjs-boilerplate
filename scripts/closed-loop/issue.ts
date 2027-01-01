@@ -203,6 +203,9 @@ export function renderIssueBody(
       ? [`- 人の発話: ${observation.humanPrompts} 回`]
       : []),
     ...toolCounts,
+    ...(observation.toolFailureBreakdown ?? []).map(
+      ({ tool, reason, count }) => `- 道具の失敗の内訳: ${tool} / ${reason} ${count} 回`,
+    ),
     ...(skills === "" ? [] : [`- スキル: ${skills}`]),
     "",
     "## 所見",

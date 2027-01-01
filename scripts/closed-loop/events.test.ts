@@ -78,6 +78,60 @@ describe("parseLine", () => {
     expect(events).toContainEqual({ at: EPOCH, kind: "tool_result", ok: false });
   });
 
+  it("呼び出しと結果の ID と明示された原因を読み、結果本文を持ち出さない", () => {
+    const calls = parseLine(
+      line({
+        type: "assistant",
+        timestamp: AT,
+        message: { content: [{ type: "tool_use", id: "run-1", name: "Bash" }] },
+      }),
+    );
+    const results = parseLine(
+      line({
+        type: "user",
+        timestamp: AT,
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "run-1",
+              error_code: "TIMEOUT",
+              exit_code: 4,
+              content: "手元だけの出力",
+            },
+          ],
+        },
+      }),
+    );
+    expect(calls).toContainEqual({ at: EPOCH, kind: "tool_use", name: "Bash", callId: "run-1" });
+    expect(results).toContainEqual({
+      at: EPOCH,
+      kind: "tool_result",
+      ok: false,
+      callId: "run-1",
+      errorCode: "TIMEOUT",
+      exitCode: 4,
+    });
+    expect(JSON.stringify(results)).not.toContain("手元だけの出力");
+  });
+
+  it("Claude の結果に非ゼロ終了コードだけがあれば失敗として読む", () => {
+    const events = parseLine(
+      line({
+        type: "user",
+        timestamp: AT,
+        message: { content: [{ type: "tool_result", tool_use_id: "run-2", exit_code: 4 }] },
+      }),
+    );
+    expect(events).toContainEqual({
+      at: EPOCH,
+      kind: "tool_result",
+      ok: false,
+      callId: "run-2",
+      exitCode: 4,
+    });
+  });
+
   it("中断を出す", () => {
     const events = parseLine(
       line({

@@ -111,6 +111,17 @@ describe("parseObservation", () => {
     expect(parseObservation(body)).toEqual(observation);
   });
 
+  it("失敗の内訳がある観測を同じ内訳で読み戻す", () => {
+    const observation = toObservation(WINDOW, {
+      ...COUNTS,
+      toolFailureBreakdown: [{ tool: "mcp", reason: "permission", count: 1 }],
+    });
+    expect(observation.toolFailureBreakdown).toEqual([
+      { tool: "mcp", reason: "permission", count: 1 },
+    ]);
+    expect(parseObservation(renderObservation(observation))).toEqual(observation);
+  });
+
   it("観測できなかった項目を 0 にしない", () => {
     const observation = toObservation(WINDOW, undefined);
 

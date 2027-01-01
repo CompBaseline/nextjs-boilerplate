@@ -7,6 +7,7 @@
 // ここが出すのは**数**だけで、解釈はしない。「何が難しかったか」は数からは出ない。
 
 import type { Event } from "./events.js";
+import { recordToolFailure, type ToolFailure } from "./tool-failures.js";
 
 /**
  * 作業ツリーのパスから、その記録の置き場の名前を導く。
@@ -31,6 +32,7 @@ export type TranscriptCounts = {
   readonly tools: Readonly<Record<string, number>>;
   /** 道具が失敗を返した回数 */
   readonly toolErrors: number;
+  readonly toolFailureBreakdown?: readonly ToolFailure[];
   /** 人が実行を中断した回数 */
   readonly interruptions: number;
   /** 人の発話の数。何を人の発話とするかは events.ts が決める */
@@ -97,10 +99,25 @@ function spanOf(events: readonly Event[]): {
  * @returns 数えた事実
  */
 export function countEvents(events: readonly Event[]): TranscriptCounts {
+  const calls = new Map<string, string>();
+  const failures = new Map<string, ToolFailure>();
+  let toolErrors = 0;
+  for (const event of events) {
+    if (event.kind === "tool_use" && event.callId !== undefined && event.name !== undefined) {
+      calls.set(event.callId, event.name);
+    }
+    if (event.kind === "tool_result" && event.ok === false) {
+      toolErrors += 1;
+      const name = event.callId === undefined ? undefined : calls.get(event.callId);
+      recordToolFailure(failures, name, event.errorCode, event.exitCode);
+    }
+  }
+
   return {
     commands: countNames(events, "command"),
     tools: countNames(events, "tool_use"),
-    toolErrors: events.filter((event) => event.kind === "tool_result" && event.ok === false).length,
+    toolErrors,
+    ...(failures.size === 0 ? {} : { toolFailureBreakdown: [...failures.values()] }),
     interruptions: events.filter((event) => event.kind === "interrupt").length,
     humanPrompts: events.filter((event) => event.kind === "prompt").length,
     ...spanOf(events),
