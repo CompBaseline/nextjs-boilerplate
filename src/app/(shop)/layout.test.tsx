@@ -135,6 +135,11 @@ async function failThenSignIn(viewer: string) {
   };
 }
 
+/** 器がまだ覚えている失敗の商品名。引き出しが出ているかに関わらず読める。 */
+function rememberedFailure(): HTMLElement | null {
+  return screen.queryByText("ワイヤレスイヤホン", { selector: "output" });
+}
+
 /** 引き出しの中の失敗が、見えなくしてあるか。 */
 function isFailureHidden(): boolean {
   return screen.getByText(FAILURE_IN_DRAWER).closest('[data-personal="hidden"]') !== null;
@@ -208,7 +213,8 @@ describe("ShopLayout", () => {
 
   it("別の人に替わってカートごと捨てた後、その人のカートを描いても、前の人の失敗は見せずに捨てる", async () => {
     const redrawCart = await failThenSignIn(OTHER_PERSON.reference);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument();
+    expect(rememberedFailure()).toBeInTheDocument();
     const { promise, resolve } = Promise.withResolvers<void>();
     login.answered = promise;
 
@@ -218,6 +224,7 @@ describe("ShopLayout", () => {
 
     expect(screen.getByRole("dialog", { name: "カート" })).toBeVisible();
     expect(screen.queryByText(FAILURE_IN_DRAWER)).not.toBeInTheDocument();
+    expect(rememberedFailure()).not.toBeInTheDocument();
   });
 
   it("同じ人がログインし直したなら、カートを描き直しても、失敗を見せ続ける", async () => {
