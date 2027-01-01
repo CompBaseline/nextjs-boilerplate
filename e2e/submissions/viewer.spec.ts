@@ -138,14 +138,18 @@ async function expectAdditionKept(
     .filter({ visible: true });
   await expect(cartToggle).toHaveCount(1);
   const checks = await holdChecks(page);
+  await pauseClock(page);
 
   try {
     await submit(page);
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(cartToggle).toHaveCount(0);
     await expect(addition).toBeVisible();
+    await checks.release();
+    await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
   } finally {
-    checks.release();
+    await checks.release();
+    await page.clock.resume();
   }
 
   await expect(noticeOf(page, CHANGED)).toBeVisible();
