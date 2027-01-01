@@ -1,3 +1,6 @@
+import type { Page } from "@playwright/test";
+
+import { SHOT_ENGINE } from "../lib/browsers";
 import { expect, test } from "../lib/test";
 import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 
@@ -140,4 +143,108 @@ test("読み足しても終わりが見えたままの高い画面では、送�
   expect(cursors.length).toBeGreaterThan(1);
   await expect(page.locator(`main a[href="/purchases/${codes.at(-1)}"]`)).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+/** 問い合わせの会話が、枠に収まらない画面の大きさ。 */
+const SHORT_VIEWPORT = { width: 1280, height: 520 };
+
+/**
+ * 問い合わせの会話の枠が、どこを映しているかを読む。
+ *
+ * @param page - 対象のページ
+ * @returns いまの位置と、一番下の位置
+ */
+function readConversationPlace(page: Page): Promise<{ top: number; bottom: number }> {
+  return page
+    .getByRole("region", { name: "サポートとのやり取り" })
+    .evaluate(({ clientHeight, scrollHeight, scrollTop }) => ({
+      top: scrollTop,
+      bottom: scrollHeight - clientHeight,
+    }));
+}
+
+test("問い合わせの会話は、画面がつながる前から一番下を映す", async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== SHOT_ENGINE, "最初の位置の指定を持つのは Chromium だけ");
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  // 同じ場所の CSS まで止めると、待機表示が中身へ替わらない。
+  await page.route("**/_next/static/chunks/**/*.js*", async (route) => {
+    await released;
+    await route.fallback();
+  });
+  await signIn();
+  await page.setViewportSize(SHORT_VIEWPORT);
+
+  try {
+    await page.goto("/mypage/inquiry", { waitUntil: "commit" });
+    await expect(page.getByRole("region", { name: "サポートとのやり取り" })).toBeVisible();
+
+    const { top, bottom } = await readConversationPlace(page);
+    expect(bottom).toBeGreaterThan(0);
+    expect(top).toBe(bottom);
+  } finally {
+    release();
+  }
+
+  await page.waitForLoadState("load");
+});
+
+test("問い合わせの会話を上へ遡った後に新着が届いても、読んでいる所は動かない", async ({
+  page,
+  signIn,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== SHOT_ENGINE, "最初の位置の指定を持つのは Chromium だけ");
+  const arrival = "遡った後に届いた新着";
+  const conversation = page.getByRole("region", { name: "サポートとのやり取り" });
+  const { promise: scrolled, resolve: letArrive } = Promise.withResolvers<void>();
+  let isSubscribing = false;
+  let event = "";
+
+  await page.route("**/api/inquiries/me/stream-ticket", async (route) => {
+    isSubscribing = true;
+    await scrolled;
+    await route.fulfill({
+      json: {
+        url: new URL("/api/stream", page.url()).href,
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      },
+    });
+  });
+  await page.route("**/api/stream?*", (route) =>
+    route.fulfill({ contentType: "text/event-stream", body: event }),
+  );
+  await signIn();
+  await page.setViewportSize(SHORT_VIEWPORT);
+  await page.goto("/mypage/inquiry");
+  await expect.poll(() => isSubscribing).toBe(true);
+
+  const opened = await readConversationPlace(page);
+  expect(opened.top).toBe(opened.bottom);
+  await conversation.hover();
+  await page.mouse.wheel(0, -60);
+  await expect.poll(async () => (await readConversationPlace(page)).top).toBe(opened.top - 60);
+
+  const sequence = (await conversation.locator("[data-scroll-anchor]").count()) + 1;
+  const now = new Date().toISOString();
+  event = `data: ${JSON.stringify({
+    eventId: "arrival",
+    streamId: "inquiry",
+    sequence: String(sequence),
+    type: "inquiry.message.created.v1",
+    occurredAt: now,
+    schemaVersion: 1,
+    payload: {
+      messageId: "arrival",
+      inquiryId: "0195f0c2-0000-7000-9000-000000000001",
+      author: { kind: "operator" },
+      body: arrival,
+      sequence,
+      createdAt: now,
+    },
+  })}\n\n`;
+  letArrive();
+
+  await expect(conversation.getByText(arrival)).toBeAttached();
+  const arrived = await readConversationPlace(page);
+  expect(arrived.bottom).toBeGreaterThan(opened.bottom);
+  expect(arrived.top).toBe(opened.top - 60);
 });
