@@ -148,7 +148,6 @@ test("読み足しても終わりが見えたままの高い画面では、送�
 /** 問い合わせの会話が、枠に収まらない画面の大きさ。 */
 const SHORT_VIEWPORT = { width: 1280, height: 520 };
 
-/** 問い合わせの会話を、上へ遡る量。 */
 const SCROLLED_UP_PX = 60;
 
 /**
@@ -229,8 +228,6 @@ test("問い合わせの会話を上へ遡った後に新着が届いても、�
 
   const opened = await readConversationPlace(page);
   expect(opened.bottom - opened.top).toBeLessThan(1);
-  // 端まで遡ると、動かなかったことと、端で止まったことを見分けられない。
-  expect(opened.top).toBeGreaterThan(SCROLLED_UP_PX);
   await conversation.hover();
   await page.mouse.wheel(0, -SCROLLED_UP_PX);
   await expect
@@ -238,6 +235,8 @@ test("問い合わせの会話を上へ遡った後に新着が届いても、�
     .toBe(SCROLLED_UP_PX);
   await expect(page.getByRole("button", { name: "最新へ移動" })).toBeVisible();
   const reading = await readConversationPlace(page);
+  // 端まで遡ると、動かなかったことと、端で止まったことを見分けられない。
+  expect(reading.top).toBeGreaterThan(1);
 
   const sequence = (await conversation.locator("[data-scroll-anchor]").count()) + 1;
   const now = new Date().toISOString();
