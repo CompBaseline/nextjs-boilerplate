@@ -56,8 +56,8 @@ function isolatedMarks() {
       run("sh", [script, ...options], {
         env: { ...env, CODEX_THREAD_ID: "worker-test" },
       }),
-    direct: (name: string, ids: Record<string, string> = {}) =>
-      run("sh", [script, name], { env: { ...env, ...ids } }),
+    direct: (name: string, ids: Record<string, string> = {}, args: readonly string[] = []) =>
+      run("sh", [script, name, ...args], { env: { ...env, ...ids } }),
     hook: (event: string, session: string, trigger = "manual") => {
       const payload = {
         session_id: session,
@@ -134,6 +134,54 @@ describe("toEpochs", () => {
 });
 
 describe("collectWindows", () => {
+  it("閉じた窓の対象を解除しても、新しい窓を開かない", async () => {
+    const fixture = isolatedMarks();
+    await fixture.worker(["--phase-target", "issue", "21"]);
+    await fixture.worker(["closedAt"]);
+    await fixture.worker(["--phase-target", "none"]);
+    expect(fixture.windows()).toHaveLength(1);
+    expect(fixture.windows()[0]?.marks.closedAt).toEqual([expect.any(Number)]);
+  });
+
+  it("セッションが不明なら対象設定は失敗として返す", async () => {
+    const fixture = isolatedMarks();
+    await fixture.worker(["--phase-target", "issue", "21"]);
+    await expect(
+      fixture.direct("--phase-target", { CLOSED_LOOP_CODEX: "1" }, ["issue", "42"]),
+    ).rejects.toMatchObject({ code: 1 });
+    await fixture.worker(["commitAt"]);
+    expect(fixture.windows()[0]?.phaseTargets).toEqual({
+      "issue:21": { commitAt: [expect.any(Number)] },
+    });
+  });
+
+  it("同じ開発窓で対象を切り替えた場合も、打刻ごとの対象を保持する", async () => {
+    const fixture = isolatedMarks();
+    await fixture.worker(["--phase-target", "issue", "21"]);
+    await fixture.worker(["implStartedAt"]);
+    await fixture.worker(["--phase-target", "pr", "42"]);
+    await fixture.worker(["commitAt"]);
+    await fixture.worker(["--phase-target", "none"]);
+    await fixture.worker(["reviewStartedAt"]);
+
+    const [window] = fixture.windows();
+    expect(window?.marks).toMatchObject({
+      implStartedAt: [expect.any(Number)],
+      commitAt: [expect.any(Number)],
+      reviewStartedAt: [expect.any(Number)],
+    });
+    expect(window?.phaseTargets).toEqual({
+      "issue:21": { implStartedAt: window?.marks.implStartedAt },
+      "pr:42": { commitAt: window?.marks.commitAt },
+    });
+    const list = await fixture.worker(["--list"]);
+    expect(list.stdout).toMatch(/^commitAt \d+$/m);
+    expect(list.stdout).not.toContain("pr:42");
+    await expect(fixture.worker(["--phase-target", "issue", "01"])).rejects.toMatchObject({
+      code: 2,
+    });
+  });
+
   it("共通ディレクトリに置いた担当窓の読み取り元を元の作業ツリーへ戻す", () => {
     expect(
       collectWindows(

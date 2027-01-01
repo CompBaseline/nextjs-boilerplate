@@ -79,6 +79,7 @@ export function collectWindows(
     .flatMap((root) =>
       reader.listWindowIds(root).map((id) => {
         const marks: Record<string, readonly number[]> = {};
+        const phaseTargets = new Map<string, Record<string, number[]>>();
 
         for (const name of MARK_ORDER) {
           const raw = reader.readMark(root, id, name);
@@ -92,6 +93,18 @@ export function collectWindows(
           if (epochs.length > 0) {
             marks[name] = epochs;
           }
+          for (const line of raw.split("\n")) {
+            const epochAndTarget = /^(\d+) ((?:issue|pr):[1-9][0-9]{0,9})$/.exec(line.trim());
+            const epoch = epochAndTarget?.[1];
+            const target = epochAndTarget?.[2];
+            if (epoch === undefined || target === undefined) continue;
+
+            const targetMarks = phaseTargets.get(target) ?? {};
+            const targetEpochs = targetMarks[name] ?? [];
+            targetEpochs.push(Number(epoch));
+            targetMarks[name] = targetEpochs;
+            phaseTargets.set(target, targetMarks);
+          }
         }
 
         const workerRoot = reader.readMark(root, id, "worker-root")?.trimEnd();
@@ -102,7 +115,12 @@ export function collectWindows(
                 note: reader.readMark(root, id, "worker-note"),
                 pr: toEpochs(reader.readMark(root, id, "worker-pr") ?? "")[0] ?? null,
               };
-        const window = { id, marks, ...(worker === undefined ? {} : { worker }) };
+        const window = {
+          id,
+          marks,
+          ...(phaseTargets.size === 0 ? {} : { phaseTargets: Object.fromEntries(phaseTargets) }),
+          ...(worker === undefined ? {} : { worker }),
+        };
         const codex = reader.readMark(root, id, "codex");
         const client = codex === null ? "claude" : "codex";
         const source = codex ?? reader.readMark(root, id, client);

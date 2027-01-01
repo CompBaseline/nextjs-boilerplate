@@ -13,6 +13,7 @@ type ObservedPhase = {
   readonly from: string;
   readonly to: string;
   readonly sec: number;
+  readonly target?: string;
 };
 
 /**
@@ -69,6 +70,7 @@ export function toObservation(
       from: phase.from,
       to: phase.to,
       sec: phase.seconds,
+      ...(phase.target === undefined ? {} : { target: phase.target }),
     })),
     ...(counts === undefined
       ? {}
@@ -122,7 +124,9 @@ export function renderObservation(observation: Observation): string {
     lines.push("phases:");
 
     for (const phase of observation.phases) {
-      lines.push(`  - from: ${phase.from}`, `    to: ${phase.to}`, `    sec: ${phase.sec}`);
+      lines.push(`  - from: ${phase.from}`, `    to: ${phase.to}`);
+      if (phase.target !== undefined) lines.push(`    target: ${phase.target}`);
+      lines.push(`    sec: ${phase.sec}`);
     }
   }
 
@@ -151,7 +155,7 @@ function numberOf(raw: string | undefined): number | undefined {
  * 段の内側の行（`to:` / `sec:`）を読み、揃った段があればそれも返す。
  *
  * @remarks
- * 段は 3 行で 1 つになるので、読んだ行だけでは「まだ途中」か「揃った」かが決まりません。
+ * 対象を持つ区間では、確定に使う `sec:` より先に `target:` を読みます。
  *
  * @param phase - 読みかけの段
  * @param line - 区画の 1 行
@@ -161,17 +165,35 @@ function readPhaseLine(
   phase: Partial<ObservedPhase>,
   line: string,
 ): { readonly phase: Partial<ObservedPhase>; readonly done: ObservedPhase | null } | null {
-  const nested = /^\s+(to|sec):(.*)$/.exec(line);
+  const nested = /^\s+(to|sec|target):(.*)$/.exec(line);
   const value = nested?.[2]?.trim();
 
-  if (nested === null || !value) {
+  if (nested === null) {
     return null;
   }
+
+  if (nested[1] === "target") {
+    return {
+      phase:
+        value && /^(?:issue|pr):[1-9][0-9]{0,9}$/.test(value) ? { ...phase, target: value } : {},
+      done: null,
+    };
+  }
+
+  if (!value) return null;
 
   const next = nested[1] === "to" ? { ...phase, to: value } : { ...phase, sec: numberOf(value) };
 
   return next.from !== undefined && next.to !== undefined && next.sec !== undefined
-    ? { phase: {}, done: { from: next.from, to: next.to, sec: next.sec } }
+    ? {
+        phase: {},
+        done: {
+          from: next.from,
+          to: next.to,
+          sec: next.sec,
+          ...(next.target === undefined ? {} : { target: next.target }),
+        },
+      }
     : { phase: next, done: null };
 }
 

@@ -92,7 +92,14 @@ function gapNote(gap: ReadingGap): readonly string[] {
  * @param phases - 段の区間
  * @returns 表の行、または区間なしの 1 行
  */
-function phaseLines(phases: readonly { from: string; to: string; seconds: number }[]): string[] {
+function phaseLines(
+  phases: readonly {
+    from: string;
+    to: string;
+    seconds: number;
+    target?: string;
+  }[],
+): string[] {
   if (phases.length === 0) {
     return ["区間なし（打刻が 1 つ以下）"];
   }
@@ -100,7 +107,14 @@ function phaseLines(phases: readonly { from: string; to: string; seconds: number
   return [
     "| 区間 | 実測 |",
     "| --- | --- |",
-    ...phases.map((phase) => `| ${phase.from} → ${phase.to} | ${humanize(phase.seconds)} |`),
+    ...phases.map((phase) => {
+      const target = phase.target === undefined ? "" : `[${phase.target}] `;
+      const elapsed =
+        phase.target !== undefined && phase.seconds < 0
+          ? `順序が逆（${-phase.seconds} 秒）`
+          : humanize(phase.seconds);
+      return `| ${target}${phase.from} → ${phase.to} | ${elapsed} |`;
+    }),
   ];
 }
 

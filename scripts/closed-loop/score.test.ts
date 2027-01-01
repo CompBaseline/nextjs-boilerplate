@@ -176,6 +176,20 @@ describe("waitDominated", () => {
     expect(waitDominated([dominated])).toEqual([1]);
   });
 
+  it("待ちを測った PR と別の対象の区間を比較に含めない", () => {
+    const observation = observationOf({
+      pr: 42,
+      phases: [
+        { target: "issue:21", from: "implStartedAt", to: "prOpenedAt", sec: 1000 },
+        { target: "pr:42", from: "implStartedAt", to: "prOpenedAt", sec: 20 },
+      ],
+    });
+    expect(waitDominated([issueOf(8, { observation, mergeWait: 80 })])).toEqual([8]);
+    expect(
+      waitDominated([issueOf(8, { observation: { ...observation, pr: 43 }, mergeWait: 80 })]),
+    ).toEqual([]);
+  });
+
   it("公開からレビューまでをマージ待ちと作業時間に二重計上しない", () => {
     expect(
       waitDominated([
