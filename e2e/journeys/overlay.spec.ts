@@ -770,6 +770,9 @@ test("カートの引き出しを読み込む間に押してから移ると、�
   await page.goto(MYPAGE.path);
   await expectScreen(page, MYPAGE);
   await page.waitForLoadState("networkidle");
+  // 移る先が要る部品を読み終えておく。先読みが下で止まると、移る操作も終わらない。
+  await visit(page, COUPONS);
+  await visit(page, MYPAGE);
 
   const gate = Promise.withResolvers<void>();
   let isHolding = true;
