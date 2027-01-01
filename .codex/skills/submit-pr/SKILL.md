@@ -101,3 +101,42 @@ Use the appropriate review skill and obtain separate approval for external comme
 Run `make ai-dev-tools-network-clean` as the final local action in the PR worktree after successful
 publication. Skip cleanup for link-only operations and failed publication. Report cleanup failure
 with the published URL.
+
+## Record the publication decision
+
+Read the actual title/body template and incoming and outgoing commit ranges. Summarize the
+scope, user-visible change, completed and deferred checks, and outstanding decisions. Present
+the exact branch, outgoing commits, push remote, PR base, complete title and body, Ready or
+Draft, and any issue link or automatic closure separately. An existing link-only update skips
+push. When the user asks for a change to the proposed text, show the new text before publishing.
+
+Before the normal push, resolve the push URL and record the exact feature ref's current SHA or
+confirmed absence. State uncertainty on any read error. Compare the approved HEAD with the
+clean worktree and the live PR base. Stop when the remote ref moved unexpectedly or the approved
+destination changed. Use the explicit first-push form even when the feature branch tracks the
+base locally. Keep the ordinary hooks enabled and observe their verdict directly.
+
+## Recover without repeating completed actions
+
+Record the exit status and redacted diagnostic if the push failed. Recheck the same remote ref,
+local branch, HEAD and worktree. When the intended SHA arrived and the hook requirements held,
+look for the PR before attempting creation. When the remote is at its prior value, retry the same
+normal push once only after diagnosing a transient transport error. When the remote changed to
+a different SHA or the diagnosis is uncertain, preserve the local commits and report the state
+that needs a decision.
+
+Before any CI retry record the PR association, head, live base, tested merge tree when applicable,
+run ID, attempt and evidence from each failed job. An ambiguous rerun response requires reading
+the run again for its attempt and status. If GitHub started it, follow that attempt to completion.
+Do not infer success from the submission. For a fixed check, confirm the head and base again
+before relying on the result.
+
+## Check the result before handing it back
+
+After the check watch, verify the PR head and live base again. Read the CI verdict, external
+code-scanning annotations and open review threads even when jobs passed. Verify issue links
+against the PR's actual Development references. If acceptance depends on CI and linkage was
+approved conditionally, confirm the condition before linking. Distinguish checks that did not
+schedule, skipped checks, findings, and remaining follow-up. For an applicable post-publication
+review offer the named review with a short value estimate and obtain separate approval for
+posting external comments. Report the URL, number of commits, final head and what remains.

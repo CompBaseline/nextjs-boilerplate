@@ -46,3 +46,37 @@ If mechanically clean and `MERGE_HEAD` remains, obtain approval before making th
 commit. Use `git commit --no-edit` with hooks enabled. For a completed merge that has ordinary
 follow-up edits, use [commit](../commit/SKILL.md). Route publication through
 [submit-pr](../submit-pr/SKILL.md) with its separate approval. Record the final HEAD and status.
+
+## Execute by dependency order
+
+Record the branch, HEAD, actual base ref and tip, status and any `MERGE_HEAD`. In dry-run mode
+list the affected commands and known paths. For a merge already in progress compare its actual
+other parent with the requested base before editing. Check generated attributes on ambiguous
+paths and distinguish source inputs from the generated artifacts.
+
+1. Resolve source inputs and authorized registry unions first. Preserve conflicts over shared keys
+   and unapproved implementation choices. Where source input remains unresolved, list each
+   dependent artifact as waiting on that input.
+2. Use the relevant generator. For API output run the [OpenAPI workflow](../../../openapi/README.md).
+   For token output use [the token workflow](../../../tokens/README.md). For dependency conflicts
+   resolve the manifests first and update the lockfile through the pinned pnpm with the required
+   install authorization. For pins use their resolvers and application targets, not a manual
+   union of resolved hashes.
+3. Inspect both sides of a baseline pointer and consult
+   [the VRT design](../../../docs/design/vrt.md) before publishing any replacement. Keep baseline
+   publication separate from the PR push. Resolve the canonical document before applying its
+   translation inside the approved pair.
+4. Reconcile changed inputs even where the generated output did not conflict. Check the API
+   contract and generated clients, token output, pins, version stamp, marker baseline and baseline
+   pointer as applicable. Read the exact targets in [the Make registry](../../../.makefiles/README.md).
+   Record the applicable checks and the reason when an artifact needs no regeneration. Verify
+   provenance and run each owning resolver's check before reporting the merge ready.
+
+## Verify and choose the ending state
+
+Check the unmerged list, staged and unstaged whitespace, tracked status and the resolved diff.
+Report known open decisions with the blocked inputs and their dependent outputs. Leave the merge
+in progress while a decision or resolver failure remains. Report the scope, checks and proposed
+commit only after the index is clean of conflicts. Compare the merged tree with the actual PR base
+to identify the outgoing change. Obtain approval for the merge commit if still needed, then verify
+the parents and tree. Use a separate approval for external publication through submit-pr.

@@ -49,3 +49,21 @@ files local. Semantic extraction, labeling, external services and installer chan
 separate request.
 
 See [the Make reference](../../../.makefiles/README.md#graphify) for the output files.
+
+## Procedure for a lookup
+
+1. Decide whether the question is about local code structure, shared release structure or shared
+   document semantics. Resolve the live PR base for a shared lookup and pass the exact downloaded
+   artifact path to each command. Establish how the installed binary relates to the repository pin
+   before trusting its answer. Report the installed and pinned versions when they disagree.
+2. Record the graph path and both the build commit and the inspected commit. Classify the result as
+   matching, older, ahead, diverged or unknown. For an older graph inspect relevant changes since
+   its build. For an ahead, diverged or unverifiable graph state the limit and trace the missing
+   scope directly. Apply the same check to the semantic commit for document questions.
+3. For a broad query start with two to four concrete names or terms. Narrow the terms or use node
+   IDs when the starting nodes are wrong or ambiguous. For reachability, query callers, then follow
+   directions across an interface or a registration. Inspect the actual matched call site before
+   treating it as proof.
+4. Report the selected scope, freshness, unresolved edges and the primary sources checked. If a
+   graph lookup cannot cover the question, record the search path and verify with `rg`, source and
+   history. Use [repo-truth](../repo-truth/SKILL.md) for the complete factual answer.
