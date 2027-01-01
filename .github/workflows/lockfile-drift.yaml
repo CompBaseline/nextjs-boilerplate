@@ -98,8 +98,8 @@ jobs:
             {
               echo ""
               echo "--- pnpm install --frozen-lockfile --ignore-scripts failed ---"
-              echo "pnpm-lock.yaml does not describe package.json."
-              echo "Run 'pnpm install' locally and commit the updated lockfile."
+              echo "Read the pnpm error above."
+              echo "If it says pnpm-lock.yaml is not up to date, run 'pnpm install' locally and commit the updated lockfile."
             } | tee -a /tmp/lockfile-drift.log
           fi
 
