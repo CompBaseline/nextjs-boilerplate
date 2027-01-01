@@ -1,26 +1,18 @@
 import { type ClassValue, clsx } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
+import { PRIMITIVE_TOKEN, SEMANTIC_TOKEN } from "@/model/generated/design-token";
+
 const mergeClassNames = extendTailwindMerge({
   // 既定は、後ろに文字の大きさがあると前の `leading-*` を消す。Tailwind v4 の文字の大きさは先に
   // 置いた行の高さを保つので、CSS の側に合わせて残す。
   override: { conflictingClassGroups: { "font-size": [] } },
   extend: {
     theme: {
-      "font-weight": ["emphasis"],
-      shadow: [
-        "panel",
-        "glow-inner",
-        "glow-primary",
-        "glow-outer",
-        "glow-edge",
-        "glow-info",
-        "glow-success",
-        "glow-warning",
-        "glow-destructive",
-      ],
-      "text-shadow": ["glow", "glow-strong"],
-      blur: ["panel"],
+      "font-weight": [...PRIMITIVE_TOKEN["font-weight"], ...SEMANTIC_TOKEN["font-weight"]],
+      shadow: SEMANTIC_TOKEN.shadow,
+      "text-shadow": SEMANTIC_TOKEN["text-shadow"],
+      blur: PRIMITIVE_TOKEN.blur,
     },
   },
 });
