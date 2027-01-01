@@ -117,7 +117,7 @@ describe("ShipmentQueue", () => {
 
     await shipSingle();
 
-    expect(screen.getAllByText("止まった理由")).toHaveLength(1);
+    expect(await screen.findAllByText("止まった理由")).toHaveLength(1);
     expect(departed()).toEqual([]);
   });
 
