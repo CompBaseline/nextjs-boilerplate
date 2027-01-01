@@ -5,8 +5,13 @@ export const FEEDBACK_NOTE_BYTES = 4096;
 
 const NOTE =
   /^kind: ([a-z-]+)\n(?:## Friction\n([\s\S]*?)\n)?## Evidence\n([\s\S]*?)\n## Suggested Improvement\n([\s\S]*)$/;
-const NON_PUBLIC =
-  /(?:^|\n)[ \t]*(?:#|>|\x60{3}|~{3})|(?![\n\t])[\p{Cc}\p{Default_Ignorable_Code_Point}\ufffd]|:\/\/|(?:^|[^\p{L}\p{N}_.-])(?:~\/|\$\{?HOME\}?\/|\/[^/\s]|[a-z]:[/\\]|\\\\)/iu;
+const NON_PUBLIC = [
+  /(?:^|\n)[ \t]*(?:#|>|\x60{3}|~{3})/,
+  /(?![\n\t])[\p{Cc}\p{Default_Ignorable_Code_Point}\ufffd]/u,
+  /:\/\//,
+  /(?:^|[^\p{L}\p{N}_.-])(?:~\/|\$\{?HOME\}?\/|\/[^/\s])/iu,
+  /(?:^|[^\p{L}\p{N}_.-])(?:[a-z]:[/\\]|\\\\)/iu,
+];
 const PLACEHOLDER = /^(?:n\/?a|none|tbd|todo|[-–—])\s*[.!。]?$/i;
 
 /**
@@ -25,7 +30,9 @@ export function parseCodexFinding(note: string): Summary | undefined {
   const suggestion = findingIn(improvement?.trim());
   if (kind === undefined || grounds === undefined || suggestion === undefined) return undefined;
   if (
-    [friction ?? "", grounds, suggestion].some((text) => NON_PUBLIC.test(text)) ||
+    [friction ?? "", grounds, suggestion].some((text) =>
+      NON_PUBLIC.some((pattern) => pattern.test(text)),
+    ) ||
     [grounds, suggestion].some((text) => PLACEHOLDER.test(text))
   ) {
     return undefined;
