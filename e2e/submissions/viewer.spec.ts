@@ -5,7 +5,15 @@ import { SCREEN_VIEWER_HEADER, VIEWER_FIELD } from "@/model/viewer";
 
 import { changeNotice, comeBack, FILLED_REGION, VIEWER_CHANGED } from "../lib/test";
 import { HISTORY_PAGE_SIZE } from "./backend";
-import { expect, holdChecks, noticeOf, openConfirmed, test, visibleButton } from "./test";
+import {
+  actConfirmed,
+  expect,
+  holdChecks,
+  noticeOf,
+  openConfirmed,
+  test,
+  visibleButton,
+} from "./test";
 
 const CHANGED = "ログインしている人が変わったため、送っていません。";
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
@@ -277,7 +285,7 @@ test("会員情報: 画面の準備ができる前に送って断られた理由
       await expect(form).toHaveCSS("visibility", "hidden", { timeout: 1_000 });
     }).toPass();
   } finally {
-    checks.release();
+    await checks.release();
   }
   await expect(form).toBeVisible();
   await expect(page.locator(FILLED_REGION).filter({ has: noticeOf(page, CHANGED) })).toBeVisible();
@@ -301,11 +309,16 @@ test("カートに戻す: 別の人がログインした後の古い画面から
   await signInAs("user");
   await openConfirmed(page, CART_SCREEN.path);
   await backend.plan({});
-  await page
-    .getByRole("button", { name: /を削除する$/ })
-    .first()
-    .click();
-  await expect(restore).toBeVisible();
+  await actConfirmed(page, async () => {
+    await page
+      .getByRole("button", { name: /を削除する$/ })
+      .first()
+      .click();
+    await expect(restore).toBeVisible();
+    await expect
+      .poll(async () => (await backend.report()).written)
+      .toContainEqual(expect.stringMatching(/^DELETE \/v1\/carts\/me\/items\//));
+  });
 
   await replaceSession("user", other);
   await restore.click();
@@ -396,7 +409,7 @@ test("購入履歴の画面は、画面を開いた人のときだけ続きを�
     });
   await backend.plan({ endlessHistory: true });
   await signInAs("user");
-  await page.goto("/purchases");
+  await openConfirmed(page, "/purchases");
   await expect(orders.first()).toBeVisible();
   const opened = await shownOrders();
   expect(opened).toEqual(pageFrom(0));

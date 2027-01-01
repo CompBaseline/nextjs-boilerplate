@@ -667,7 +667,7 @@ jobs:
           # message and the pull-request comment. It originates in the story catalogue
           # committed to this repository, so it should never leave the accepted set — if it
           # does, the report's shape changed, and this refuses rather than pass it on.
-          if printf '%s' "$ids" | LC_ALL=C grep -q '[^A-Za-z0-9/._,-]'; then
+          if LC_ALL=C grep -q '[^A-Za-z0-9/._,-]' <<< "$ids"; then
             echo '❌ 報告の story id が許可した文字集合を外れています。'
             exit 1
           fi
@@ -718,7 +718,7 @@ jobs:
             echo 'ℹ️ 画面の報告に画像の差分がありません。画面は撮り直しません。'
             exit 0
           fi
-          if printf '%s' "$names" | LC_ALL=C grep -q '[^A-Za-z0-9/._,-]'; then
+          if LC_ALL=C grep -q '[^A-Za-z0-9/._,-]' <<< "$names"; then
             echo '❌ 報告の画面名が許可した文字集合を外れています。'
             exit 1
           fi

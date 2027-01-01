@@ -35,6 +35,8 @@ const screens = selectScreens(
   process.env["E2E_ONLY"],
 );
 const bands = loadBands();
+/** 末尾にいるとみなす、残りの画素数。位置の端数の分だけを許す。 */
+const SCROLL_END_THRESHOLD = 1;
 
 for (const screen of screens) {
   test(screen.name, async ({ page, signIn }, testInfo) => {
@@ -52,6 +54,23 @@ for (const screen of screens) {
 
     // フォントは差し替わった瞬間に字形が変わる。待たずに撮ると同じ画面が撮るたび違う絵になる。
     await page.evaluate(() => document.fonts.ready);
+
+    if (screen.scrolledToEnd !== undefined) {
+      const viewports = page.locator(screen.scrolledToEnd);
+      await expect
+        .poll(() =>
+          viewports.evaluateAll(
+            (elements, threshold) =>
+              elements.length > 0 &&
+              elements.every(
+                ({ clientHeight, scrollHeight, scrollTop }) =>
+                  clientHeight > 0 && scrollHeight - scrollTop - clientHeight <= threshold,
+              ),
+            SCROLL_END_THRESHOLD,
+          ),
+        )
+        .toBe(true);
+    }
 
     // 配列で渡す。1 本の文字列にすると Playwright が `/` をファイル名として無害化するので、
     // 帯ごとに分かれず 1 階層へ平置きされる。
