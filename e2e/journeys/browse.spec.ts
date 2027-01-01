@@ -165,8 +165,13 @@ function readConversationPlace(page: Page): Promise<{ top: number; bottom: numbe
     }));
 }
 
-test("問い合わせの会話は、画面がつながる前から一番下を映す", async ({ page, signIn }, testInfo) => {
-  test.skip(testInfo.project.name !== SHOT_ENGINE, "最初の位置の指定を持つのは Chromium だけ");
+/**
+ * 問い合わせの画面を、つながる前で止めて開く。
+ *
+ * @param page - 対象のページ
+ * @param run - つながる前に行う操作と確認。終わると、画面がつながる
+ */
+async function openInquiryBeforeHydration(page: Page, run: () => Promise<void>): Promise<void> {
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
   let heldCount = 0;
   // 同じ場所の CSS まで止めると、待機表示が中身へ替わらない。
@@ -175,22 +180,80 @@ test("問い合わせの会話は、画面がつながる前から一番下を�
     await released;
     await route.fallback();
   });
-  await signIn();
   await page.setViewportSize(SHORT_VIEWPORT);
 
   try {
     await page.goto("/mypage/inquiry", { waitUntil: "commit" });
     await expect.poll(() => heldCount).toBeGreaterThan(0);
     await expect(page.getByRole("region", { name: "サポートとのやり取り" })).toBeVisible();
-
-    const { top, bottom } = await readConversationPlace(page);
-    expect(bottom).toBeGreaterThan(0);
-    expect(bottom - top).toBeLessThan(1);
+    await run();
   } finally {
     release();
   }
+}
+
+/**
+ * 問い合わせの会話を、端ではない所まで上へ遡る。
+ *
+ * @param page - 対象のページ
+ * @returns 遡った後の位置
+ */
+async function scrollConversationUp(page: Page): Promise<{ top: number; bottom: number }> {
+  const opened = await readConversationPlace(page);
+  expect(opened.bottom - opened.top).toBeLessThan(1);
+
+  await page.getByRole("region", { name: "サポートとのやり取り" }).hover();
+  await page.mouse.wheel(0, -SCROLLED_UP_PX);
+  await expect
+    .poll(async () => Math.round(opened.top - (await readConversationPlace(page)).top))
+    .toBe(SCROLLED_UP_PX);
+
+  const reading = await readConversationPlace(page);
+  // 端まで遡ると、動かなかったことと、端で止まったことを見分けられない。
+  expect(reading.top).toBeGreaterThan(1);
+
+  return reading;
+}
+
+/**
+ * 寸法の変化の通知が届き終わるまで待つ。通知は、描いた後に届く。
+ *
+ * @param page - 対象のページ
+ */
+function waitForPaint(page: Page): Promise<unknown> {
+  return page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+}
+
+test("問い合わせの会話は、画面がつながる前から一番下を映す", async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== SHOT_ENGINE, "最初の位置の指定を持つのは Chromium だけ");
+  await signIn();
+
+  await openInquiryBeforeHydration(page, async () => {
+    const { top, bottom } = await readConversationPlace(page);
+    expect(bottom).toBeGreaterThan(0);
+    expect(bottom - top).toBeLessThan(1);
+  });
 
   await page.waitForLoadState("load");
+});
+
+test("画面がつながる前に問い合わせの会話を上へ遡ったら、つながった後も、読んでいる所は動かない", async ({
+  page,
+  signIn,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== SHOT_ENGINE, "最初の位置の指定を持つのは Chromium だけ");
+  let reading = { top: 0, bottom: 0 };
+  await signIn();
+
+  await openInquiryBeforeHydration(page, async () => {
+    reading = await scrollConversationUp(page);
+  });
+
+  await expect(page.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  await waitForPaint(page);
+  expect(Math.abs((await readConversationPlace(page)).top - reading.top)).toBeLessThan(1);
 });
 
 test("問い合わせの会話を上へ遡った後に新着が届いても、読んでいる所は動かない", async ({
@@ -226,17 +289,8 @@ test("問い合わせの会話を上へ遡った後に新着が届いても、�
   await page.goto("/mypage/inquiry");
   await expect.poll(() => isSubscribing).toBe(true);
 
-  const opened = await readConversationPlace(page);
-  expect(opened.bottom - opened.top).toBeLessThan(1);
-  await conversation.hover();
-  await page.mouse.wheel(0, -SCROLLED_UP_PX);
-  await expect
-    .poll(async () => Math.round(opened.top - (await readConversationPlace(page)).top))
-    .toBe(SCROLLED_UP_PX);
+  const reading = await scrollConversationUp(page);
   await expect(page.getByRole("button", { name: "最新へ移動" })).toBeVisible();
-  const reading = await readConversationPlace(page);
-  // 端まで遡ると、動かなかったことと、端で止まったことを見分けられない。
-  expect(reading.top).toBeGreaterThan(1);
 
   const sequence = (await conversation.locator("[data-scroll-anchor]").count()) + 1;
   const now = new Date().toISOString();
@@ -259,10 +313,7 @@ test("問い合わせの会話を上へ遡った後に新着が届いても、�
   letArrive();
 
   await expect(conversation.getByText(arrival)).toBeAttached();
-  // 寸法の変化の通知は、描いた後に届く。その後の位置を見る。
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+  await waitForPaint(page);
   const arrived = await readConversationPlace(page);
   expect(arrived.bottom).toBeGreaterThan(reading.bottom);
   expect(Math.abs(arrived.top - reading.top)).toBeLessThan(1);
