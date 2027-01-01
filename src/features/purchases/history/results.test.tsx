@@ -108,6 +108,18 @@ describe("PurchaseHistoryResults", () => {
     expect(screen.queryByText(first?.statusName ?? "")).not.toBeInTheDocument();
   });
 
+  it("取り直した先頭ページが同じでも、区間が変わっていれば一覧を作り直し、同じなら残す", async () => {
+    const { rerender } = render(await PurchaseHistoryResults({ period: { kind: "all" } }));
+    const [row] = screen.getAllByRole("listitem");
+
+    rerender(await PurchaseHistoryResults({ period: { kind: "all" } }));
+    expect(row).toBeInTheDocument();
+
+    rerender(await PurchaseHistoryResults({ period: { kind: "month", month: "2026-07" } }));
+    expect(row).not.toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(HISTORY_ENTRIES.length);
+  });
+
   it("全期間に購入が 1 件も無ければ、空であることを表示する", async () => {
     getMyPurchases.mockResolvedValue({ items: [], nextCursor: null });
 

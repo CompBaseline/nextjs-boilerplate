@@ -47,6 +47,8 @@ const FIX_CART_LABEL = "カートを修正する";
  *
  * **開いている間に買う中身が変わったら、何がきっかけでも閉じます。** 確かめたのは、開いたときの中身だけです。
  *
+ * 前の注文の結果を確かめているあいだは開かせません。押せない理由になる案内が、確かめの背後に隠れるためです。
+ *
  * 鍵も送信の状態も `../place-order-state` が 1 つだけ持ちます。確かめは閉じると木ごと外れるため、
  * ここでは持ちません。
  *
@@ -60,8 +62,15 @@ const FIX_CART_LABEL = "カートを修正する";
  * 残すと戻る操作が 1 回空回りします。
  */
 export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfirmProps) {
-  const { formAction, idempotencyKey, couponId, shownLines, priceCheckOpen, setPriceCheckOpen } =
-    usePlaceOrderState();
+  const {
+    formAction,
+    idempotencyKey,
+    couponId,
+    shownLines,
+    isChecking,
+    priceCheckOpen,
+    setPriceCheckOpen,
+  } = usePlaceOrderState();
   const { recheck } = usePlaceOrderSubmission();
   const { halted } = useSubmissionRecord();
   const stop = recheck ?? halted;
@@ -119,7 +128,7 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
     <div className="flex flex-col gap-2">
       <AlertDialog onOpenChange={changeOpen} open={open}>
         <AlertDialogTrigger asChild>
-          <Button className="w-full" disabled={!orderable} ref={opener} type="button">
+          <Button className="w-full" disabled={!orderable || isChecking} ref={opener} type="button">
             {OPEN_LABEL}
           </Button>
         </AlertDialogTrigger>

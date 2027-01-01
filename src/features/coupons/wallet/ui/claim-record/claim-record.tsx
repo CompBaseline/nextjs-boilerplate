@@ -6,9 +6,9 @@ import { submissionRecordPorts } from "@/adapters/client/api/submissions";
 import { SubmissionNotice } from "@/components/patterns/submission-notice/submission-notice";
 import { SubmissionRecordProvider } from "@/components/use-recorded-submission";
 import type { OpenedRecord } from "@/model/submission-record";
-
 import type { ClaimCouponActions } from "../../../form-state";
 import { CLAIM_WORDS } from "../../../submission-words";
+import { WALLET_HEADING_ID } from "../../focus-target";
 
 /** {@link ClaimRecord} の props。 */
 export type ClaimRecordProps = {
@@ -36,7 +36,7 @@ export function ClaimRecord({ operation, opened, actions, children }: ClaimRecor
       ports={submissionRecordPorts}
     >
       <div className="flex flex-col gap-6">
-        <SubmissionNotice words={CLAIM_WORDS} />
+        <SubmissionNotice headingId={WALLET_HEADING_ID} words={CLAIM_WORDS} />
         {children}
       </div>
     </SubmissionRecordProvider>

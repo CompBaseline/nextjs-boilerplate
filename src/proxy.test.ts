@@ -483,6 +483,17 @@ describe("proxy", () => {
     },
   );
 
+  // sample:begin
+  it.each([
+    "/api/inquiries/me/messages",
+    "/api/inquiries/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60/messages",
+  ])("以前のやり取りを返す %s は、共有キャッシュへ載せない", async (path) => {
+    const response = await proxy(request(`${path}?before=51`, "sealed"));
+
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+  // sample:end
+
   it.each(["/help", "/api/help", "/api/submissions"])(
     "session cookie を持たない %s への応答には Cache-Control を付けない",
     async (path) => {

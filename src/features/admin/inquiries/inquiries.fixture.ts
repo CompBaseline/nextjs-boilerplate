@@ -61,6 +61,7 @@ export const ADMIN_INQUIRY_HISTORY: InquiryHistory = {
       createdAt: new Date("2026-09-02T02:10:00.000Z"),
     },
   ],
-  nextAfterSequence: null,
+  startedAt: new Date("2026-09-01T01:00:00.000Z"),
   streamCursor: 3,
+  isEarlierUnread: false,
 };

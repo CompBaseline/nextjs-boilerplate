@@ -103,6 +103,12 @@ describe("POST", () => {
     expect(await response.text()).toBe("");
   });
 
+  it("役割を失っていれば 403 で返す", async () => {
+    openHeld.mockResolvedValue({ kind: "forbidden" });
+
+    expect((await ask(ASKED)).status).toBe(403);
+  });
+
   it("画面を開いた人の無い頼みも、人の照合へ渡す", async () => {
     openHeld.mockResolvedValue({ kind: "person-mismatch" });
 

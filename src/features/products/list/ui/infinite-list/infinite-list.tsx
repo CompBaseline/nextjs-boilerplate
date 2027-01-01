@@ -1,5 +1,6 @@
 "use client";
 
+import { useLoadMoreFocus } from "@/components/app-starter/load-more/use-load-more-focus";
 import { useScreenRestarts } from "@/components/design-system/navigation/screen-link/use-screen-restarts";
 import type { CursorPage } from "@/model/pagination";
 import type { ProductListItem } from "@/model/product/product";
@@ -32,11 +33,14 @@ export type ProductInfiniteListProps = {
  */
 function LoadedProducts({ initial, query, total }: ProductInfiniteListProps) {
   const { items, loadMore, sentinelRef } = useInfiniteProducts(initial, query);
+  const focus = useLoadMoreFocus({ state: loadMore, count: items.length, sentinelRef });
 
   return (
     <ProductLoadMoreList
       items={items}
-      loadMore={loadMore}
+      countRef={focus.countRef}
+      listRef={focus.listRef}
+      loadMore={focus.state}
       sentinelRef={sentinelRef}
       total={total}
     />

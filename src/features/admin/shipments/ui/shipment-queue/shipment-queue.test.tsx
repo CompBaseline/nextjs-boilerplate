@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, within } from "@testing-library/react";
+import { act, type RenderOptions, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Activity, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { hideableArea } from "@/components/personal-layer.fixture";
 import { ViewerBoundary } from "@/components/viewer-boundary";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { PurchaseDispatchGroup } from "@/model/purchase/purchase";
@@ -50,8 +51,8 @@ function sceneOf({ groups, mode = "visible", viewer = "viewer-1" }: Scene) {
   );
 }
 
-function renderScene(scene: Scene) {
-  const { rerender, container } = render(sceneOf(scene));
+function renderScene(scene: Scene, rendering: RenderOptions = {}) {
+  const { rerender, container } = render(sceneOf(scene), rendering);
 
   return { container, show: (next: Scene) => rerender(sceneOf(next)) };
 }
@@ -116,7 +117,7 @@ describe("ShipmentQueue", () => {
 
     await shipSingle();
 
-    expect(screen.getAllByText("止まった理由")).toHaveLength(1);
+    expect(await screen.findAllByText("止まった理由")).toHaveLength(1);
     expect(departed()).toEqual([]);
   });
 
@@ -385,6 +386,21 @@ describe("ShipmentQueue", () => {
 
     expect(departed()).toEqual([[SINGLE, REFUSED_TEXT]]);
     expect(document.body).toHaveFocus();
+  });
+
+  it("中身が隠れている間に focus の在った便が消えたら、見えた後に、その便の結果へ移す", async () => {
+    shipAction.mockResolvedValue(stopped({ refused: 1 }));
+    const { hide, show: reveal, wrapper } = hideableArea();
+    const { show } = renderScene({ groups: DISPATCH_GROUPS }, { wrapper });
+    await shipSingle();
+    act(() => singleButton().focus());
+    act(hide);
+    show({ groups: [MULTI_PURCHASE_GROUP] });
+    expect(document.body).toHaveFocus();
+
+    act(reveal);
+
+    expect(holderOf(SINGLE)).toHaveFocus();
   });
 
   it("a11y 自動検査に違反しない", async () => {

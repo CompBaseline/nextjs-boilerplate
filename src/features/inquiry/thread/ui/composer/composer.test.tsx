@@ -5,11 +5,18 @@ import userEvent from "@testing-library/user-event";
 import { useCallback, useOptimistic } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
+import type { HeldFill } from "@/components/held-desk";
+import { useHeldText } from "@/components/use-held-text";
 import { failedActionState, idleActionState } from "@/model/action-state";
 import { INQUIRY_BODY_FIELD } from "../../../form-names";
 import { InquiryComposer } from "./composer";
 
-type Props = Parameters<typeof InquiryComposer>[0];
+type Props = Omit<Parameters<typeof InquiryComposer>[0], "body"> & { fill: HeldFill | null };
+
+/** 本文を囲む側で持つ形で描く。 */
+function Held({ fill, ...props }: Props) {
+  return <InquiryComposer {...props} body={useHeldText(fill, INQUIRY_BODY_FIELD)} />;
+}
 
 const PROPS: Props = {
   action: async () => undefined,
@@ -31,7 +38,7 @@ const PROPS: Props = {
 function renderComposer(overrides: Partial<Props> = {}) {
   const props = { ...PROPS, action: vi.fn<Props["action"]>(async () => undefined), ...overrides };
 
-  return { ...render(<InquiryComposer {...props} />), props };
+  return { ...render(<Held {...props} />), props };
 }
 
 /** 送信が終わるまで、送信中として描く。 */
@@ -45,9 +52,7 @@ function Connected({ send }: { send: (formData: FormData) => Promise<void> }) {
     [send, setIsPending],
   );
 
-  return (
-    <InquiryComposer {...PROPS} action={sendPending} isBlocked={isPending} pending={isPending} />
-  );
+  return <Held {...PROPS} action={sendPending} isBlocked={isPending} pending={isPending} />;
 }
 
 describe("InquiryComposer", () => {
@@ -73,8 +78,8 @@ describe("InquiryComposer", () => {
   it("同じ欄を持つ画面が裏に残っていても、名前と案内が自分の欄だけを指す", () => {
     const { container } = render(
       <>
-        <InquiryComposer {...PROPS} bodyError="1 つ目の誤り" outcomeOpen />
-        <InquiryComposer {...PROPS} bodyError="2 つ目の誤り" outcomeOpen />
+        <Held {...PROPS} bodyError="1 つ目の誤り" outcomeOpen />
+        <Held {...PROPS} bodyError="2 つ目の誤り" outcomeOpen />
       </>,
     );
     const [first, second] = screen.getAllByLabelText("お問い合わせ内容");
@@ -280,7 +285,7 @@ describe("InquiryComposer", () => {
     const textarea = screen.getByLabelText("お問い合わせ内容");
 
     await userEvent.type(textarea, "送った本文");
-    rerender(<InquiryComposer {...props} fill={{ content: null }} />);
+    rerender(<Held {...props} fill={{ content: null }} />);
 
     expect(textarea).toHaveValue("");
   });
@@ -292,7 +297,7 @@ describe("InquiryComposer", () => {
 
     await userEvent.type(textarea, "打ち直したくない本文");
     rerender(
-      <InquiryComposer
+      <Held
         {...props}
         state={failedActionState<void, typeof INQUIRY_BODY_FIELD>({ formError: "失敗" })}
       />,
@@ -308,7 +313,7 @@ describe("InquiryComposer", () => {
 
     await userEvent.type(textarea, "送った本文");
     rerender(
-      <InquiryComposer
+      <Held
         {...props}
         outcomeOpen
         state={failedActionState<void, typeof INQUIRY_BODY_FIELD>({ formError: "失敗" })}
@@ -327,14 +332,14 @@ describe("InquiryComposer", () => {
     const textarea = screen.getByLabelText("お問い合わせ内容");
 
     rerender(
-      <InquiryComposer
+      <Held
         {...props}
         outcomeOpen
         state={failedActionState<void, typeof INQUIRY_BODY_FIELD>({ formError: "失敗" })}
       />,
     );
     rerender(
-      <InquiryComposer
+      <Held
         {...props}
         state={failedActionState<void, typeof INQUIRY_BODY_FIELD>({ formError: "失敗" })}
       />,

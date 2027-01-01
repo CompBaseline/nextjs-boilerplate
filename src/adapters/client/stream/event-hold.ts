@@ -18,9 +18,9 @@ export type EventHold<T> = {
 export type EventHoldLimit<T> = {
   /** ためる大きさの上限。1 つで越える物も、ほかに無ければためる。 */
   readonly max: number;
-  /** 1 つの大きさを数える。 */
+  /** 1 つの大きさを数える。0 の物は、上限に関わらずためる。同じ物は、渡すまで 1 つだけ持つ。 */
   readonly sizeOf: (event: T) => number;
-  /** 越えた所に置く印。印を渡すまで、後から届いた物は捨てる。受け取る側が抜けを埋める。 */
+  /** 越えた所に置く印。印を渡すまで、後から届いた物は、大きさの無い物を除いて捨てる。受け取る側が抜けを埋める。 */
   readonly overflow: T;
 };
 
@@ -48,14 +48,21 @@ export function createEventHold<T>(
   };
 
   /**
-   * 1 つを後ろに加える。ほかにためた物があって上限を越えるなら、代わりに印を置く。印の後には加えない。
+   * 1 つを後ろに加える。ほかにためた物があって上限を越えるなら、代わりに印を置く。印の後に加えるのは、
+   * 大きさの無い物だけ。
    *
    * @param event - 届いた物
    */
   const add = (event: T) => {
-    if (held.at(-1) === overflow) return;
+    const own = sizeOf(event);
+    if (held.includes(own === 0 ? event : overflow)) return;
+    if (own === 0) {
+      held = [...held, event];
 
-    const size = held.reduce((total, other) => total + sizeOf(other), sizeOf(event));
+      return;
+    }
+
+    const size = held.reduce((total, other) => total + sizeOf(other), own);
     held = [...held, held.length > 0 && size > max ? overflow : event];
   };
 

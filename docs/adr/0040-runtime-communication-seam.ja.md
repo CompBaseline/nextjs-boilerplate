@@ -53,7 +53,7 @@ seam は実体を持つ(§補足)。本 ADR が持つのは**選択と却下**�
 - **標準の上に、資格情報をヘッダーで載せる経路は無い。** `EventSource` の構築子が受けるのは URL と `withCredentials` だけで([WHATWG HTML「Server-sent events」](https://html.spec.whatwg.org/multipage/server-sent-events.html) の `EventSourceInit`)、ブラウザーの `WebSocket` も URL とサブプロトコルしか受けない([WHATWG WebSockets Standard](https://websockets.spec.whatwg.org/))。**WebSocket へ倒しても資格情報の載せ方は変わらない**ので、認証の都合は transport の選択(決定 3)を動かさない
 - **BFF が stream を中継して Bearer を付ける形は採らない。** 中継点が長寿命接続を保持することになり、それは決定 1 が本体に持たせないものである([0006](0006-no-docker.ja.md))。BFF が中継するのは発券の往復だけで、購読はブラウザーが直接開く
 - **ticket は主体 × 購読の単位 × stream の scope にバインドし、寿命(TTL)を持つ。** バインドと TTL が再利用の範囲を限る
-- **one-time にはしない。** one-time にすると、再接続のたびに BFF → backend の発券往復が要る。再接続を起こすのは stream 側の都合(5xx / 網の断)なので、そちらの障害が再接続の回数だけ発券エンドポイントの負荷へ転化する。ブラウザー組み込みの再接続も同じ URL の再利用を前提に作られており、one-time はその前提と衝突する。TTL の内側は同じ ticket で張り直し、越えた分だけ発券し直す
+- **one-time にはしない。** one-time にすると、再接続のたびに BFF → backend の発券往復が要る。再接続を起こすのは stream 側の都合(5xx / 網の断)なので、そちらの障害が再接続の回数だけ発券エンドポイントの負荷へ転化する。ブラウザー組み込みの再接続も同じ URL の再利用を前提に作られており、one-time はその前提と衝突する。TTL の内側は同じ ticket で張り直し、越えた分だけ発券し直す。例外は、位置を持たない購読が正本の取り直しを求められたとき。ticket は発券した時点の位置を束ねるので、渡し終えた分をもう一度流さないよう、TTL の内側でも発券し直す
 - **ticket は URL に載るので、URL を文言・ログ・span の属性へ載せない。** `logging` の redaction は**名前で伏せ、値の形は見ない**([0047](0047-observability-logging.ja.md))ため、URL 文字列の中の ticket には届かない。ブラウザー由来の例外文言を包むときは `errors` の `redactMessage` で値を名指しして消す
 
 強制: 発券エンドポイントの user-scoped は `createHttpClient` の分類引数(型。[0056](0056-data-classification-cache-boundary.ja.md))。URL を文言へ載せないことは散文 —— **寄せられない**。文言の中身は静的に決まらない。

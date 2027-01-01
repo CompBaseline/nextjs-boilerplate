@@ -369,17 +369,45 @@ function isBarePart(
 }
 
 /**
+ * 読み込んだ名前が、固定の文を入れた定数か。
+ *
+ * @param node - 調べる式
+ * @param imports - 入口の import
+ * @param read - ファイルの中身を読む関数
+ * @returns 読み込み元が、固定の文を直下の `const` に入れていれば true
+ */
+function isFixedImport(
+  node: ts.Expression,
+  imports: ReadonlyMap<string, Imported>,
+  read: ReadSource,
+): boolean {
+  const imported = ts.isIdentifier(node) ? imports.get(node.text) : undefined;
+  if (imported === undefined) return false;
+
+  const file = `${imported.module}.ts`;
+  const content = read(file);
+  const value = content === null ? null : findConstant(parse(file, content), imported.name);
+
+  return value !== null && ts.isStringLiteralLike(value);
+}
+
+/**
  * 区画の外へ出す物に、人の値を運び得る物が無いかを見る。
+ *
+ * @remarks
+ * 属性には、数と真偽、固定の文を入れた定数も渡せます。
  *
  * @param label - 問題に書く、出す物の呼び名
  * @param shown - 出す物の式
  * @param isAllowed - 置いてよい部品か
+ * @param isConstant - 固定の文を入れた定数か
  * @returns 見つけた問題
  */
 function checkFixed(
   label: string,
   shown: ts.Expression,
   isAllowed: (tag: string) => boolean,
+  isConstant: (value: ts.Expression) => boolean,
 ): string[] {
   if (!isFixedValue(shown)) return [`${label}が、その場に書いた固定の物ではありません`];
 
@@ -398,7 +426,11 @@ function checkFixed(
     if (
       ts.isJsxExpression(node) &&
       node.expression !== undefined &&
-      !isFixedValue(node.expression)
+      !isFixedValue(node.expression) &&
+      !(
+        ts.isJsxAttribute(node.parent) &&
+        (isFixedScalar(node.expression) || isConstant(node.expression))
+      )
     ) {
       problems.push(`${label}に、固定の文ではない値 ${node.expression.getText()} があります`);
     }
@@ -442,11 +474,13 @@ function readParts(parts: ts.ObjectLiteralExpression): ReadonlyMap<string, ts.Ex
  *
  * @param source - 入口
  * @param rule - 入口の分類
+ * @param read - ファイルの中身を読む関数
  * @returns 見つけた問題
  */
 function checkPersonal(
   source: ts.SourceFile,
   rule: Extract<EntryRule, { kind: "personal" }>,
+  read: ReadSource,
 ): string[] {
   const imports = readImports(source);
   const call = findDefaultExport(source);
@@ -482,6 +516,13 @@ function checkPersonal(
     problems.push("`fallback` がありません。待つ間に何も出さなければ null と書いてください");
   }
 
+  /**
+   * 固定の文を入れた定数か。
+   *
+   * @param value - 調べる式
+   * @returns 読み込んだ定数なら true
+   */
+  const isConstant = (value: ts.Expression) => isFixedImport(value, imports, read);
   const headingParts = [
     ...(rule.bareParts ?? []),
     ...(rule.headingEnclosures ?? []).map(({ file, name }) => ({ module: moduleOf(file), name })),
@@ -504,8 +545,10 @@ function checkPersonal(
 
   return [
     ...problems,
-    ...(heading === undefined ? [] : checkFixed("見出し", heading, isHeadingPart)),
-    ...(fallback === undefined ? [] : checkFixed("待つ間の姿", fallback, isFallbackPart)),
+    ...(heading === undefined ? [] : checkFixed("見出し", heading, isHeadingPart, isConstant)),
+    ...(fallback === undefined
+      ? []
+      : checkFixed("待つ間の姿", fallback, isFallbackPart, isConstant)),
   ];
 }
 
@@ -846,7 +889,7 @@ export function checkEntry(path: string, rule: EntryRule, read: ReadSource): str
 
   switch (rule.kind) {
     case "personal":
-      return [...checkPersonal(source, rule), ...checkAll(rule.headingEnclosures ?? [])];
+      return [...checkPersonal(source, rule, read), ...checkAll(rule.headingEnclosures ?? [])];
     case "nothing":
       return checkNothing(source);
     case "enclosed":

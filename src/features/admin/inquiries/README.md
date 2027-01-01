@@ -38,7 +38,7 @@ operationIds used.
 | operationId | Purpose |
 | --- | --- |
 | `GetInquiries` | Fetching the list. Most recently updated first, without message bodies |
-| `GetInquiriesDetailMessages` | Fetching one inquiry's exchange |
+| `GetInquiriesDetailMessages` | Fetching one inquiry's exchange. Earlier messages are read by the browser through the relay (`/api/`) |
 | `PostInquiriesDetailMessages` | Sending a reply. The server decides the sender kind |
 | `PostInquiriesFeedStreamTicket` | Issuing a ticket for the endpoint that subscribes to the update feed |
 
@@ -64,6 +64,7 @@ inquiry. Updates to the one that is open are learned from the feed, and the auth
 | Reply field | idle / submitted empty / pending / field error / outcome open | `Features/Admin/Inquiries/Detail/ReplyForm/{Default,EmptySubmitted,Pending,Invalid,OutcomeOpen}` |
 | Handling loading UI | loading | `Features/Admin/Inquiries/Detail/Skeleton/Default` |
 | Hierarchy | Under the list | `Features/Admin/Inquiries/BreadcrumbTrail/OneLevel` |
+| Connection refused | exchange / with a draft / loading / after connecting / list / list after connecting | `Features/Admin/Inquiries/StalledNotice/{Default,WithDraft,Retaking,Reconnected,List,ListReconnected}` |
 | Receiving state | 7 kinds | `Status/ConnectionStatus/*` |
 
 ## Structure
@@ -83,6 +84,7 @@ inquiry. Updates to the one that is open are learned from the feed, and the auth
 | `list/ui/feed-watch/` | Subscribing to the update feed, and the receiving state |
 | `list/ui/skeleton/` | The list loading UI |
 | `detail/page-content.tsx` | Fetching and assembling one inquiry |
+| `detail/use-detail-reading.ts` | Ties the endpoint and wording for reading earlier messages to the screen. How what was read changes is in `model/inquiry` |
 | `detail/view.tsx` | The handling screen. Stacks the overview and the exchange vertically |
 | `detail/breadcrumb-content.tsx` | The hierarchy down to the current location. Used by the `@breadcrumb` slot |
 | `detail/ui/conversation/` | A client island bundling subscription, reply and display |
@@ -90,6 +92,7 @@ inquiry. Updates to the one that is open are learned from the feed, and the auth
 | `detail/ui/reply-form/` | The reply input field |
 | `detail/ui/skeleton/` | The handling loading UI |
 | `ui/breadcrumb-trail/` | The hierarchy leading back to the list |
+| `ui/stalled-notice/` | Says that new updates are not arriving, and offers to load the latest. Used by the list and the handling screen |
 | `inquiries.fixture.ts` | A fixed list read by stories and tests |
 
 ## Kernel Dependencies
@@ -99,7 +102,7 @@ inquiry. Updates to the one that is open are learned from the feed, and the auth
 | `adapters` | Fetching the list and exchanges, sending replies, subscribing to the feed |
 | `model` | Display models (`InquirySummary` / `InquiryHistory`), date separators, `ActionState`, idempotency keys |
 | `components` | Tables, the conversation surface, pagination, receiving state |
-| `capabilities` | Whether the line is online (`use-online-status`) |
+| `capabilities` | Whether the line is online (`use-online-status`), writing the reading start to the URL (`use-replaced-query`) |
 | `observability` | Putting rendering on spans |
 
 ## Action Return Contract
@@ -120,7 +123,9 @@ target**; it receives it from the route through props (`AdminInquiryReplyAction`
 - [ ] The origins passed through are stacked into the URL, and the back operation pops them one level at a time
 - [ ] A URL whose origin has disappeared is read as the first page (「前へ」 ("previous") cannot be pressed)
 - [ ] Updates to inquiries other than the open one cause no refetch
+- [ ] When the refetched authoritative copy holds only the latest messages, those already shown before them stay. If there is a gap between the two, only the refetched ones are shown
 - [ ] When a reply succeeds, only the open inquiry is refetched
+- [ ] When the connection keeps being refused, the refusals alone do not refetch, and the notice stays until a refetch asked for after the connection opened is drawn
 
 ## Operations
 

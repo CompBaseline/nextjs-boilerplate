@@ -32,7 +32,8 @@ The App Router's driving adapter. `page.tsx` and `layout.tsx` call features thin
   a retry link, and the only place that handles failures from mismatched versions ([docs/rules.md](../../docs/rules.md#forms)).
   Written per boundary, that handling goes stale in one place only. Tests are treated as `unit`
 - **The boundary that takes a content failure inside the screen** (`content-boundary.tsx`). Used where something outside the content,
-  such as the record of a submission and its notice, must stay; `error.tsx` would replace the whole screen. Tests are treated as
+  such as the record of a submission and its notice, must stay; `error.tsx` would replace the whole screen. It clears a failure by itself only when the path changes, so where search
+  parameters change the content, pass them as the `key`. `title` names what could not be shown. Tests are treated as
   `component`
 - **The value of the person who opened the screen** (`screen-viewer.tsx`). A page whose content holds a form that writes wraps that content in
   `ScreenViewer`, inside the same `Suspense`, so that the value and the content come from one render. It sits here because only `app` and

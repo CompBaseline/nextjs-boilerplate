@@ -10,6 +10,7 @@ import {
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
+import { CHECKOUT_HEADING_ID } from "@/features/checkout/confirm/focus-target";
 import { CheckoutConfirmPageContent } from "@/features/checkout/confirm/page-content";
 import { OrderRecord } from "@/features/checkout/confirm/ui/order-record/order-record";
 import { CheckoutConfirmSkeleton } from "@/features/checkout/confirm/ui/skeleton/skeleton";
@@ -77,7 +78,9 @@ const CheckoutPage = personalPage({
   heading: (
     <PageHeader>
       <div>
-        <PageHeaderTitle>購入確認</PageHeaderTitle>
+        <PageHeaderTitle className="outline-hidden" id={CHECKOUT_HEADING_ID} tabIndex={-1}>
+          購入確認
+        </PageHeaderTitle>
         <PageHeaderDescription>
           内容を確かめて注文を確定します。確定するまで購入は成立しません。
         </PageHeaderDescription>

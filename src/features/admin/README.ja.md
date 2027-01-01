@@ -106,6 +106,7 @@ app レイヤーにあるためで、理由は「Action 戻り値契約」に書
 | ユーザー | success / empty | `Page/Admin/Users/List/{Default,Empty}` |
 | | 退会の確認・成立・競合 | `Page/Admin/Users/List/{WithdrawConfirm,Withdrawn,WithdrawConflicted}` |
 | | 結果の分からない退会・別のページへ移った後に届いた失敗 | `Features/Admin/Users/List/Withdrawal/{OutcomeOpen,LateFailureAfterMoving}` |
+| | 一覧を取得できない（それだけ / 退会が成立した後 / 拒まれた後） | `Page/Admin/Users/List/{FetchError,WithdrawnThenFetchError,ConflictedThenFetchError}` |
 | | loading | `Features/Admin/Users/List/Skeleton/Default` |
 | ユーザーへのクーポンの発行 | 入力、入力済み、バンドごと | `Page/Admin/Users/CouponNew/{Default,DefaultTablet,DefaultMobile,Filled}` |
 | | 欄の誤り、有効期限より後の利用開始 | `Page/Admin/Users/CouponNew/{InvalidFields,UsableAfterExpiry}` |
@@ -119,6 +120,7 @@ app レイヤーにあるためで、理由は「Action 戻り値契約」に書
 | | 停止の確認・送信中 | `Page/Admin/Campaigns/List/SuspendConfirm`, `Features/Admin/Campaigns/List/SuspendDialog/Submitting` |
 | | 停止の成立・停止済み（競合）・その他の失敗 | `Page/Admin/Campaigns/List/{Suspended,SuspendConflicted,SuspendFailed}` |
 | | 送り直しの競合・2 件の失敗・別のページへ移った後に届いた失敗 | `Features/Admin/Campaigns/List/Suspension/{ResendConflicted,TwoFailures,LateFailureAfterMoving}` |
+| | 一覧を取得できない（それだけ / 停止が成立した後 / 拒まれた後） | `Page/Admin/Campaigns/List/{FetchError,SuspendedThenFetchError,ConflictedThenFetchError}` |
 | | loading | `Page/Admin/Campaigns/List/Loading`, `Features/Admin/Campaigns/List/Skeleton/Default` |
 | キャンペーンの作成 | 入力、入力済み、帯ごと | `Page/Admin/Campaigns/New/{Default,DefaultTablet,DefaultMobile,Filled}` |
 | | 欄の誤り、期間や上限の逆転 | `Page/Admin/Campaigns/New/{InvalidFields,PeriodReversed}` |
@@ -128,7 +130,7 @@ app レイヤーにあるためで、理由は「Action 戻り値契約」に書
 | 配下の全画面 | error | `Features/Admin/ErrorState/{Default,WithRequestId,RetryPending,Stale}` |
 
 **loading と error は画面の合成からは届きません。**ローディング表示は `Suspense` の fallback、失敗表示は
-`/admin` の error 境界がレンダリングするもので、どちらも取得が成立した後の画面を撮る E2E の画面比較には
+`/admin` か画面の中の error 境界がレンダリングするもので、どちらも取得が成立した後の画面を撮る E2E の画面比較には
 現れません。VRT へ載せる経路は story しか無いため、コンポーネントそのものを story にしてあります。
 
 上の表は画面の状態と story の対応です。コンポーネントそのものが表せる状態（バンドごとの幅・契約上の最大長・

@@ -65,8 +65,9 @@ All are sent with `<form action>` + Server Action ([0033](../../../../adr/0033-f
 A removed line item **can be returned to the cart at the quantity it had when removed**. Returning it uses the same endpoint as setting the quantity;
 there is no dedicated endpoint.
 
-It can be returned **until that product is back in the cart**. Whether undo is possible is derived from "is that product still in the cart,"
-and no withdrawal signal is taken from the operation side.
+It can be returned **until that product is back in the cart**. Whether undo is possible is derived from "is that product still in the cart."
+The one signal taken from the operation side is that the removal was refused: nothing was removed, so there is nothing to undo.
+When the outcome of the removal is unknown, the undo is kept.
 It can be undone only while the same person is viewing the cart.
 
 The screen side does the remembering; **the server holds neither the removed line item nor the order before it disappeared**

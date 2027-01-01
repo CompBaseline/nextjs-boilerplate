@@ -8,6 +8,7 @@ import { checkHeld } from "@/adapters/server/held-submission/held-submission";
 import { createSubmissionTally } from "@/adapters/server/http/submission-tally";
 import { unsentFailureState } from "@/adapters/server/http/unsent-failure";
 import { isUnauthenticated } from "@/errors/app-error";
+import { ErrorKind } from "@/errors/error-kind";
 import {
   INQUIRY_REPLY_OPERATION,
   REPLY_BODY_FIELD,
@@ -21,6 +22,7 @@ import {
   actionStateFromError,
   failedActionState,
   succeededActionState,
+  withoutFailureKind,
 } from "@/model/action-state";
 import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
@@ -67,6 +69,11 @@ export async function replyInquiryAction(
     if (held.kind === "expired") return { status: "expired" };
     if (held.kind === "mismatched") {
       return failedActionState({ formError: REPLY_MALFORMED_MESSAGE });
+    }
+    if (held.kind === "person-mismatch") {
+      return withoutFailureKind(
+        failedActionState({ formError: REPLY_MALFORMED_MESSAGE, kind: ErrorKind.VIEWER_CHANGED }),
+      );
     }
 
     const parsed = parseAdminInquiryReplyForm(

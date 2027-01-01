@@ -10,6 +10,7 @@ import {
   failedActionState,
   idleActionState,
   succeededActionState,
+  withoutFailureKind,
 } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import type {
@@ -17,9 +18,11 @@ import type {
   RecordedActions,
   SendReply,
   StoppedReply,
+  SubmissionStop,
 } from "@/model/submission-record";
 
 import { sendingSubmissions, shownCompletions } from "./known-completions";
+import { PersonalContent, PersonalWatch } from "./personal-content";
 import {
   completedView,
   OWN_REF,
@@ -45,6 +48,11 @@ const DONE: State = succeededActionState("成立");
 const LOST: State = failedActionState({ formError: "不明", kind: ErrorKind.UNAVAILABLE });
 const REFUSED: State = failedActionState({ formError: "拒否", kind: ErrorKind.VALIDATION });
 
+const LAPSED: State = failedActionState({
+  formError: "権限がありません",
+  kind: ErrorKind.PERMISSION_DENIED,
+});
+
 const reserve = vi.fn<RecordedActions<State>["reserve"]>();
 const send = vi.fn<RecordedActions<State>["send"]>();
 const end = vi.fn<RecordedActions<State>["end"]>();
@@ -52,6 +60,50 @@ const reportShown = vi.fn<() => Promise<void>>();
 
 const actions: RecordedActions<State> = { reserve, send, end };
 const ports = { reportShown };
+
+const refused = vi.fn();
+const NO_VIEWS = { views: new Map(), reasons: new Set<never>() };
+const watcher = {
+  arrive: () => undefined,
+  leave: () => undefined,
+  reveal: () => true,
+  isShown: () => true,
+  isConfirmed: () => true,
+  hear: () => ({
+    ask: () => undefined,
+    refuse: refused,
+    look: () => undefined,
+    stop: () => undefined,
+  }),
+};
+
+/** 人と関わりのない理由で止めた返事。 */
+const STOPS_APART_FROM_VIEWER: Readonly<
+  Record<Exclude<SubmissionStop, "person-changed" | "person-unidentified">, StoppedReply>
+> = {
+  "already-completed": stoppedReply("already-completed"),
+  "already-ended": stoppedReply("already-ended"),
+  unsettled: stoppedReply("unsettled"),
+  outdated: stoppedReply("outdated"),
+  collided: stoppedReply("collided"),
+  "collided-with-completed": stoppedReply("collided-with-completed"),
+  expired: stoppedReply("expired"),
+  "content-changed": stoppedReply("content-changed"),
+  "content-too-long": stoppedReply("content-too-long"),
+  "no-room": stoppedReply("no-room"),
+  "record-missing": stoppedReply("record-missing"),
+};
+
+/** 見張られている区画。 */
+function Watched({ children }: { readonly children: ReactNode }) {
+  return (
+    <PersonalWatch views={NO_VIEWS} watcher={watcher}>
+      <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+        {children}
+      </PersonalContent>
+    </PersonalWatch>
+  );
+}
 
 class Boundary extends Component<{ children: ReactNode }, { readonly failed: boolean }> {
   override state = { failed: false };
@@ -97,18 +149,20 @@ function open(initial: OpenedRecord | null = openedWith(), target?: string, read
     }),
     {
       wrapper: ({ children }) => (
-        <Boundary>
-          <SubmissionRecordProvider
-            actions={actions}
-            opened={opened}
-            operation="transfer"
-            ports={ports}
-            readTerms={readTerms}
-            target={target}
-          >
-            {children}
-          </SubmissionRecordProvider>
-        </Boundary>
+        <Watched>
+          <Boundary>
+            <SubmissionRecordProvider
+              actions={actions}
+              opened={opened}
+              operation="transfer"
+              ports={ports}
+              readTerms={readTerms}
+              target={target}
+            >
+              {children}
+            </SubmissionRecordProvider>
+          </Boundary>
+        </Watched>
       ),
     },
   );
@@ -1024,6 +1078,81 @@ describe("useRecordedSubmission", () => {
       view: sentView(),
     });
   });
+
+  it.each(["person-changed", "person-unidentified"] as const)(
+    "%s で止められたら、記録の前でも後でも、いまの人を 1 度ずつ訊く",
+    async (stop) => {
+      reserve.mockResolvedValueOnce(stoppedReply(stop, null));
+      send.mockResolvedValueOnce(stoppedReply(stop, null));
+      const { submit } = open();
+
+      await submit();
+      expect(refused).toHaveBeenCalledOnce();
+
+      await submit();
+      expect(refused).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("確かめる操作と終わらせる操作を、人が違うとして止められたら、いまの人を 1 度ずつ訊く", async () => {
+    reserve.mockResolvedValueOnce(stoppedReply("person-changed", null));
+    end.mockResolvedValueOnce(stoppedReply("person-changed", null));
+    const { result } = open(openedWith(sentView()));
+
+    await settled(() => result.current.record.confirm(PREVIOUS_REF));
+    expect(refused).toHaveBeenCalledOnce();
+
+    await settled(() => result.current.record.end([PREVIOUS_REF]));
+    expect(refused).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    {
+      by: "新しい送信",
+      title: "ログインの理由なら、いまの人を 1 度ずつ訊く",
+      state: LAPSED,
+      times: 1,
+    },
+    {
+      by: "新しい送信",
+      title: "外してあっても、ログインの理由の印があれば、いまの人を 1 度ずつ訊く",
+      state: withoutFailureKind(LAPSED),
+      times: 1,
+    },
+    { by: "新しい送信", title: "ほかの理由なら、訊かない", state: REFUSED, times: 0 },
+    {
+      by: "確かめる送信",
+      title: "ログインの理由なら、いまの人を 1 度ずつ訊く",
+      state: LAPSED,
+      times: 1,
+    },
+    { by: "確かめる送信", title: "ほかの理由なら、訊かない", state: REFUSED, times: 0 },
+  ])("$byが断られた分類が、$title", async ({ by, state, times }) => {
+    reserve.mockResolvedValueOnce({ status: "rejected", state });
+    send.mockResolvedValueOnce({ status: "failed", state, view: null });
+    const { result, submit } = open(openedWith(sentView()));
+    const refuse = () =>
+      by === "新しい送信" ? submit() : settled(() => result.current.record.confirm(PREVIOUS_REF));
+
+    await refuse();
+    expect(refused).toHaveBeenCalledTimes(times);
+
+    await refuse();
+    expect(send).toHaveBeenCalledOnce();
+    expect(refused).toHaveBeenCalledTimes(times * 2);
+  });
+
+  it.each(Object.values(STOPS_APART_FROM_VIEWER))(
+    "人と関わりのない理由（$stop）で止められたら、訊かない",
+    async (reply) => {
+      reserve.mockResolvedValueOnce(reply);
+      const { submit } = open();
+
+      await submit();
+
+      expect(refused).not.toHaveBeenCalled();
+    },
+  );
 
   it("記録した後に止められたら、送っている最中の操作から外す", async () => {
     send.mockResolvedValue(stoppedReply("collided"));

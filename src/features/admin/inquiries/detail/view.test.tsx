@@ -62,10 +62,11 @@ describe("AdminInquiryDetailView", () => {
     );
   });
 
-  it("やり取りの始まりを出す", () => {
+  it("最初の 1 通を読んでいなくても、やり取りの始まりを出す", () => {
+    const startedAt = new Date("2026-08-01T00:00:00.000Z");
     render(
       <AdminInquiryDetailView
-        history={ADMIN_INQUIRY_HISTORY}
+        history={{ ...ADMIN_INQUIRY_HISTORY, startedAt }}
         inquiryId={ADMIN_INQUIRY_ID}
         replyAction={replyAction}
         seat={SEAT}
@@ -73,15 +74,13 @@ describe("AdminInquiryDetailView", () => {
     );
 
     expect(screen.getByText("開始")).toBeVisible();
-    expect(
-      screen.getByText(formatDateTime(ADMIN_INQUIRY_HISTORY.messages[0]?.createdAt ?? new Date())),
-    ).toBeVisible();
+    expect(screen.getByText(formatDateTime(startedAt))).toBeVisible();
   });
 
   it("1 通も無ければ、始まりの代わりにその旨を出す", () => {
     render(
       <AdminInquiryDetailView
-        history={{ ...ADMIN_INQUIRY_HISTORY, messages: [] }}
+        history={{ ...ADMIN_INQUIRY_HISTORY, messages: [], startedAt: null }}
         inquiryId={ADMIN_INQUIRY_ID}
         replyAction={replyAction}
         seat={SEAT}

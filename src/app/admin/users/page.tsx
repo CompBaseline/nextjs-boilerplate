@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ContentBoundary } from "@/app/content-boundary";
 import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
 import {
@@ -23,6 +24,7 @@ async function AdminUserListContent({ searchParams }: { searchParams: Promise<Ra
   return (
     <ScreenViewer>
       <AdminUserListPageContent
+        ListBoundary={ContentBoundary}
         searchParams={await searchParams}
         withdrawAction={withdrawUserAction}
       />

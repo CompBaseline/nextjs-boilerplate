@@ -1,5 +1,6 @@
 "use client";
 
+import { useLoadMoreFocus } from "@/components/app-starter/load-more/use-load-more-focus";
 import { useScreenRestarts } from "@/components/design-system/navigation/screen-link/use-screen-restarts";
 import type { CursorPage } from "@/model/pagination";
 import type { PurchaseHistoryEntry } from "@/model/purchase/purchase";
@@ -26,11 +27,14 @@ export type PurchaseInfiniteListProps = {
  */
 function LoadedPurchases({ initial, window, pageSize }: PurchaseInfiniteListProps) {
   const { items, loadMore, sentinelRef } = useInfinitePurchases(initial, window, pageSize);
+  const focus = useLoadMoreFocus({ state: loadMore, count: items.length, sentinelRef });
 
   return (
     <PurchaseLoadMoreList
       entries={items.map((purchase) => ({ purchase, href: purchaseDetailPath(purchase.code) }))}
-      loadMore={loadMore}
+      countRef={focus.countRef}
+      listRef={focus.listRef}
+      loadMore={focus.state}
       sentinelRef={sentinelRef}
     />
   );
