@@ -157,12 +157,17 @@ describe("decideConnection", () => {
     ({ action }) => {
       const { state } = lastOf(true, [...LIVE, { ...START, now: 100 }, directed(action)]);
 
-      for (const event of [ISSUED, { kind: "refused", error: undefined } as const]) {
-        const decided = decideConnection(state, event);
+      const connection = { ...CONNECTION, expiresAt: 200 };
+      const issued = decideConnection(state, { kind: "issued", connection, isHidden: false });
+      const refused = decideConnection(state, { kind: "refused", error: undefined });
 
-        expect(decided.acts).toEqual([]);
-        expect(decided.state.isStarting).toBe(false);
-      }
+      expect(issued.acts).toEqual([]);
+      expect(issued.state).toMatchObject({
+        isStarting: false,
+        ticket: { connection, isUsed: false },
+      });
+      expect(refused.acts).toEqual([]);
+      expect(refused.state).toMatchObject({ isStarting: false, ticket: null });
     },
   );
 

@@ -892,6 +892,9 @@ describe("openStream", () => {
 
   it("位置を持たない購読の取り直しの指示では、残っていた分を捨てて、つなぎ直しを予約する", async () => {
     const stream = await buffering(null);
+    stream.runTimers();
+    stream.latest()?.handlers.onEvent(envelope(7));
+    stream.told.length = 0;
 
     stream.latest()?.handlers.onControl(control("RESYNC"));
 
@@ -901,7 +904,8 @@ describe("openStream", () => {
     stream.runTimers();
     await settle();
 
-    expect(stream.received).toEqual([]);
+    expect(stream.reached).toEqual(["6"]);
+    expect(stream.requestConnection).toHaveBeenCalledTimes(2);
     expect(stream.sources).toHaveLength(2);
     expect(stream.latest()?.url).toBe(STREAM_URL);
 
