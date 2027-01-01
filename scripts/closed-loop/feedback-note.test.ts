@@ -35,10 +35,7 @@ describe("parseCodexFinding", () => {
     ["根拠なし", note.replace("scripts/tool.ts の復元チェックが失敗した。", "")],
     ["空白だけの根拠", note.replace("scripts/tool.ts の復元チェックが失敗した。", "  ")],
     ["根拠が N/A", note.replace("scripts/tool.ts の復元チェックが失敗した。", "N/A")],
-    [
-      "根拠が空白付きの N/A",
-      note.replace("scripts/tool.ts の復元チェックが失敗した。", "  N/A"),
-    ],
+    ["根拠が空白付きの N/A", note.replace("scripts/tool.ts の復元チェックが失敗した。", "  N/A")],
     ["改善案なし", note.replace("復元に失敗した段階を診断に表示する。", "該当なし")],
     ["秘密情報らしき記述", `${note}\nDB_PASS=fixture-sensitive-value`],
     ["ローカルのパス", `${note}\n/Users/example/private.txt`],
