@@ -67,6 +67,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             fonts.googleapis.com
             fonts.gstatic.com
 

@@ -42,6 +42,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             fonts.googleapis.com
             fonts.gstatic.com
       - name: Checkout
@@ -97,6 +98,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             fonts.googleapis.com
             fonts.gstatic.com
       - name: Checkout
@@ -169,6 +171,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             fonts.googleapis.com
             fonts.gstatic.com
       - name: Require every merge-group check to pass
@@ -209,6 +212,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             fonts.googleapis.com
             fonts.gstatic.com
       - name: Require a verified merge group
@@ -275,6 +279,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             fonts.googleapis.com
             fonts.gstatic.com
       - name: Require a verified merge group

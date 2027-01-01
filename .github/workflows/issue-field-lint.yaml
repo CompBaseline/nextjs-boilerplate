@@ -61,6 +61,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
 
       # The body is read through the API rather than from the event payload, so an edit
       # that lands while this job is queued is judged on what the issue now says.
