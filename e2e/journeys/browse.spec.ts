@@ -199,8 +199,14 @@ async function openInquiryBeforeHydration(page: Page, run: () => Promise<void>):
  * @returns 遡った後の位置
  */
 async function scrollConversationUp(page: Page): Promise<{ top: number; bottom: number }> {
+  await expect
+    .poll(async () => {
+      const { top, bottom } = await readConversationPlace(page);
+
+      return bottom - top;
+    })
+    .toBeLessThan(1);
   const opened = await readConversationPlace(page);
-  expect(opened.bottom - opened.top).toBeLessThan(1);
 
   await page.getByRole("region", { name: "サポートとのやり取り" }).hover();
   await page.mouse.wheel(0, -SCROLLED_UP_PX);
@@ -216,7 +222,7 @@ async function scrollConversationUp(page: Page): Promise<{ top: number; bottom: 
 }
 
 /**
- * 寸法の変化の通知が届き終わるまで待つ。通知は、描いた後に届く。
+ * 2 回描かれるまで待つ。届いた変化による寸法の通知は、次に描くときに届く。
  *
  * @param page - 対象のページ
  */
