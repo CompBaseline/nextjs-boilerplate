@@ -838,6 +838,16 @@ describe("MessageScrollerViewport", () => {
       "message-scroller-viewport",
     );
   });
+
+  it("枠の最後に、一覧の外で、最初に映す位置の印を置く", () => {
+    render(<Fixture />);
+
+    const target = getViewport().lastElementChild;
+
+    expect(target).toHaveClass("[scroll-initial-target:nearest]");
+    expect(target).toBeEmptyDOMElement();
+    expect(target?.previousElementSibling).toHaveAttribute("data-slot", "message-scroller-content");
+  });
 });
 
 describe("MessageScrollerContent", () => {

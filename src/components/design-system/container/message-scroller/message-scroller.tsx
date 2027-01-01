@@ -398,6 +398,7 @@ export function MessageScroller({
  * @see Storybook `Container/MessageScroller`
  */
 export function MessageScrollerViewport({
+  children,
   className,
   onScroll,
   ref,
@@ -439,7 +440,14 @@ export function MessageScrollerViewport({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: スクロール可能な領域は非対話でも focus 可能にする必要がある。外すと keyboard だけではスクロールできず WCAG 2.1.1 に反する
       tabIndex={0}
       {...props}
-    />
+    >
+      {children}
+      {/* 持たないブラウザーは無視し、hydration の後の位置合わせだけが働く。 */}
+      <div
+        className="[scroll-initial-target:nearest]"
+        data-slot="message-scroller-initial-target"
+      />
+    </section>
   );
 }
 
