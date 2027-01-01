@@ -180,6 +180,7 @@ describe("InquiryConversation", () => {
 
     await readEarlier();
     expect(await screen.findByText(MESSAGES[0]?.body ?? "")).toBeVisible();
+    expect(lastOptions().enabled).toBe(true);
     act(() => lastOptions().onEvents([eventFor(5, "発送しました。")], false));
 
     expect(screen.getByText("発送しました。")).toBeVisible();
