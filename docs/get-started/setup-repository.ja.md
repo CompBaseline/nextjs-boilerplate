@@ -79,7 +79,7 @@ make setup-repo
 4. `sync-before-merge` を使うブランチがすべてキューに切り替わったら、
    [ワークフロー README の手順](../../.github/workflows/README.ja.md#マージ前に-pr-へ-base-を取り込む)で代替処理を撤去する。
 
-上流の[リリースキュー用ルールセット](../../.github/settings/merge-queue/release-merge-queue.json)は `release/v0.9.0` を対象とし、インポート直後は無効。有効にする前に GitHub 上の release ルールセットと保護設定を照合する。`make setup-repo` の適用対象は `.github/settings/rulesets/` 内のファイル。 <!-- boilerplate-only:line -->
+上流の[リリースキュー用ルールセット](../../.github/settings/merge-queue/release-merge-queue.json)はインポート直後は無効。`~DEFAULT_BRANCH` を使い、キューを現在のリリースに追従させる。有効にする前に GitHub 上の release ルールセットと保護設定を照合する。キューの適用を確認したら、既存の release ルールセットからデフォルトブランチを除外し、旧リリースへのチェックが残っていることを確認する。除外にブランチ名の指定が必要な場合は、デフォルトブランチを切り替えるたびに更新する。`make setup-repo` の適用対象は `.github/settings/rulesets/` 内のファイル。 <!-- boilerplate-only:line -->
 
 **GitHub Merge Queue を使わない場合**は、`ci-gate`・`baseline-approval`・`label-gate` の結果を `pull_request` で報告する。
 既にキュー用に変更した CI を引き継いだ場合は、`merge_group` 専用になった必須ジョブを PR 側に戻し、ルールセットがその報告名を要求することを確認する。

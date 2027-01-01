@@ -76,7 +76,7 @@ result, including earlier PRs in the queue, so it can validate the latest base w
 4. When the queue covers every branch that uses `sync-before-merge`, remove the fallback
    [as described in the workflows README](../../.github/workflows/README.md#keep-a-pr-up-to-date-before-merging).
 
-The upstream [release queue ruleset](../../.github/settings/merge-queue/release-merge-queue.json) targets `release/v0.9.0` and imports disabled. Compare its protections with the live release ruleset before activating it. `make setup-repo` only applies files in `.github/settings/rulesets/`. <!-- boilerplate-only:line -->
+The upstream [release queue ruleset](../../.github/settings/merge-queue/release-merge-queue.json) imports disabled and uses `~DEFAULT_BRANCH` so the queue follows the current release. Compare its protections with the live release ruleset before activating it. After activating it, exclude the default branch from the existing release ruleset and verify that older releases still have their checks. If your setup requires an exact exclusion, update it whenever the default branch changes. `make setup-repo` only applies files in `.github/settings/rulesets/`. <!-- boilerplate-only:line -->
 
 **If you do not use GitHub Merge Queue**, keep `ci-gate`, `baseline-approval`, and `label-gate` reporting on `pull_request`.
 If you inherited a queue-specific CI configuration, restore any required jobs that only run on `merge_group` to the PR path and
