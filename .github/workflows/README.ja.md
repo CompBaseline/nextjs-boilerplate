@@ -365,7 +365,7 @@ CI Checks のワークフローには `paths:` / `paths-ignore:` を付けない
 
 ### 依存スキャナーだけは「影響しうるもの」の側を書く
 
-`dependency-scan` / `dependency-audit` / `osv-scan` / `tools-cooldown` は `ignore:` ではなく **`only:`** を渡す。依存の脆弱性を決めているのは lockfile、pin の公開日時を決めているのは `mise.toml` であって、ソースをいくら動かしてもスキャナーの答えは変わらない。「影響しえないもの」を列挙する側で書こうとすると、それは「lockfile 以外のすべて」になり、書ける形にならない。
+`dependency-scan` / `dependency-audit` / `osv-scan` / `tools-cooldown` は `ignore:` ではなく **`only:`** を渡す。依存の脆弱性を決めているのは lockfile と、`mise.toml` にあるスキャナーの版、pin の公開日時を決めているのは `mise.toml` であって、ソースをいくら動かしてもスキャナーの答えは変わらない。「影響しえないもの」を列挙する側で書こうとすると、それは「`only:` に挙げたファイル以外のすべて」になり、書ける形にならない。
 
 **許可リストが許されるのはここだけで、条件が 2 つある。**
 

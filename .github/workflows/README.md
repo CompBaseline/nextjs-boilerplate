@@ -366,7 +366,7 @@ What is passed is a list of "**what cannot affect me**", not a list of what does
 
 ### Only dependency scanners write the "can affect" side
 
-`dependency-scan` / `dependency-audit` / `osv-scan` / `tools-cooldown` pass **`only:`** rather than `ignore:`. Dependency vulnerabilities are decided by the lockfile and pin publish times by `mise.toml`; however much the source moves, the scanners' answer does not change. Trying to write it on the "cannot affect" side would mean "everything except the lockfile", which is not a writable form.
+`dependency-scan` / `dependency-audit` / `osv-scan` / `tools-cooldown` pass **`only:`** rather than `ignore:`. Dependency vulnerabilities are decided by the lockfile and by the versions of the scanners in `mise.toml`, and pin publish times by `mise.toml`; however much the source moves, the scanners' answer does not change. Trying to write it on the "cannot affect" side would mean "everything except the files listed in `only:`", which is not a writable form.
 
 **This is the only place an allowlist is permitted, and there are two conditions.**
 
