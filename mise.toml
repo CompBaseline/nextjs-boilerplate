@@ -32,7 +32,7 @@ pipx.uvx = true
 # `graphify`（y 1 つ）は PyPI の空き名。綴りは必ず graphifyy
 "pipx:graphifyy" = "0.9.133"
 # シェル出力の圧縮。効く範囲と使ってはいけない mode は .claude/README.md
-"aqua:rtk-ai/rtk" = "0.45.0"
+"github:rtk-ai/rtk" = { version = "1.4.0", matching_regex = '^rtk-oss-.*[.](tar[.]gz|zip)$' }
 
 # 画面の実測（AI アシスタント向け）
 "aqua:vercel-labs/agent-browser" = "0.45.1"
