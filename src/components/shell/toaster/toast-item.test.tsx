@@ -30,7 +30,7 @@ function renderItem(toast: Toast, onDismiss = vi.fn()) {
   return onDismiss;
 }
 
-/** 残り時間が `elapsedMs` の通知を、時計を進めながら描く。 */
+/** `duration` が `elapsedMs` の通知を描き、止めるときに時計も `elapsedMs` だけ進める。 */
 function ToastItemOnClock({
   elapsedMs,
   onDismiss,
@@ -95,7 +95,9 @@ describe("ToastItem", () => {
     const props = { elapsedMs: TOAST_TICK_INTERVAL_MS, onDismiss };
     const { rerender } = render(<ToastItemOnClock {...props} paused={false} />);
 
+    const startedAt = Date.now();
     rerender(<ToastItemOnClock {...props} paused={true} />);
+    expect(Date.now()).toBe(startedAt + TOAST_TICK_INTERVAL_MS);
     expect(onDismiss).not.toHaveBeenCalled();
 
     rerender(<ToastItemOnClock {...props} paused={false} />);
