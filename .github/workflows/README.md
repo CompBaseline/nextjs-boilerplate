@@ -19,7 +19,7 @@ The ones that exist are **CI Checks** / **Security** / **Documentation**. Deploy
 
 ### Keep a PR up to date before merging
 
-Apply `sync-before-merge` to an open, non-draft PR from a work branch in this repository. Baseline Conflict checks the queue
+On a base without a GitHub merge queue rule, apply `sync-before-merge` to an open, non-draft PR from a work branch in this repository. Baseline Conflict checks the queue
 on protected base updates and every ten minutes on the default branch. Use its manual dispatch on another protected base if it
 has not advanced. It updates one PR at a time per base, in PR number order among candidates it can update. If an eligible queued
 PR already includes the current base, it waits until that PR closes or leaves the queue. Remove the label to withdraw a PR.
@@ -29,6 +29,14 @@ GitHub's branch update API handles clean merges. If the sole conflict is the bas
 [baseline conflict and retake flow](../../docs/design/vrt.md) handles it. Existing required checks and human approvals still apply.
 An automated update can dismiss prior approvals under the branch rules. GitHub Auto-merge can be enabled separately for PRs that
 should merge when they satisfy those rules.
+
+When the base has an active `merge_queue` ruleset rule, Baseline Conflict leaves ordinary branch updates to GitHub. Protected-base pushes
+and manual runs still resolve conflicts limited to `baseline/images`. Retakes use the CI comparison for the source PR. Before publishing,
+the workflow checks that both the PR and the base still match the capture. A changed base or PR requires a new comparison.
+
+[Merge Queue CI](merge-queue.yaml) runs type checking, lint, build, tests, VRT and E2E on the queued commit. It resolves the group through
+the parents of its merge commits and checks the labels requested on the identified PR heads. For a changed baseline pointer it verifies
+approval of the image set selected by the group. The PR workflows still run before enqueueing.
 
 Once GitHub Merge Queue is in use on every branch that relies on `sync-before-merge`, remove the fallback. Remove the
 label from the repository and `../settings/labels.json`, the schedule and its queued-work check in `baseline-conflict.yaml`,

@@ -41,6 +41,10 @@ export type WorkflowContexts = {
   jobs: JobContext[];
   /** `on.pull_request` の宣言。トリガを持たなければ null。 */
   pullRequest: PullRequestTrigger | null;
+  /** `pull_request` だけで実行されることを確認済みなら true。 */
+  pullRequestOnly?: true;
+  /** すべての `merge_group` の検査要求だけに応えるなら true。 */
+  mergeGroupOnly?: true;
 };
 
 /** ディレクトリの中身 1 つ。`node:fs` の `Dirent` が満たす。 */
@@ -289,7 +293,47 @@ export function readWorkflowContexts(file: string, source: string): WorkflowCont
     };
   });
 
-  return { file, jobs, pullRequest: readPullRequestTrigger(resolved.on) };
+  const mergeGroupOnly = isMergeGroupOnly(resolved.on);
+  return {
+    file,
+    jobs,
+    pullRequest: readPullRequestTrigger(resolved.on),
+    ...(hasOnlyTrigger(resolved.on, "pull_request") ? { pullRequestOnly: true as const } : {}),
+    ...(mergeGroupOnly ? { mergeGroupOnly: true as const } : {}),
+  };
+}
+
+/**
+ * workflow が指定のイベントだけで起動するかを確認する。
+ * @param on - 解決済みの `on:` 宣言。
+ * @param event - 許可するイベント名。
+ * @returns 他のイベントが宣言されていなければ true。
+ */
+function hasOnlyTrigger(on: unknown, event: string): boolean {
+  if (typeof on === "string") return on === event;
+  if (Array.isArray(on)) return on.length === 1 && on[0] === event;
+  return on !== null && typeof on === "object" && Object.keys(on).length === 1 && event in on;
+}
+
+/**
+ * マージキューのすべての検査要求に対して専用の報告元になれるかを調べる。
+ * @param on - 解決済みの `on:` 宣言。
+ * @returns `merge_group` だけで起動し、検査要求を絞らないときに true。
+ */
+function isMergeGroupOnly(on: unknown): boolean {
+  if (!hasOnlyTrigger(on, "merge_group")) return false;
+  if (typeof on === "string" || Array.isArray(on)) return true;
+
+  const trigger = (on as { merge_group: unknown }).merge_group;
+  if (trigger === null) return true;
+  return (
+    typeof trigger === "object" &&
+    trigger !== null &&
+    !Array.isArray(trigger) &&
+    Object.keys(trigger).every((key) => key === "types") &&
+    (!("types" in trigger) ||
+      (Array.isArray(trigger.types) && trigger.types.includes("checks_requested")))
+  );
 }
 
 /**
@@ -403,6 +447,16 @@ export function findViolations(
       continue;
     }
     if (others.length > 0) {
+      const queue = declaring.filter(({ workflow }) => workflow.mergeGroupOnly);
+      const ordinary = declaring.filter(({ workflow }) => workflow.pullRequestOnly);
+      if (declaring.length === 2 && queue.length === 1 && ordinary.length === 1) {
+        for (const { workflow, job } of declaring) {
+          violations.push(...findJobViolations(context, workflow, job));
+        }
+        for (const { workflow } of ordinary)
+          violations.push(...findTriggerViolations(context, workflow));
+        continue;
+      }
       const where = [...new Set(declaring.map((entry) => entry.workflow.file))].join(" / ");
       violations.push(
         `\`${context}\`: ${declaring.length} 個の job が同じ名前を宣言しています（${where}）。どの結果を必須にしているのか決まりません`,
