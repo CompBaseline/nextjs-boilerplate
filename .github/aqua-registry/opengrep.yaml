@@ -1,0 +1,41 @@
+# opengrep 2.x の配布物の名前と署名の照合。固定している mise の内蔵の登録簿は、Linux x64 を 1.x の名前で探す。
+# setup-mise の mise を 2026.12.15 以上にしたら、sast.yaml の MISE_AQUA_REGISTRIES と一緒に消す。
+#
+# 写した元: aquaproj/aqua-registry の 2640e1b8a079d87778539b5e7563ce901f520af5
+# pkgs/opengrep/opengrep/registry.yaml から、2.x の定義だけ（MIT License, Copyright (c) 2021 Shunsuke Suzuki）
+packages:
+  - type: github_release
+    repo_owner: opengrep
+    repo_name: opengrep
+    description: Static code analysis engine to find security issues in code
+    version_constraint: "false"
+    version_overrides:
+      - version_constraint: "true"
+        asset: opengrep_{{.OS}}_x86
+        format: raw
+        replacements:
+          darwin: osx
+        overrides:
+          - goos: linux
+            goarch: arm64
+            asset: opengrep_{{.OS}}_{{.Arch}}
+            replacements:
+              arm64: aarch64
+          - goos: darwin
+            goarch: arm64
+            asset: opengrep_{{.OS}}_{{.Arch}}
+          - goos: windows
+            format: zip
+            asset: opengrep_{{.OS}}_x86.{{.Format}}
+        cosign:
+          opts:
+            - --certificate
+            - https://github.com/opengrep/opengrep/releases/download/{{.Version}}/{{.Asset}}.cert
+            - --signature
+            - https://github.com/opengrep/opengrep/releases/download/{{.Version}}/{{.Asset}}.sig
+            - --certificate-identity-regexp
+            - https://github.com/opengrep/opengrep.+
+            - --certificate-oidc-issuer
+            - https://token.actions.githubusercontent.com
+            - --certificate-github-workflow-repository
+            - opengrep/opengrep
