@@ -118,6 +118,10 @@ test("カートに追加: 引き出しが開いた後に失敗すると、引き
   await signInAs("user");
   await page.setViewportSize({ width: NARROW_WIDTH, height: VIEWPORT_HEIGHT });
   await page.goto("/products");
+  await expect(page.getByRole("button", { name: /^カート .+を開く$/ })).toHaveAttribute(
+    "aria-haspopup",
+    "dialog",
+  );
 
   const held = await holdNextAction(page);
   await row.getByRole("button", { name: "カートに追加" }).click();
