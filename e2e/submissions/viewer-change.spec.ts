@@ -266,6 +266,9 @@ test("登録の途中でログアウトすると、入力が無くなり、ロ�
   await expect(page.locator(FILLED_REGION)).toHaveCount(0);
 });
 
+/** 止めてから渡した答えに付ける印。 */
+const HELD_HEADER = "x-test-held";
+
 /**
  * 見ている人を確かめる通信を、アプリが打ち切っても続けさせる。
  *
@@ -275,30 +278,34 @@ test("登録の途中でログアウトすると、入力が無くなり、ロ�
  * 画面の時計を差し替える前に呼ぶ。差し替えた後だと、数が進まない。
  *
  * @param page - 確かめる画面を開いたページ
- * @returns アプリに渡してから 2 回描かれた答えの数を読む関数。従わなかった答えも数える
+ * @returns 止めてから渡した答えのうち、アプリに渡ってから 2 回描かれた数を読む関数。従わなかった答えも数える
  */
 async function keepChecksAlive(page: Page): Promise<() => Promise<number>> {
-  const handled = await page.evaluateHandle((path) => {
-    const record = { count: 0 };
-    const send = window.fetch.bind(window);
-    const onFrame = window.requestAnimationFrame.bind(window);
-    window.fetch = async (input, init) => {
-      const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
-      if (pathname !== path) return send(input, init);
+  const handled = await page.evaluateHandle(
+    ({ path, mark }) => {
+      const record = { count: 0 };
+      const send = window.fetch.bind(window);
+      const onFrame = window.requestAnimationFrame.bind(window);
+      window.fetch = async (input, init) => {
+        const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+        if (pathname !== path) return send(input, init);
 
-      const response = await send(input, { ...init, signal: null });
-      // 答えに従って描き直すなら、次に描くまでに済む。
-      onFrame(() =>
-        onFrame(() => {
-          record.count += 1;
-        }),
-      );
+        const response = await send(input, { ...init, signal: null });
+        if (!response.headers.has(mark)) return response;
+        // 答えに従って描き直すなら、次に描くまでに済む。
+        onFrame(() =>
+          onFrame(() => {
+            record.count += 1;
+          }),
+        );
 
-      return response;
-    };
+        return response;
+      };
 
-    return record;
-  }, WHO_PATH);
+      return record;
+    },
+    { path: WHO_PATH, mark: HELD_HEADER },
+  );
 
   return () => handled.evaluate(({ count }) => count);
 }
@@ -316,9 +323,12 @@ test("確かめている間にもう一度人が替わると、前の答えが�
   await page.route(WHO, async (route) => {
     if (!isHolding) return route.fallback();
     const response = await route.fetch({ maxRetries: RESET_RETRIES });
-    const deliver = () => route.fulfill({ response });
-    if (!isHolding) return deliver();
-    answers.push({ status: response.status(), deliver });
+    if (!isHolding) return route.fulfill({ response });
+    const headers = { ...response.headers(), [HELD_HEADER]: "1" };
+    answers.push({
+      status: response.status(),
+      deliver: () => route.fulfill({ response, headers }),
+    });
   });
   const sameAnswers = () => answers.filter(({ status }) => status === 204);
   const otherAnswers = () => answers.filter(({ status }) => status === 412);
@@ -346,14 +356,14 @@ test("確かめている間にもう一度人が替わると、前の答えが�
     }, FILLED_REGION);
 
     const former = sameAnswers();
-    const handledBefore = await countHandled();
     await Promise.all(former.map(({ deliver }) => deliver()));
-    await expect.poll(countHandled).toBe(handledBefore + former.length);
+    await expect.poll(countHandled).toBe(former.length);
     await expect(addressField(page)).toBeHidden();
     expect(await typedValues(page)).toBe(1);
 
     isHolding = false;
-    await Promise.all(otherAnswers().map(({ deliver }) => deliver()));
+    const rest = answers.filter((answer) => !former.includes(answer));
+    await Promise.all(rest.map(({ deliver }) => deliver()));
     await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
     await expect(page.locator(FILLED_REGION)).toHaveCount(0);
 
