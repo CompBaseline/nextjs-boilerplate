@@ -73,11 +73,9 @@ function watchOuterSurfaces(): void {
   if (outerObserver !== null) return;
   outerObserver = new MutationObserver((records) => {
     const added = new Set(records.flatMap(({ addedNodes }) => [...addedNodes]));
-    const surfaces = [...document.body.children].filter(
-      (child) => added.has(child) && isOuterSurface(child),
-    );
-    if (surfaces.length === 0) return;
-    for (const surface of surfaces) outerSurfaces.add(surface);
+    for (const child of document.body.children) {
+      if (added.has(child) && isOuterSurface(child)) outerSurfaces.add(child);
+    }
     putVacantLast(document.body);
   });
   outerObserver.observe(document.body, { childList: true });

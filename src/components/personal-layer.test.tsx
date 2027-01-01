@@ -828,7 +828,7 @@ describe("keepOpenedReadable", () => {
     expect(isInPaintOrder(layer, added)).toBe(true);
   });
 
-  it("同意の案内が出ている間は、その後に外の面が加わっても、案内の前に在る描き先に案内を越えさせない", async () => {
+  it("同意の案内が出ている間は、その後に外の面が加わっても、案内の前に在る描き先に案内を越えさせず、案内が消えたら面の後ろへ送る", async () => {
     const [layer, banner] = [placeLayer(), placeLayer()];
     banner.setAttribute("data-slot", "consent-banner");
     banner.append("案内");
@@ -840,7 +840,6 @@ describe("keepOpenedReadable", () => {
     expect(isInPaintOrder(layer, banner, surface)).toBe(true);
 
     banner.remove();
-    openIn(layer).remove();
     await mutationsDelivered();
     expect(isInPaintOrder(surface, layer)).toBe(true);
   });
