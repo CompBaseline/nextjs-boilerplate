@@ -771,7 +771,7 @@ test("カートの引き出しを読み込む間に押してから移ると、�
   await expectScreen(page, MYPAGE);
   await page.waitForLoadState("networkidle");
   // 移る先が要る部品を読み終えておく。先読みが下で止まると、移る操作も終わらない。見出しは部品を
-  // 待たずに出るので、部品の中に描かれる一覧まで待つ。
+  // 待たずに出ることがあるので、部品が要る一覧まで待つ。
   await visit(page, COUPONS);
   await expect(page.getByRole("list", { name: "保有クーポンの一覧" })).toBeVisible();
   await visit(page, MYPAGE);
