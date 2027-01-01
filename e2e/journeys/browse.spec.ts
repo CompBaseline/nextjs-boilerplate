@@ -148,6 +148,9 @@ test("読み足しても終わりが見えたままの高い画面では、送�
 /** 問い合わせの会話が、枠に収まらない画面の大きさ。 */
 const SHORT_VIEWPORT = { width: 1280, height: 520 };
 
+/** 問い合わせの会話を、上へ遡る量。 */
+const SCROLLED_UP_PX = 60;
+
 /**
  * 問い合わせの会話の枠が、どこを映しているかを読む。
  *
@@ -166,8 +169,10 @@ function readConversationPlace(page: Page): Promise<{ top: number; bottom: numbe
 test("問い合わせの会話は、画面がつながる前から一番下を映す", async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== SHOT_ENGINE, "最初の位置の指定を持つのは Chromium だけ");
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  let heldCount = 0;
   // 同じ場所の CSS まで止めると、待機表示が中身へ替わらない。
   await page.route("**/_next/static/chunks/**/*.js*", async (route) => {
+    heldCount += 1;
     await released;
     await route.fallback();
   });
@@ -176,11 +181,12 @@ test("問い合わせの会話は、画面がつながる前から一番下を�
 
   try {
     await page.goto("/mypage/inquiry", { waitUntil: "commit" });
+    await expect.poll(() => heldCount).toBeGreaterThan(0);
     await expect(page.getByRole("region", { name: "サポートとのやり取り" })).toBeVisible();
 
     const { top, bottom } = await readConversationPlace(page);
     expect(bottom).toBeGreaterThan(0);
-    expect(top).toBe(bottom);
+    expect(bottom - top).toBeLessThan(1);
   } finally {
     release();
   }
@@ -197,7 +203,7 @@ test("問い合わせの会話を上へ遡った後に新着が届いても、�
   const conversation = page.getByRole("region", { name: "サポートとのやり取り" });
   const { promise: scrolled, resolve: letArrive } = Promise.withResolvers<void>();
   let isSubscribing = false;
-  let event = "";
+  let event: string | null = null;
 
   await page.route("**/api/inquiries/me/stream-ticket", async (route) => {
     isSubscribing = true;
@@ -209,19 +215,29 @@ test("問い合わせの会話を上へ遡った後に新着が届いても、�
       },
     });
   });
-  await page.route("**/api/stream?*", (route) =>
-    route.fulfill({ contentType: "text/event-stream", body: event }),
-  );
+  // 応答は 1 回で閉じる。張り直しにも返すと、同じ新着が 2 度届いて、取り直しが始まる。
+  await page.route("**/api/stream?*", async (route) => {
+    if (event === null) return;
+    const body = event;
+    event = null;
+    await route.fulfill({ contentType: "text/event-stream", body });
+  });
   await signIn();
   await page.setViewportSize(SHORT_VIEWPORT);
   await page.goto("/mypage/inquiry");
   await expect.poll(() => isSubscribing).toBe(true);
 
   const opened = await readConversationPlace(page);
-  expect(opened.top).toBe(opened.bottom);
+  expect(opened.bottom - opened.top).toBeLessThan(1);
+  // 端まで遡ると、動かなかったことと、端で止まったことを見分けられない。
+  expect(opened.top).toBeGreaterThan(SCROLLED_UP_PX);
   await conversation.hover();
-  await page.mouse.wheel(0, -60);
-  await expect.poll(async () => (await readConversationPlace(page)).top).toBe(opened.top - 60);
+  await page.mouse.wheel(0, -SCROLLED_UP_PX);
+  await expect
+    .poll(async () => Math.round(opened.top - (await readConversationPlace(page)).top))
+    .toBe(SCROLLED_UP_PX);
+  await expect(page.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  const reading = await readConversationPlace(page);
 
   const sequence = (await conversation.locator("[data-scroll-anchor]").count()) + 1;
   const now = new Date().toISOString();
@@ -244,7 +260,12 @@ test("問い合わせの会話を上へ遡った後に新着が届いても、�
   letArrive();
 
   await expect(conversation.getByText(arrival)).toBeAttached();
+  // 寸法の変化の通知は、描いた後に届く。その後の位置を見る。
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
   const arrived = await readConversationPlace(page);
-  expect(arrived.bottom).toBeGreaterThan(opened.bottom);
-  expect(arrived.top).toBe(opened.top - 60);
+  expect(arrived.bottom).toBeGreaterThan(reading.bottom);
+  expect(Math.abs(arrived.top - reading.top)).toBeLessThan(1);
+  await expect(page.getByRole("button", { name: "最新へ移動" })).toBeVisible();
 });

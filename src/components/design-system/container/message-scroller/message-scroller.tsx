@@ -442,7 +442,6 @@ export function MessageScrollerViewport({
       {...props}
     >
       {children}
-      {/* 持たないブラウザーは無視し、hydration の後の位置合わせだけが働く。 */}
       <div
         className="[scroll-initial-target:nearest]"
         data-slot="message-scroller-initial-target"
