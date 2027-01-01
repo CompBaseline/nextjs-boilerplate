@@ -31,6 +31,22 @@ Codex CLI は、信頼済みプロジェクトの `.codex/config.toml` を読み
 
 各スクリプトは引数全体を検証する。`scripts/make-ai.sh` は選定した非破壊的な `ai-` チェックを一つ、または `help`、`load-status`、`base-branch` の参照を受け付ける。`scripts/git-switch-new.sh` は origin の現行リリースから feature と bugfix ブランチを作成する。hotfix には開始点の明示が必要となる。`scripts/git-switch-work.sh` はローカルに存在する feature と bugfix ブランチだけを受け付ける。コマンドルールは直接の `git switch` を禁止し、両スクリプトの実行に承認を求める。`scripts/gh-read.sh` は REST リクエストを GET に固定し、機密情報に関わるパスと GraphQL の mutation を拒否する。実行手順は [`CODEX.md`](../CODEX.md) を参照する。
 
+## リポジトリの手順
+
+| 作業 | Codex の手順 |
+| --- | --- |
+| 呼び出し元、影響範囲、関係を調べ、グラフの鮮度を確認する | [graphify-code](skills/graphify-code/SKILL.md) |
+| リポジトリの現状を確認するか、未決の選択肢を検討する | [repo-truth](skills/repo-truth/SKILL.md) と [research](skills/research/SKILL.md) |
+| フックやツールの実行失敗を診断する | [repo-ops](skills/repo-ops/SKILL.md) |
+| 担当のジェネレーターと検査を使って base マージを解決する | [resolve-merge](skills/resolve-merge/SKILL.md) |
+| コメントを調べ、承認された文書変更を反映する | [settle-comments](skills/settle-comments/SKILL.md) |
+| 型付き環境設定とその検証を追加する | [new-env](skills/new-env/SKILL.md) |
+| PR を公開し、push の中断から復旧して CI を確認する | [submit-pr](skills/submit-pr/SKILL.md) |
+
+共有 Graphify 成果物は `sh .codex/scripts/make-ai.sh ai-graphify-fetch` で取得する。
+`tmp/ai-logs/graphify-fetch.txt` に出る公開元ブランチとグラフのパスを使う。
+問い合わせには固定版 Graphify CLI を使い、選んだグラフを明示する。
+
 ## クローズドループ
 
 ローカルの Codex セッションでは、`/hooks` でプロジェクトのライフサイクルフックを確認する。セッション開始でウィンドウを開くか再開し、閉じたウィンドウを送出対象にする。手動圧縮でウィンドウを切り替え、セッション終了で閉じる。

@@ -27,6 +27,22 @@ The command rules classify out-of-sandbox execution; they do not expand filesyst
 
 The scripts each validate their whole argument list. `scripts/make-ai.sh` accepts one selected, non-destructive `ai-` check or the `help`, `load-status`, and `base-branch` lookups. `scripts/git-switch-new.sh` creates feature and bugfix branches from the current release on origin and requires an explicit start point for a hotfix. `scripts/git-switch-work.sh` accepts only existing local feature or bugfix branches. The command rules forbid direct `git switch` and prompt for the two scripts. `scripts/gh-read.sh` fixes REST requests to GET and rejects sensitive paths and GraphQL mutation terms. See [`CODEX.md`](../CODEX.md) for the execution workflow.
 
+## Repository procedures
+
+| Task | Codex procedure |
+| --- | --- |
+| Find callers, impact or relationships and check graph freshness | [graphify-code](skills/graphify-code/SKILL.md) |
+| Establish current repository facts or evaluate an open choice | [repo-truth](skills/repo-truth/SKILL.md) and [research](skills/research/SKILL.md) |
+| Diagnose a failed hook or tool invocation | [repo-ops](skills/repo-ops/SKILL.md) |
+| Resolve a base merge with the owning generators and checks | [resolve-merge](skills/resolve-merge/SKILL.md) |
+| Review comments, obtain approval and apply documentation changes | [settle-comments](skills/settle-comments/SKILL.md) |
+| Add a typed environment setting and its verification | [new-env](skills/new-env/SKILL.md) |
+| Publish a PR, recover an interrupted push and verify CI | [submit-pr](skills/submit-pr/SKILL.md) |
+
+For shared Graphify artifacts, use `sh .codex/scripts/make-ai.sh ai-graphify-fetch`.
+Use the publishing branch and graph path in `tmp/ai-logs/graphify-fetch.txt`. The lookup
+itself uses the pinned Graphify CLI with the selected graph explicitly.
+
 ## Closed-loop feedback
 
 For local Codex sessions, review the project's lifecycle hooks with `/hooks`. Session start opens or resumes the work window and queues delivery of closed windows. Manual compaction rotates the window, and session end closes it.
