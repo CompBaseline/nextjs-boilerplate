@@ -8,6 +8,8 @@
 // なぜ記録を読むのか、どこまでを読んでよいのかは
 // [README](../README.md) が挙げる決定が持つ。
 
+import { toolFailureReason } from "./tool-failures.js";
+
 type EventKind = "prompt" | "assistant" | "tool_use" | "tool_result" | "interrupt" | "command";
 
 /** 記録から取り出した出来事 1 つ。 */
@@ -21,6 +23,9 @@ export type Event = {
   readonly name?: string;
   /** `tool_result` が成功したか */
   readonly ok?: boolean;
+  readonly callId?: string;
+  readonly errorCode?: string;
+  readonly exitCode?: number;
 };
 
 /**
@@ -48,6 +53,10 @@ type Block = {
   readonly type?: unknown;
   readonly name?: unknown;
   readonly input?: unknown;
+  readonly id?: unknown;
+  readonly tool_use_id?: unknown;
+  readonly error_code?: unknown;
+  readonly exit_code?: unknown;
   readonly is_error?: unknown;
   readonly text?: unknown;
 };
@@ -116,7 +125,12 @@ function fromBlock(part: Block, at: number): readonly Event[] {
   const found: Event[] = [];
 
   if (part.type === "tool_use" && typeof part.name === "string") {
-    found.push({ at, kind: "tool_use", name: part.name });
+    found.push({
+      at,
+      kind: "tool_use",
+      name: part.name,
+      ...(typeof part.id === "string" ? { callId: part.id } : {}),
+    });
 
     if (part.name === "Skill") {
       const input = part.input;
@@ -130,7 +144,18 @@ function fromBlock(part: Block, at: number): readonly Event[] {
   }
 
   if (part.type === "tool_result") {
-    found.push({ at, kind: "tool_result", ok: part.is_error !== true });
+    const failed =
+      typeof part.is_error === "boolean"
+        ? part.is_error
+        : toolFailureReason(part.error_code, part.exit_code) !== "unknown";
+    found.push({
+      at,
+      kind: "tool_result",
+      ok: !failed,
+      ...(typeof part.tool_use_id === "string" ? { callId: part.tool_use_id } : {}),
+      ...(typeof part.error_code === "string" ? { errorCode: part.error_code } : {}),
+      ...(typeof part.exit_code === "number" ? { exitCode: part.exit_code } : {}),
+    });
   }
 
   if (typeof part.text === "string") {

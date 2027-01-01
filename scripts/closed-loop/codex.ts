@@ -1,5 +1,6 @@
 import path from "node:path";
 import { zstdDecompressSync } from "node:zlib";
+import { recordToolFailure, type ToolFailure, toolFailureReason } from "./tool-failures.js";
 
 /** Codex が古い記録を圧縮するときに、元のファイル名へ足す拡張子。 */
 export const COMPRESSED_SUFFIX = ".zst";
@@ -11,6 +12,7 @@ export type CodexCounts = {
   readonly humanPrompts: number;
   readonly toolCalls: number;
   readonly toolFailures?: number;
+  readonly toolFailureBreakdown?: readonly ToolFailure[];
   readonly interrupts: number;
 };
 
@@ -28,6 +30,10 @@ type RolloutRecord = {
   readonly id?: unknown;
   readonly cwd?: unknown;
   readonly is_error?: unknown;
+  readonly call_id?: unknown;
+  readonly name?: unknown;
+  readonly error_code?: unknown;
+  readonly exit_code?: unknown;
   readonly output?: unknown;
   readonly text?: unknown;
 };
@@ -108,10 +114,11 @@ export function decodeCodexTranscript(
 function toolResult(payload: RolloutRecord): boolean | undefined {
   if (typeof payload.is_error === "boolean") return !payload.is_error;
   const raw = Array.isArray(payload.output) ? object(payload.output[0])?.text : payload.output;
-  if (typeof raw !== "string") return undefined;
-  if (raw.startsWith("Script failed")) return false;
-  if (raw.startsWith("Script completed")) return true;
-  return undefined;
+  if (typeof raw === "string") {
+    if (raw.startsWith("Script failed")) return false;
+    if (raw.startsWith("Script completed")) return true;
+  }
+  return toolFailureReason(payload.error_code, payload.exit_code) === "unknown" ? undefined : false;
 }
 
 /**
@@ -195,6 +202,8 @@ export function countCodexEvents(
   let interrupts = 0;
   let sawEvent = false;
   let toolFailures: number | undefined;
+  const calls = new Map<string, string>();
+  const failures = new Map<string, ToolFailure>();
 
   for (const line of transcript.slice(firstNewline + 1).split("\n")) {
     const record = parse(line);
@@ -215,10 +224,21 @@ export function countCodexEvents(
         break;
       case "call":
         toolCalls += 1;
+        if (typeof payload.call_id === "string" && typeof payload.name === "string") {
+          calls.set(payload.call_id, payload.name);
+        }
         break;
       case "success":
+        toolFailures ??= 0;
+        break;
       case "failure":
-        toolFailures = (toolFailures ?? 0) + Number(kind === "failure");
+        toolFailures = (toolFailures ?? 0) + 1;
+        recordToolFailure(
+          failures,
+          typeof payload.call_id === "string" ? calls.get(payload.call_id) : undefined,
+          payload.error_code,
+          payload.exit_code,
+        );
         break;
       default:
         continue;
@@ -227,5 +247,11 @@ export function countCodexEvents(
   }
 
   if (!sawEvent) return undefined;
-  return { humanPrompts, toolCalls, interrupts, toolFailures };
+  return {
+    humanPrompts,
+    toolCalls,
+    interrupts,
+    toolFailures,
+    ...(failures.size === 0 ? {} : { toolFailureBreakdown: [...failures.values()] }),
+  };
 }
