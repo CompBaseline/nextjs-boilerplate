@@ -33,7 +33,7 @@ client island です。scroll 位置の観測と要素の寸法変化の検出�
 
 一覧の中身・取得・並び順・件数の上限は持ちません。新着の検出も持たず、内容と枠の寸法が変わったことだけを見ます。
 
-最初に末尾を映す動きは、`scroll-initial-target` を持つブラウザでは hydration の前から働き、持たないブラウザでは hydration の後に働きます。
+最初に末尾を映す動きは、`scroll-initial-target` を持つブラウザでは hydration の前から働き、持たないブラウザでは hydration の後に働きます。`scroll-initial-target` を持つブラウザでは、hydration の前にユーザーが上へ動かしていれば、末尾へ移さず、その位置から始めます。
 
 高さを持たないため、`max-h-*` や `h-*` を `className` で与えます。与えない場合は内容が伸びるだけでスクロールしません。
 

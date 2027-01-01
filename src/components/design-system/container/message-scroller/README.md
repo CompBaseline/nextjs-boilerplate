@@ -29,7 +29,7 @@ A client island. It uses browser APIs to observe the scroll position and detect 
 
 It does not own the list's content, fetching, order, or a limit on the count. It does not detect new items either; it only watches for changes in the dimensions of the content and of the frame.
 
-Showing the end on initial display works before hydration in browsers that have `scroll-initial-target`, and after hydration in the others.
+Showing the end on initial display works before hydration in browsers that have `scroll-initial-target`, and after hydration in the others. In browsers that have `scroll-initial-target`, if the user has scrolled up before hydration, the viewport starts from that position instead of moving to the end.
 
 It has no height of its own, so give `max-h-*` or `h-*` through `className`. Without one, the content just grows and does not scroll.
 
