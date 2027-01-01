@@ -62,8 +62,8 @@ make install-tools     # mise.toml に従い Node.js + pnpm を入れ、両バ�
 ## 2. 素の `pnpm` は別の pnpm ── スクリプトが落ち、`pnpm-workspace.yaml` が勝手に変わる
 
 `mise.toml` は pnpm をピン留めしている(ADR 0003)が、素の `pnpm` は `PATH` で解決されるため、システム全体に
-入った pnpm(Homebrew / グローバル npm install / Corepack)がピンを覆い隠す。ピンより 1 メジャー先の pnpm は、
-次の 2 つの挙動でどちらも別の場所へ責任を押し付けてくる。
+入った pnpm(Homebrew / グローバル npm install / Corepack)がピンを覆い隠す。別のメジャーの pnpm は、
+別の場所に原因があるように見える動きをする。pnpm 10 が書いた木に対して、pnpm 11 は次の 2 つの動きをした。
 
 - **スクリプトがそもそも走らない。** pnpm 11 はスクリプト実行前に依存の鮮度を検査して `pnpm install` を呼び、
   それが本リポジトリの未承認ビルドスクリプトで止まる ── `esbuild` / `lefthook` / `sharp` を挙げる

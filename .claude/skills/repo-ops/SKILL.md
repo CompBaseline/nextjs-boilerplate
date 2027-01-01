@@ -76,8 +76,9 @@ with a bare `node --version` / `pnpm --version` from an activated shell. If eith
 ## 2. A bare `pnpm` is a different pnpm — scripts fail, `pnpm-workspace.yaml` changes on its own
 
 `mise.toml` pins pnpm (ADR 0003), but a bare `pnpm` resolves through `PATH`, so a system-wide install
-(Homebrew, a global npm install, Corepack) shadows the pinned one. A pnpm one major ahead of the pin
-then behaves in two ways that both point the blame somewhere else:
+(Homebrew, a global npm install, Corepack) shadows the pinned one. A pnpm of another major then
+behaves in ways that point the blame somewhere else. What pnpm 11 did against a tree written by
+pnpm 10:
 
 - **The script never runs.** pnpm 11 checks dependency freshness before a script and shells out to
   `pnpm install`, which stops on the repo's unapproved build scripts — `ERR_PNPM_IGNORED_BUILDS`
