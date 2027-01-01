@@ -234,7 +234,7 @@ describe("検査の job", () => {
       "dependency-audit": "skipped",
       "tools-cooldown": "skipped",
     });
-    expect(log("dependency-scan")).toContain("lockfile に届かない");
+    expect(log("dependency-scan")).toContain("lockfile にも mise.toml にも届かない");
     expect(log("tools-cooldown")).toContain("mise.toml に届かない");
     expect(log("osv-gate")).toContain("保護ブランチではない");
   });
