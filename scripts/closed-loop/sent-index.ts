@@ -11,6 +11,7 @@ export type SentEntry = {
   readonly repository?: string;
   readonly windowId: string;
   readonly issue: number;
+  readonly workerObservation?: true;
   readonly sentAt: number;
 };
 
@@ -19,6 +20,8 @@ export type SentIndex = {
   readonly entries: readonly SentEntry[];
 };
 
+type IssueOccupant = Pick<SentEntry, "repository" | "issue" | "workerObservation">;
+
 /**
  * 2 つの項目が、同じ issue を指しうるか。
  *
@@ -26,11 +29,10 @@ export type SentIndex = {
  * @param b - 比べる項目
  * @returns 番号が同じで、宛先も同じか、どちらかの宛先が分からなければ真
  */
-function mayShareIssue(
-  a: Pick<SentEntry, "repository" | "issue">,
-  b: Pick<SentEntry, "repository" | "issue">,
-): boolean {
+function mayShareIssue(a: IssueOccupant, b: IssueOccupant): boolean {
   return (
+    !a.workerObservation &&
+    !b.workerObservation &&
     a.issue === b.issue &&
     (a.repository === undefined ||
       b.repository === undefined ||
@@ -45,10 +47,7 @@ function mayShareIssue(
  * @param target - 調べる宛先と issue の番号
  * @returns 窓の ID。無ければ undefined
  */
-export function occupantOf(
-  index: SentIndex,
-  target: Pick<SentEntry, "repository" | "issue">,
-): string | undefined {
+export function occupantOf(index: SentIndex, target: IssueOccupant): string | undefined {
   return index.entries.find((entry) => mayShareIssue(entry, target))?.windowId;
 }
 
@@ -84,17 +83,21 @@ export function parseSent(raw: unknown): SentIndex {
   }
 
   const windows = new Set<string>();
-  const issues = new Map<number, Pick<SentEntry, "repository" | "issue">[]>();
+  const issues = new Map<number, IssueOccupant[]>();
   return {
     entries: entries.map((entry) => {
       if (typeof entry !== "object" || entry === null) {
         throw new SyntaxError("送出索引に不正な項目があります");
       }
 
-      const { repository, windowId, issue, sentAt } = entry as Record<string, unknown>;
+      const { repository, windowId, issue, sentAt, workerObservation } = entry as Record<
+        string,
+        unknown
+      >;
 
       if (
         (repository !== undefined && !isRepository(repository)) ||
+        (workerObservation !== undefined && workerObservation !== true) ||
         typeof windowId !== "string" ||
         windowId === "" ||
         windows.has(windowId) ||
@@ -110,13 +113,15 @@ export function parseSent(raw: unknown): SentIndex {
       const destination = repository === undefined ? {} : { repository: repository.toLowerCase() };
       const sameNumber = issues.get(issue) ?? [];
 
-      if (sameNumber.some((other) => mayShareIssue(other, { ...destination, issue }))) {
+      const worker: Pick<SentEntry, "workerObservation"> =
+        workerObservation === true ? { workerObservation } : {};
+      if (sameNumber.some((other) => mayShareIssue(other, { ...destination, issue, ...worker }))) {
         throw new SyntaxError("送出索引に不正な項目があります");
       }
 
       windows.add(windowId);
-      issues.set(issue, [...sameNumber, { ...destination, issue }]);
-      return { ...destination, windowId, issue, sentAt: sentAt ?? 0 };
+      issues.set(issue, [...sameNumber, { ...destination, issue, ...worker }]);
+      return { ...destination, ...worker, windowId, issue, sentAt: sentAt ?? 0 };
     }),
   };
 }
@@ -134,7 +139,7 @@ export function parseSent(raw: unknown): SentIndex {
  * 試行印が残る窓は観測を読み直さずに候補へ残します。記録が消えても、投稿済みかもしれない窓の照合を続けるためです。
  */
 export function selectSendWindows<
-  T extends WindowMarks,
+  T extends WindowMarks & { readonly worker?: unknown },
   Measured extends { readonly observation: Pick<Observation, "toolFailures" | "interrupts"> },
 >(
   windows: readonly T[],
@@ -152,7 +157,7 @@ export function selectSendWindows<
       excluded.sent += 1;
     } else if (markAt(window, "closedAt") === null) {
       excluded.open += 1;
-    } else if (isSubstantive(window) || attempted(window)) {
+    } else if (window.worker !== undefined || isSubstantive(window) || attempted(window)) {
       pending.push({ window });
     } else {
       const measured = measure(window);

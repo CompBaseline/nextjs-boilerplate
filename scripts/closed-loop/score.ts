@@ -5,7 +5,8 @@
 // 判定の時期が来たかを並べるだけである。保持・簡素化・撤回を決めるのは人である。
 
 import type { Observation } from "./observation.js";
-import { type Period, withinPeriod } from "./period.js";
+import { type Period, toEpochSec, withinPeriod } from "./period.js";
+import { MARK_ORDER } from "./phases.js";
 import { FINDING_KINDS, type FindingKind, KIND_LABEL_PREFIX } from "./summarize.js";
 
 /** 分類が付いていない issue をまとめる鍵。 */
@@ -16,6 +17,7 @@ export type FeedbackIssue = {
   readonly number: number;
   readonly labels: readonly string[];
   readonly observation: Observation;
+  readonly mergeWait?: number;
   readonly sections: Readonly<Record<string, string>>;
   /** 立った時刻（epoch 秒）。読めなければ undefined */
   readonly createdAt?: number;
@@ -103,37 +105,17 @@ export function failureRate(observation: Observation): number | undefined {
 }
 
 /**
- * PR 公開からマージまでの経過時間を取り出す。
- *
- * @param observation - PR 公開、マージ、その間のレビュー開始を区間として持つ観測。
- * @returns PR 公開からマージまでの経過秒数。区間が揃わないか負の区間を含むときは `undefined`
- * @remarks
- * 旧形式（`prOpenedAt → mergedAt` を直接持つ観測）も同じ経過時間として読みます。
+ * GitHub の PR 作成とマージの時刻差を求める。
+ * @param createdAt - PR の作成時刻
+ * @param mergedAt - マージ時刻。未マージの場合は null
+ * @returns 非負の経過秒。欠測や逆順では未定義
  */
-export function mergeWaitSec(observation: Observation): number | undefined {
-  const { phases } = observation;
-  const direct = phases.find((phase) => phase.from === "prOpenedAt" && phase.to === "mergedAt");
-
-  if (direct !== undefined) {
-    return direct.sec;
-  }
-
-  const index = phases.findIndex(
-    (phase) => phase.from === "prOpenedAt" && phase.to === "reviewStartedAt",
-  );
-  const beforeReview = phases[index];
-  const afterReview = phases[index + 1];
-
-  if (
-    beforeReview === undefined ||
-    afterReview?.from !== "reviewStartedAt" ||
-    afterReview.to !== "mergedAt" ||
-    Math.min(beforeReview.sec, afterReview.sec) < 0
-  ) {
-    return undefined;
-  }
-
-  return beforeReview.sec + afterReview.sec;
+export function mergeWaitSec(createdAt: string, mergedAt: string | null): number | undefined {
+  const created = toEpochSec(createdAt);
+  const merged = toEpochSec(mergedAt);
+  return created === undefined || merged === undefined || merged < created
+    ? undefined
+    : merged - created;
 }
 
 /**
@@ -200,43 +182,34 @@ export function clusterIssues(
 }
 
 /**
- * PR 公開からマージまでの経過時間が、ほかの区間の合計を上回る窓を挙げる。
+ * PR 公開からマージまでの経過時間が、PR 公開前の区間の合計を上回る窓を挙げる。
  *
  * @param issues - 打刻間の区間を含むフィードバック Issue。
  * @returns 該当する窓の Issue 番号を昇順で並べた一覧。
  * @remarks
- * 比較するのは打刻間の経過時間です。公開後にレビューが始まった場合も、その区間はマージまでの時間に含めます。
+ * 作業時間の区間には、公開前の有効な打刻だけを使います。マージ待ちは GitHub の時刻差です。
  */
 export function waitDominated(issues: readonly FeedbackIssue[]): readonly number[] {
   return issues
     .filter((issue) => {
-      const wait = mergeWaitSec(issue.observation);
+      const wait = issue.mergeWait;
 
       if (wait === undefined) {
         return false;
       }
 
-      const { phases } = issue.observation;
-      const otherElapsed = phases.reduce((sum, phase, index) => {
-        if (
-          phase.to === "mergedAt" ||
-          (phase.from === "prOpenedAt" && phase.to === "reviewStartedAt")
-        ) {
-          return sum;
-        }
+      const opened = MARK_ORDER.indexOf("prOpenedAt");
+      const beforeOpening = issue.observation.phases.filter((phase) => {
+        const from = MARK_ORDER.indexOf(phase.from);
+        const to = MARK_ORDER.indexOf(phase.to);
+        return from >= 0 && from < to && to <= opened;
+      });
 
-        const next = phases[index + 1];
-        const legacyOverlap =
-          phase.to === "reviewStartedAt" &&
-          next?.from === "reviewStartedAt" &&
-          next.to === "prOpenedAt"
-            ? Math.min(next.sec, 0)
-            : 0;
-
-        return sum + Math.max(phase.sec + legacyOverlap, 0);
-      }, 0);
-
-      return wait > otherElapsed;
+      return (
+        beforeOpening.length > 0 &&
+        beforeOpening.every((phase) => phase.sec >= 0) &&
+        wait > beforeOpening.reduce((sum, phase) => sum + phase.sec, 0)
+      );
     })
     .map((issue) => issue.number)
     .sort((a, b) => a - b);

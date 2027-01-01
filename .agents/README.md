@@ -117,7 +117,7 @@ after that completion through the period end, even if posted later. It lists unc
 invalid or multiple improvement labels separately by issue number. This includes older issues. Add a key only
 after verifying the match. Reruns use current labels and never infer a key from the text.
 
-**Re-measurement is run by a weekly Actions workflow** (`.github/workflows/closed-loop-weekly.yaml`). [0080](../docs/adr/0080-agent-environment-loop.md) treats observation through re-measurement as one cycle and re-measurement as a phase that cannot be skipped, and **a phase that relies on a human remembering is a phase that gets skipped**. Only the observations written in the issue are read, and the records never leave the local machine (the same ADR's decision to limit reading records to this repository's share). Only folding is triggered explicitly by a human from a terminal — when an unintended fold happens, an unattended run has nobody to notice it. The issues the weekly run reads, and those folding creates and closes, belong to the repository `origin` points to, the same one delivery posts to, even where `gh` would pick another.
+**Re-measurement is run by a weekly Actions workflow** (`.github/workflows/closed-loop-weekly.yaml`). [0080](../docs/adr/0080-agent-environment-loop.md) treats observation through re-measurement as one cycle and re-measurement as a phase that cannot be skipped, and **a phase that relies on a human remembering is a phase that gets skipped**. Only the observations written in the issue are read, and the records never leave the local machine (the same ADR's decision to limit reading records to this repository's share). The scheduled workflow can create integration proposals. Folding that closes source issues still requires an explicit human request. The issues the weekly run reads, and those folding creates and closes, belong to the repository `origin` points to, the same one delivery posts to, even where `gh` would pick another.
 
 Claude Code and Codex keep a separate window pointer for each session in the worktree. Their hooks
 attach the session ID and local transcript path to the window. The sender reads the bound transcript
@@ -146,6 +146,17 @@ not a failure: the window is carried over to the next time, unsent. Sending take
 `--dry-run` does not touch the index, so it may be looked at even while sending. The destination is derived from the `.git` remote, and no setting
 holds a destination.
 Automatic delivery is on by default only in a clone whose `origin` is the template's own repository. <!-- boilerplate-only:line -->
+
+A cluster worker explicitly starts an assignment window and records the returned ID in the worktree record. Its marks
+and checkpoint are held under the common Git directory, scoped to the checked origin, so they can be delivered after the
+worktree is removed. Automatic compaction keeps the window. Manual compaction and session end close it. The worker saves
+a final checkpoint before it finishes an assignment. A checkpoint remains a local draft until delivery.
+
+A checked worker finding is delivered using the ordinary Feedback Issue. A window with only measurements goes to the
+unique open Issue in origin whose label is `feedback-worker-observations` and whose first line is
+`<!-- closed-loop-worker-sink:v1 -->`. The weekly report counts one trusted comment per closed window ID, within the
+requested dates. For a failed write with an uncertain result, the sender compares records by window ID on the next run.
+An operator who has verified that no write succeeded can retry that ID explicitly.
 
 For a Claude Code window, `send.sh` passes selected excerpts of human messages to the local Claude CLI and publishes its
 findings, classification labels and the calls to skills this repository declares. It selects messages that show friction first,

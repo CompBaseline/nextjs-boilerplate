@@ -50,10 +50,15 @@ function isolatedMarks() {
   };
 
   return {
+    root,
     loop,
+    worker: (options: readonly string[]) =>
+      run("sh", [script, ...options], {
+        env: { ...env, CODEX_THREAD_ID: "worker-test" },
+      }),
     direct: (name: string, ids: Record<string, string> = {}) =>
       run("sh", [script, name], { env: { ...env, ...ids } }),
-    hook: (event: string, session: string) => {
+    hook: (event: string, session: string, trigger = "manual") => {
       const payload = {
         session_id: session,
         hook_event_name: {
@@ -63,7 +68,7 @@ function isolatedMarks() {
         }[event],
         transcript_path: `/test/${session}.jsonl`,
         source: "startup",
-        trigger: "manual",
+        trigger,
       };
       const result = run("sh", [script, "--hook", event, "codex"], { env });
       result.child.stdin?.end(JSON.stringify(payload));
@@ -129,6 +134,84 @@ describe("toEpochs", () => {
 });
 
 describe("collectWindows", () => {
+  it("共通ディレクトリに置いた担当窓の読み取り元を元の作業ツリーへ戻す", () => {
+    expect(
+      collectWindows(
+        ["/common"],
+        readerOf({
+          "/common": {
+            w1: {
+              openedAt: "1",
+              closedAt: "2",
+              "worker-root": "/original\n",
+              "worker-note": "担当の所見",
+              "worker-pr": "42\n",
+              claude: "test-session\n/tmp/test-session.jsonl\n",
+            },
+          },
+        }),
+      ),
+    ).toEqual([
+      {
+        id: "w1",
+        marks: { openedAt: [1], closedAt: [2] },
+        worker: { note: "担当の所見", pr: 42 },
+        claude: {
+          sessionId: "test-session",
+          transcriptPath: "/tmp/test-session.jsonl",
+          root: "/original",
+        },
+      },
+    ]);
+    expect(
+      collectWindows(
+        ["/common"],
+        readerOf({
+          "/common": { w2: { "worker-root": "/original\n" } },
+        }),
+      )[0]?.worker,
+    ).toEqual({ note: null, pr: null });
+  });
+
+  it("担当窓を自動圧縮で保持し、手動圧縮と終了で閉じて共通ディレクトリに所見を残す", {
+    timeout: 20000,
+  }, async () => {
+    const repo = isolatedMarks();
+    await run("git", ["init", "-q", repo.root]);
+    await run("git", [
+      "-C",
+      repo.root,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/example/project.git",
+    ]);
+    await repo.hook("session-start", "worker-test");
+    const first = (await repo.worker(["--worker-start"])).stdout.trim();
+    expect(first).toMatch(/^w\d+-[a-z0-9]+$/u);
+    const base = join(repo.root, ".git/closed-loop-workers/example/project/tmp/closed-loop/marks");
+    const note = repo.worker(["--worker-note", first]);
+    note.child.stdin?.end("kind: ci\n");
+    await note;
+    await repo.hook("pre-compact", "worker-test", "auto");
+    expect((await repo.worker(["--worker-start"])).stdout.trim()).toBe(first);
+    expect(readFileSync(join(base, first, "worker-note"), "utf8")).toBe("kind: ci\n");
+    expect(existsSync(join(base, first, "closedAt"))).toBe(false);
+    await repo.hook("pre-compact", "worker-test");
+    expect(existsSync(join(base, first, "closedAt"))).toBe(true);
+    const second = (await repo.worker(["--worker-start"])).stdout.trim();
+    expect(second).not.toBe(first);
+    await repo.worker(["--worker-pr", second, "128"]);
+    await repo.worker(["--worker-finish", second]);
+    expect(readFileSync(join(base, second, "worker-pr"), "utf8")).toBe("128\n");
+    expect(existsSync(join(base, second, "closedAt"))).toBe(true);
+    const third = (await repo.worker(["--worker-start"])).stdout.trim();
+    expect(third).not.toBe(second);
+    expect(existsSync(join(base, third, "closedAt"))).toBe(false);
+    await repo.hook("session-end", "worker-test");
+    expect(existsSync(join(base, third, "closedAt"))).toBe(true);
+  });
+
   // ----- 正常系 -----
   it("明示した Codex の初回打刻を開始フックが引き継ぎ、本人の窓だけを照会できる", {
     timeout: 20000,

@@ -117,13 +117,15 @@ export const INTEGRATION_NOTICE = "<!-- 週次の統合が作成した。根拠�
  * @param targets - 畳む対象の所見
  * @returns モデルへ渡す問いの本文
  */
-export function buildConcernPrompt(targets: readonly RollupSource[]): string {
+export function buildConcernPrompt(targets: readonly RollupSource[], allowSplit = true): string {
   const lines: string[] = [
     "以下は、開発セッションごとに記録された所見です。",
     "これらを**関心ごと**にまとめ直してください。",
     "",
     "まとめる軸は「どの窓で起きたか」ではなく「何が問題か」です。同じ問題が別の窓に",
-    "現れているなら 1 つにまとめ、1 つの窓から別々の問題が出ているなら分けます。",
+    allowSplit
+      ? "現れているなら 1 つにまとめ、1 つの窓から別々の問題が出ているなら分けます。"
+      : "現れているなら 1 つにまとめ、各 Issue は統合案 1 件までの根拠に使います。",
     "",
   ];
 
