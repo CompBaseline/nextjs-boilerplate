@@ -347,6 +347,14 @@ export async function holdChecks(page: Page) {
   };
 }
 
+/**
+ * 画面の時計を止める。応答の遅さで、アプリの待つ期限を過ぎさせない。
+ *
+ * @remarks
+ * 止めるときに、時計が 3 秒ほど進む。動かし直すのは、呼んだ側がする。
+ *
+ * @param page - ページ
+ */
 export async function pauseClock(page: Page): Promise<void> {
   await page.clock.install();
   await page.clock.pauseAt(Date.now() + 3_000);

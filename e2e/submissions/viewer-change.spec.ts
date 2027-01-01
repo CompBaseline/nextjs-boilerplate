@@ -161,6 +161,7 @@ test("同じ人がログインし直しても、確かめる間だけ隠れ、�
     await comeBack(page);
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(addressField(page)).toBeHidden();
+    // アプリは、答えを 5 秒待つ。その手前までは、書きかけを捨てない。
     await page.clock.runFor(4_000);
     expect(await typedValues(page)).toBe(1);
     await checks.release();
@@ -514,7 +515,6 @@ for (const { when, isDiscardedFirst } of [
     await held.send.arrived;
     const cookies = await cookieOf(context);
     const checks = await holdChecks(sender);
-    // 確かめる間は、画面の時計を止める。応答の遅さで、アプリの待つ期限を過ぎさせない。
     await pauseClock(sender);
 
     await signInAs(role, `${subject}-other`);
