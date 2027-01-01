@@ -26,6 +26,19 @@ describe("reportWindow", () => {
     expect(lines).toContain("  所見なし");
   });
 
+  it("対象付きの区間と打刻順が逆の区間を表示する", () => {
+    const lines = reportWindow({
+      ...windowOf("w1", { openedAt: [100], closedAt: [300] }),
+      phaseTargets: {
+        "issue:21": { implStartedAt: [150], commitAt: [160] },
+        "pr:42": { commitAt: [200], reviewStartedAt: [180] },
+      },
+    });
+
+    expect(lines).toContain("  [issue:21] implStartedAt → commitAt: 10 秒");
+    expect(lines).toContain("  [pr:42] commitAt → reviewStartedAt: 順序が逆（20 秒）");
+  });
+
   it("分と時間へ落として読ませる", () => {
     const lines = reportWindow(windowOf("w1", { openedAt: [0], closedAt: [7200] }));
 
