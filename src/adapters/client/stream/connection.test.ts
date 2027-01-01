@@ -85,7 +85,7 @@ describe("decideConnection", () => {
   it("口を持たなければ発券する", () => {
     const { state, acts } = lastOf(true, [START]);
 
-    expect(acts).toEqual([{ kind: "issue" }, { kind: "notify", state: { kind: "connecting" } }]);
+    expect(acts).toEqual([{ kind: "notify", state: { kind: "connecting" } }, { kind: "issue" }]);
     expect(state.isStarting).toBe(true);
   });
 
@@ -148,6 +148,23 @@ describe("decideConnection", () => {
       connection: CONNECTION,
     });
   });
+
+  it.each([
+    { how: "打ち切られたら", action: CONTROL_ACTION.stop },
+    { how: "取り直しを待つことになったら", action: CONTROL_ACTION.resync },
+  ])(
+    "次の発券を待つ間に、いまの接続から$how、発券の結果ではつながず、予約もしない",
+    ({ action }) => {
+      const { state } = lastOf(true, [...LIVE, { ...START, now: 100 }, directed(action)]);
+
+      for (const event of [ISSUED, { kind: "refused", error: undefined } as const]) {
+        const decided = decideConnection(state, event);
+
+        expect(decided.acts).toEqual([]);
+        expect(decided.state.isStarting).toBe(false);
+      }
+    },
+  );
 
   // ----- 発券が断られたとき -----
   it.each([
@@ -337,6 +354,9 @@ describe("decideConnection", () => {
       { kind: "tell-refused" },
     ]);
     expect(state.isAnchored).toBe(true);
+    expect(lastOf(true, [...TWICE, ...failing(5), ...failing(7)]).acts).toContainEqual({
+      kind: "tell-refused",
+    });
   });
 
   it("位置を持たない購読は、知らせるときに掴んでいた位置を捨てる", () => {

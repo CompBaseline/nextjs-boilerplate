@@ -212,6 +212,7 @@ describe("useStream", () => {
 
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledOnce();
+    expect(openStream).toHaveBeenCalledOnce();
   });
 
   it("取り直しの求めを、最新の受け取り手へ渡す", () => {
@@ -224,6 +225,7 @@ describe("useStream", () => {
 
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledOnce();
+    expect(openStream).toHaveBeenCalledOnce();
   });
 
   it("購読の状態を画面へ返す", () => {
@@ -647,21 +649,24 @@ describe("useStream", () => {
     },
   );
 
-  it("受け取りが失敗しても、まだ確かめていない物の位置までは進めない", () => {
+  it("受け取りが失敗したら、まだ確かめていない物の位置までは進めず、取り直しもしない", () => {
     const { hearings, shown } = heldGate();
+    const onResync = vi.fn();
     const onEvents = vi.fn(() => {
       throw new Error("受け取れません。");
     });
-    const { rerender } = render(<Probe gate={shown} onEvents={onEvents} />);
+    const { rerender } = render(<Probe gate={shown} onEvents={onEvents} onResync={onResync} />);
     act(() => opened?.onEvents([EVENT], toStreamCursor(4)));
+    act(() => opened?.onResync("required"));
     hearings[0]?.onAsked(1);
     act(() => opened?.onEvents([EVENT], toStreamCursor(5)));
 
     expect(() => act(() => hearings[0]?.onConfirmed(1))).toThrow("受け取れません。");
-    rerender(<Probe enabled={false} gate={shown} onEvents={onEvents} />);
-    rerender(<Probe gate={shown} onEvents={onEvents} />);
+    rerender(<Probe enabled={false} gate={shown} onEvents={onEvents} onResync={onResync} />);
+    rerender(<Probe gate={shown} onEvents={onEvents} onResync={onResync} />);
 
     expect(onEvents).toHaveBeenCalledOnce();
+    expect(onResync).not.toHaveBeenCalled();
     expect(opened).toMatchObject({ cursor: "4" });
   });
 
@@ -725,6 +730,18 @@ describe("useStream", () => {
   });
 
   // ----- 位置を持たない購読 -----
+  it("初めから見えていなければ、見えてつながった後に、正本を 1 度だけ取り直す", () => {
+    const onResync = vi.fn();
+    const hidden = { ...OPEN_GATE, isShown: false };
+    const { rerender } = render(<Probe cursor={null} gate={hidden} onResync={onResync} />);
+    rerender(<Probe cursor={null} onResync={onResync} />);
+    expect(onResync).not.toHaveBeenCalled();
+
+    act(() => opened?.onState({ kind: "open" }));
+
+    expect(onResync).toHaveBeenCalledOnce();
+  });
+
   it.each([
     { title: "描いた印の分からない中身", gate: OPEN_GATE },
     { title: "描いた印の分かる中身", gate: { ...OPEN_GATE, renderId: "1" } },

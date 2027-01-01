@@ -241,9 +241,11 @@ function halt(state: ConnectionState, reason: StreamStopReason): ConnectionDecis
  *
  * @param state - いまの状態
  * @param hintMs - サーバが示した目安。無ければ undefined
- * @returns 予約した後の状態と、すること
+ * @returns 予約した後の状態と、すること。つなぎにいけないなら何もしない
  */
 function reconnectLater(state: ConnectionState, hintMs: number | undefined): ConnectionDecision {
+  if (!mayConnect(state)) return { state, acts: [] };
+
   return {
     state: { ...state, isDelayed: true, attempt: state.attempt + 1 },
     acts: [{ kind: "reconnect-later", attempt: state.attempt, hintMs }, RECONNECTING],
@@ -317,7 +319,7 @@ function start(
 
   return {
     state: { ...state, isStarting: true },
-    acts: [{ kind: "issue" }, CONNECTING],
+    acts: [CONNECTING, { kind: "issue" }],
   };
 }
 
@@ -327,6 +329,7 @@ function receiveTicket(
 ): ConnectionDecision {
   const ticket: Ticket = { connection, isUsed: false };
   const issued = { ...state, ticket, isStarting: false };
+  if (!mayConnect(issued)) return { state: issued, acts: [] };
 
   return isHidden ? waitForVisible(issued) : connect(issued, ticket);
 }

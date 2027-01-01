@@ -71,6 +71,7 @@ function harness(
   const causes: ResyncCause[] = [];
   let refusals = 0;
   let visible: (() => void) | null = null;
+  let watches = 0;
 
   const requestConnection = vi.fn<StreamDeps["requestConnection"]>(
     options.connection ?? (async () => ({ url: STREAM_URL, expiresAt: 10_000 })),
@@ -128,6 +129,7 @@ function harness(
       isHidden: () => hidden,
       onVisible: (listener) => {
         visible = listener;
+        watches += 1;
 
         return () => {
           visible = null;
@@ -147,6 +149,8 @@ function harness(
     resyncs: () => causes.length,
     causes: () => causes,
     refusals: () => refusals,
+    /** 見えるのを待つ登録をした回数。 */
+    watches: () => watches,
     latest: () => sources.at(-1),
     /** 溜まっている待機をすべて進める。待機が無ければ何もしない。 */
     runTimers: () => {
@@ -899,6 +903,11 @@ describe("openStream", () => {
 
     expect(stream.received).toEqual([]);
     expect(stream.sources).toHaveLength(2);
+    expect(stream.latest()?.url).toBe(STREAM_URL);
+
+    stream.latest()?.handlers.onOpen();
+
+    expect(stream.causes()).toEqual(["required", "reconnected"]);
   });
 
   it("再開では、残っていた分を捨てて、すぐにつなぐ", async () => {
@@ -1146,6 +1155,19 @@ describe("openStream", () => {
     expect(stream.requestConnection).toHaveBeenCalledOnce();
   });
 
+  it("見えるのを待つ間に再開しても、重ねて待たず、見えたらその位置で 1 本だけ繋ぐ", async () => {
+    const stream = harness({ hidden: true });
+    await settle();
+    stream.subscription.resume(toStreamCursor(9));
+    expect(stream.watches()).toBe(1);
+
+    stream.show();
+    await settle();
+
+    expect(stream.sources).toHaveLength(1);
+    expect(stream.latest()?.url).toContain("after=9");
+  });
+
   it("見えたら繋ぐ", async () => {
     const stream = harness({ hidden: true });
 
@@ -1377,6 +1399,7 @@ describe("openStream", () => {
     /** 道具を差し替えずに購読を開く。ブラウザ側の既定がそのまま動く。 */
     function openWithBrowserDefaults(
       onEvents: (events: readonly ParsedEvent[]) => void = () => undefined,
+      onState: (state: StreamState) => void = () => undefined,
     ) {
       return openStream<ParsedEvent>({
         ticketPath: TICKET_PATH,
@@ -1384,7 +1407,7 @@ describe("openStream", () => {
         cursor: toStreamCursor(4),
         schema,
         onEvents,
-        onState: () => undefined,
+        onState,
         onResync: () => undefined,
         onRefused: () => undefined,
       });
@@ -1512,6 +1535,23 @@ describe("openStream", () => {
       source?.emit("control", new MessageEvent("control", { data: control("STOP") }));
 
       expect(source?.closed).toBe(true);
+
+      subscription.close();
+    });
+
+    it("開いたことと、落ちたことを、購読の状態へ伝える", async () => {
+      vi.stubGlobal("fetch", async () => ticketResponse());
+      vi.stubGlobal("EventSource", FakeEventSource);
+      const states: string[] = [];
+      const subscription = openWithBrowserDefaults(undefined, ({ kind }) => states.push(kind));
+      await settle();
+      const source = FakeEventSource.instances[0];
+      states.length = 0;
+
+      source?.emit("open", new Event("open"));
+      source?.emit("error", new Event("error"));
+
+      expect(states).toEqual(["open", "reconnecting"]);
 
       subscription.close();
     });

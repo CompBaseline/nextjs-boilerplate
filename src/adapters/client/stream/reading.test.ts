@@ -122,9 +122,9 @@ describe("decideReading", () => {
   it("位置を渡された後は、位置を持たずに始めた購読も、あふれたらその位置からつなぎ直す", () => {
     const cursor = toStreamCursor(9);
 
-    expect(lastOf(UNPOSITIONED, [{ kind: "resumed", cursor }, ...passed(OVERFLOW)]).acts).toEqual([
-      { kind: "rejoin", cursor },
-    ]);
+    expect(
+      lastOf(UNPOSITIONED, [{ kind: "resumed", cursor }, ...passed(FIRST, OVERFLOW)]).acts,
+    ).toEqual([{ kind: "rejoin", cursor }]);
   });
 
   // ----- 求めた正本が届くまで -----
