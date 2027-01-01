@@ -340,6 +340,42 @@ function openIn(layer: HTMLElement): HTMLElement {
 /** 見張りに、要素の増減が届くまで待つ。 */
 const mutationsDelivered = () => new Promise((resolve) => setTimeout(resolve));
 
+/** 文書の中で、後にあるほど後ろに並べる。同じ重なりの帯では、後ろの物が上に描かれる。 */
+function inPaintOrder(...nodes: readonly HTMLElement[]): readonly HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>("body *")].filter((node) =>
+    nodes.includes(node),
+  );
+}
+
+type RegionsProps = {
+  readonly isDrawerOpen: boolean;
+  readonly isConfirming: boolean;
+};
+
+/** 確認の区画を先に、引き出しの区画を後に置いた画面。 */
+function Regions({ isDrawerOpen, isConfirming }: RegionsProps) {
+  return (
+    <>
+      <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+        <AlertDialog open={isConfirming}>
+          <AlertDialogContent>
+            <AlertDialogTitle>確認</AlertDialogTitle>
+            <AlertDialogDescription>確認の中身</AlertDialogDescription>
+          </AlertDialogContent>
+        </AlertDialog>
+      </PersonalContent>
+      <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+        <Drawer open={isDrawerOpen}>
+          <DrawerContent>
+            <DrawerTitle>引き出し</DrawerTitle>
+            <DrawerDescription>引き出しの中身</DrawerDescription>
+          </DrawerContent>
+        </Drawer>
+      </PersonalContent>
+    </>
+  );
+}
+
 describe("keepOpenedReadable", () => {
   it("引き出しの上に開いた確認を読めるようにし、閉じれば引き出しの中だけを、引き出しも閉じれば画面を読めるように戻す", async () => {
     const layer = placeLayer();
@@ -571,5 +607,172 @@ describe("keepOpenedReadable", () => {
     await mutationsDelivered();
 
     expect(layer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("先に置いた区画で後から開いた確認を、引き出しの後ろに並べ、focus も確認の中に置く", async () => {
+    const { rerender } = render(<Regions isConfirming={false} isDrawerOpen={false} />);
+    rerender(<Regions isConfirming={false} isDrawerOpen />);
+    const drawer = await screen.findByRole("dialog", { name: "引き出し" });
+    await mutationsDelivered();
+
+    rerender(<Regions isConfirming isDrawerOpen />);
+    const confirmation = await screen.findByRole("alertdialog", { name: "確認" });
+    await mutationsDelivered();
+
+    expect(inPaintOrder(confirmation, drawer)).toEqual([drawer, confirmation]);
+    await waitFor(() => expect(confirmation).toHaveFocus());
+  });
+
+  it("先に開いた方を閉じてもう一度開けば、今度はそれを後ろに並べる", async () => {
+    const [first, second] = [placeLayer(), placeLayer()];
+    watchLayer(first);
+    watchLayer(second);
+    const opened = openIn(first);
+    await mutationsDelivered();
+    openIn(second);
+    await mutationsDelivered();
+    expect(inPaintOrder(first, second)).toEqual([first, second]);
+
+    opened.remove();
+    await mutationsDelivered();
+    openIn(first);
+    await mutationsDelivered();
+
+    expect(inPaintOrder(first, second)).toEqual([second, first]);
+  });
+
+  it("物が開いている描き先は動かさない", async () => {
+    const [first, second] = [placeLayer(), placeLayer()];
+    watchLayer(first);
+    watchLayer(second);
+    const button = document.createElement("button");
+    openIn(first).append(button);
+    openIn(second);
+    await mutationsDelivered();
+    button.focus();
+
+    openIn(first);
+    await mutationsDelivered();
+
+    expect(button).toHaveFocus();
+    expect(inPaintOrder(first, second)).toEqual([first, second]);
+  });
+
+  it("描き先の外に置いた物との前後は変えない", async () => {
+    const before = placeLayer();
+    const [first, second] = [placeLayer(), placeLayer()];
+    const after = placeLayer();
+    watchLayer(first);
+    watchLayer(second);
+
+    openIn(second);
+    await mutationsDelivered();
+    openIn(first);
+    await mutationsDelivered();
+
+    expect(inPaintOrder(before, first, second, after)).toEqual([before, second, first, after]);
+  });
+
+  it("囲む描き先に先に開いた物があれば、内側の描き先で後から開いた物を、その後ろに並べる", async () => {
+    const outer = placeLayer();
+    const inner = outer.appendChild(document.createElement("div"));
+    watchLayer(inner);
+    watchLayer(outer);
+    const first = openIn(outer);
+    await mutationsDelivered();
+
+    const second = openIn(inner);
+    await mutationsDelivered();
+
+    expect(inPaintOrder(first, second)).toEqual([first, second]);
+  });
+
+  it("内側の描き先は、囲む描き先の中だけで並べ替える", async () => {
+    const [outer, other] = [placeLayer(), placeLayer()];
+    const first = outer.appendChild(document.createElement("div"));
+    const second = outer.appendChild(document.createElement("div"));
+    for (const layer of [first, second, outer, other]) watchLayer(layer);
+
+    openIn(second);
+    await mutationsDelivered();
+    openIn(first);
+    await mutationsDelivered();
+
+    expect([...outer.children]).toEqual([second, first]);
+    expect(inPaintOrder(outer, other)).toEqual([outer, other]);
+  });
+
+  it("閉じる動きの途中で中身が空になった物も、外れるまでは開いた物と数えて、動かさない", async () => {
+    const [first, second] = [placeLayer(), placeLayer()];
+    watchLayer(first);
+    watchLayer(second);
+    const closing = openIn(first);
+    await mutationsDelivered();
+    closing.replaceChildren();
+
+    openIn(second);
+    await mutationsDelivered();
+    expect(inPaintOrder(first, second)).toEqual([first, second]);
+
+    closing.remove();
+    await mutationsDelivered();
+    expect(inPaintOrder(first, second)).toEqual([second, first]);
+  });
+
+  it("同時に開いても、並べ替えを繰り返さない", async () => {
+    const [vacant, first, second] = [placeLayer(), placeLayer(), placeLayer()];
+    for (const layer of [vacant, first, second]) watchLayer(layer);
+    const moved = vi.fn();
+    const observer = new MutationObserver((records) => {
+      for (const { addedNodes } of records) for (const node of addedNodes) moved(node);
+    });
+    observer.observe(document.body, { childList: true });
+    onTestFinished(() => observer.disconnect());
+
+    openIn(first);
+    openIn(second);
+    await mutationsDelivered();
+    await mutationsDelivered();
+
+    expect(inPaintOrder(vacant, first, second)).toEqual([first, second, vacant]);
+    expect(moved.mock.calls.length).toBeLessThanOrEqual(2);
+    moved.mockClear();
+    await mutationsDelivered();
+    expect(moved).not.toHaveBeenCalled();
+  });
+
+  it("並べ替えた後も、引き出しと確認を閉じれば、隠した印をどこにも残さない", async () => {
+    const { rerender } = render(<Regions isConfirming={false} isDrawerOpen={false} />);
+    rerender(<Regions isConfirming={false} isDrawerOpen />);
+    await screen.findByRole("dialog", { name: "引き出し" });
+    rerender(<Regions isConfirming isDrawerOpen />);
+    await screen.findByRole("alertdialog", { name: "確認" });
+
+    rerender(<Regions isConfirming={false} isDrawerOpen />);
+    expect(await screen.findByRole("dialog", { name: "引き出し" })).toBeInTheDocument();
+    rerender(<Regions isConfirming={false} isDrawerOpen={false} />);
+
+    await waitFor(() => expect(screen.queryByText("引き出し")).not.toBeInTheDocument());
+    await mutationsDelivered();
+    expect(document.querySelector("[aria-hidden], [data-aria-hidden]")).toBeNull();
+  });
+
+  it("裏から戻って置き直した描き先も、開いた順に並べる", async () => {
+    const [first, second] = [placeLayer(), placeLayer()];
+    const stops = [watchLayer(first), watchLayer(second)];
+    openIn(second);
+    await mutationsDelivered();
+    openIn(first);
+    await mutationsDelivered();
+    for (const stop of stops) stop();
+    first.remove();
+    second.remove();
+
+    for (const layer of [first, second]) {
+      document.body.append(layer);
+      watchLayer(layer);
+    }
+
+    expect(inPaintOrder(first, second)).toEqual([second, first]);
   });
 });
