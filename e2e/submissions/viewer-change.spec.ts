@@ -1,4 +1,4 @@
-import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 import {
   SCREEN_VIEWER_AS_HEADER,
@@ -267,27 +267,29 @@ test("登録の途中でログアウトすると、入力が無くなり、ロ�
 });
 
 /**
- * 見ている人を確かめる通信を、アプリが打ち切っても続け、答えをアプリへ届ける。
+ * 見ている人を確かめる通信を、アプリが打ち切っても続けさせる。
  *
  * @remarks
  * 打ち切られた通信の答えは、アプリに届かない。届いた古い答えに従わないことは、続けさせないと確かめられない。
  *
+ * 画面の時計を止める前に呼ぶ。止めた後だと、数が進まない。
+ *
  * @param page - 確かめる画面を開いたページ
- * @returns 送ったすべての通信の答えを、アプリが受け取り終えたかを読む関数
+ * @returns アプリに渡り、見え方を決める処理まで済んだ答えの数を読む関数。描き終えたかは分からない
  */
-async function keepChecksAlive(page: Page): Promise<() => Promise<boolean>> {
-  const checks = await page.evaluateHandle((path) => {
-    const record = { sent: 0, received: 0 };
+async function keepChecksAlive(page: Page): Promise<() => Promise<number>> {
+  const handled = await page.evaluateHandle((path) => {
+    const record = { count: 0 };
     const send = window.fetch.bind(window);
+    const schedule = window.setTimeout.bind(window);
     window.fetch = async (input, init) => {
       const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
       if (pathname !== path) return send(input, init);
 
-      record.sent += 1;
       const response = await send(input, { ...init, signal: null });
-      // 受け取ったアプリの処理は、答えを返した直後に続けて走る。数えるのは、その後にする。
-      setTimeout(() => {
-        record.received += 1;
+      // アプリは、受け取った答えを microtask の中で処理し終える。数えるのは、その次の task にする。
+      schedule(() => {
+        record.count += 1;
       });
 
       return response;
@@ -296,7 +298,7 @@ async function keepChecksAlive(page: Page): Promise<() => Promise<boolean>> {
     return record;
   }, WHO_PATH);
 
-  return () => checks.evaluate(({ sent, received }) => sent > 0 && sent === received);
+  return () => handled.evaluate(({ count }) => count);
 }
 
 test("確かめている間にもう一度人が替わると、前の答えが後から届いても中身を戻さない", async ({
@@ -306,52 +308,56 @@ test("確かめている間にもう一度人が替わると、前の答えが�
 }) => {
   await signInAs("user");
   await openTyped(page);
-  const hasReceivedAll = await keepChecksAlive(page);
-  const { promise: held, resolve: hold } = Promise.withResolvers<Route>();
-  const { promise: answered, resolve: tellAnswered } = Promise.withResolvers<number>();
-  const { promise: released, resolve: release } = Promise.withResolvers<void>();
-  const { promise: delivered, resolve: tellDelivered } = Promise.withResolvers<void>();
-  await page.route(
-    WHO,
-    async (route) => {
-      const response = await route.fetch({ maxRetries: RESET_RETRIES });
-      hold(route);
-      tellAnswered(response.status());
-      await released;
-      await route.fulfill({ response });
-      tellDelivered();
-    },
-    { times: 1 },
-  );
+  const countHandled = await keepChecksAlive(page);
+  const answers: { readonly status: number; readonly deliver: () => Promise<void> }[] = [];
+  let isHolding = true;
+  await page.route(WHO, async (route) => {
+    if (!isHolding) return route.fallback();
+    const response = await route.fetch({ maxRetries: RESET_RETRIES });
+    answers.push({ status: response.status(), deliver: () => route.fulfill({ response }) });
+  });
+  const sameAnswers = () => answers.filter(({ status }) => status === 204);
+  const otherAnswers = () => answers.filter(({ status }) => status === 412);
+  await pauseClock(page);
 
   try {
     await signInAs("user");
     await comeBack(page);
-    await held;
-    expect(await answered).toBe(204);
+    await expect.poll(() => sameAnswers().length).toBeGreaterThan(0);
     await signInAs("user", `${subject}-other`);
     await comeBack(page);
-    await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
-    await expect(page.locator(FILLED_REGION)).toHaveCount(0);
-    expect(await hasReceivedAll()).toBe(false);
+    await expect.poll(() => otherAnswers().length).toBeGreaterThan(0);
+    await expect(addressField(page)).toBeHidden();
+    expect(await typedValues(page)).toBe(1);
     const returned = await page.evaluateHandle((filled) => {
       const record = { isSeen: false };
       new MutationObserver(() => {
-        if (document.querySelector(filled) !== null) record.isSeen = true;
-      }).observe(document.body, { childList: true, subtree: true });
+        const regions = [...document.querySelectorAll(filled)];
+        if (regions.some((region) => getComputedStyle(region).visibility === "visible")) {
+          record.isSeen = true;
+        }
+      }).observe(document.body, { attributes: true, childList: true, subtree: true });
 
       return record;
     }, FILLED_REGION);
-    release();
-    await delivered;
-    await expect.poll(hasReceivedAll).toBe(true);
+
+    const former = sameAnswers();
+    await Promise.all(former.map(({ deliver }) => deliver()));
+    await expect.poll(countHandled).toBe(former.length);
+    await expect(addressField(page)).toBeHidden();
+    expect(await typedValues(page)).toBe(1);
+
+    isHolding = false;
+    await Promise.all(otherAnswers().map(({ deliver }) => deliver()));
+    await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
     await expect(page.locator(FILLED_REGION)).toHaveCount(0);
 
     await comeBack(page);
     await expect(page.locator(FILLED_REGION)).toHaveCount(0);
     expect(await returned.evaluate(({ isSeen }) => isSeen)).toBe(false);
   } finally {
-    release();
+    isHolding = false;
+    await page.clock.resume();
   }
   expect(await typedValues(page)).toBe(0);
 });
