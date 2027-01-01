@@ -1,7 +1,7 @@
 "use client";
 
-import type { CSSProperties } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties, FocusEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "@/components/cn";
 
@@ -110,6 +110,10 @@ export function ToastRegion({
   const regionRef = useRef<HTMLElement>(null);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  /** 領域の中で focus を受けている要素。window が背面に回っている間も持ち続ける。 */
+  const focusedRef = useRef<Element | null>(null);
+  /** 領域へ入る前に focus があった要素。 */
+  const originRef = useRef<EventTarget | null>(null);
   const { code, altKey, ctrlKey, metaKey, shiftKey } = hotkey;
 
   useEffect(() => {
@@ -133,8 +137,50 @@ export function ToastRegion({
 
   const handlePointerEnter = useCallback(() => setHovered(true), []);
   const handlePointerLeave = useCallback(() => setHovered(false), []);
-  const handleFocus = useCallback(() => setFocused(true), []);
-  const handleBlur = useCallback(() => setFocused(false), []);
+  const handleFocus = useCallback((event: FocusEvent<HTMLElement>) => {
+    if (focusedRef.current === null) originRef.current = event.relatedTarget;
+    focusedRef.current = event.target;
+    setFocused(true);
+  }, []);
+  const handleBlur = useCallback((event: FocusEvent<HTMLElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    // window が背面に回っただけなら、focus は要素に残っている。
+    if (document.activeElement !== event.target) focusedRef.current = null;
+    setFocused(false);
+  }, []);
+
+  useEffect(() => {
+    if (!focused) return;
+    /**
+     * 領域の外が focus を受けたら、領域から外れたことにする。
+     *
+     * @remarks
+     * focus のある要素が消えた後に外へ移ると、領域に blur は届かない。
+     *
+     * @param event - 届いた focus
+     */
+    const leave = ({ target }: globalThis.FocusEvent) => {
+      if (target instanceof Node && regionRef.current?.contains(target)) return;
+      focusedRef.current = null;
+      setFocused(false);
+    };
+    document.addEventListener("focusin", leave);
+    return () => document.removeEventListener("focusin", leave);
+  }, [focused]);
+
+  useLayoutEffect(() => {
+    const region = regionRef.current;
+    const lost = focusedRef.current;
+    if (region === null || lost === null || lost.isConnected) return;
+    if (document.activeElement !== document.body) return;
+    const origin = originRef.current;
+
+    // 最後の 1 件でも、先に領域へ移す。領域の blur が届き、focus の印が下りる。
+    region.focus();
+    if (toasts.length > 0) return;
+    if (origin instanceof HTMLElement) origin.focus();
+    region.blur();
+  }, [toasts]);
 
   const topAnchored = isTopAnchored(position);
   const expanded = expand || hovered || focused;

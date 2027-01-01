@@ -7,10 +7,9 @@ import { Button } from "@/components/design-system/action/button/button";
 import { Label } from "@/components/design-system/form/label/label";
 import { RequirementBadge } from "@/components/design-system/form/requirement-badge/requirement-badge";
 import { Textarea } from "@/components/design-system/form/textarea/textarea";
-import type { HeldFill } from "@/components/held-desk";
 import { useEmptyGuard } from "@/components/use-empty-guard";
 import type { HeldFormProps } from "@/components/use-held-submission";
-import { useHeldText } from "@/components/use-held-text";
+import type { HeldText } from "@/components/use-held-text";
 import { REPLY_BODY_FIELD } from "../../../form-names";
 import { type AdminInquiryReplyState, REPLY_EMPTY_MESSAGE } from "../../../form-state";
 
@@ -22,8 +21,8 @@ export type AdminInquiryReplyFormProps = {
   state: AdminInquiryReplyState;
   /** 送る前に分かった、本文の誤り。無ければ null。 */
   bodyError: string | null;
-  /** 欄に入れる中身。別の値になったら入れる。 */
-  fill: HeldFill | null;
+  /** 欄に見せる本文と、それを残す操作。 */
+  body: HeldText;
   /** 欄の復元を止め、focus を受ける props。 */
   formProps: HeldFormProps;
   /** いま送っても、ほかの送信を扱っていて捨てるかを答える。捨てる送信の本文は、欄に残さない。 */
@@ -63,7 +62,7 @@ const LOCKED_MESSAGE =
 export function AdminInquiryReplyForm({
   action,
   bodyError,
-  fill,
+  body: { text: shown, keep, keepSent },
   formProps,
   ignoresSend,
   isBlocked,
@@ -74,7 +73,6 @@ export function AdminInquiryReplyForm({
   const bodyId = useId();
   const lockedId = useId();
   const errorId = useId();
-  const { text: shown, keep, keepSent } = useHeldText(fill, REPLY_BODY_FIELD);
   const send = useCallback(
     async (formData: FormData) => {
       if (ignoresSend()) return;

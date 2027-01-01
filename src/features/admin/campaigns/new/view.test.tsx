@@ -220,7 +220,7 @@ function renderConcealable(createAction: CreateCampaignAction) {
     reveal: () => tab.isShown,
     isShown: () => tab.isShown,
     isConfirmed: () => tab.isShown,
-    hear: () => ({ ask: () => {}, look: () => {}, stop: () => {} }),
+    hear: () => ({ ask: () => {}, refuse: () => {}, look: () => {}, stop: () => {} }),
   };
   const page = () => {
     const view: PersonalView = { kind: tab.isShown ? "shown" : "hidden" };

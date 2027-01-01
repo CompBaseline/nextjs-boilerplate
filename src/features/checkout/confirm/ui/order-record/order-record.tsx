@@ -6,9 +6,9 @@ import { submissionRecordPorts } from "@/adapters/client/api/submissions";
 import { SubmissionNotice } from "@/components/patterns/submission-notice/submission-notice";
 import { SubmissionRecordProvider } from "@/components/use-recorded-submission";
 import type { OpenedRecord } from "@/model/submission-record";
-
 import type { PlaceOrderActions } from "../../../form-state";
 import { ORDER_WORDS } from "../../../submission-words";
+import { CHECKOUT_HEADING_ID } from "../../focus-target";
 
 /** {@link OrderRecord} の props。 */
 export type OrderRecordProps = {
@@ -36,7 +36,7 @@ export function OrderRecord({ operation, opened, actions, children }: OrderRecor
       ports={submissionRecordPorts}
     >
       <div className="flex flex-col gap-6">
-        <SubmissionNotice words={ORDER_WORDS} />
+        <SubmissionNotice headingId={CHECKOUT_HEADING_ID} words={ORDER_WORDS} />
         {children}
       </div>
     </SubmissionRecordProvider>

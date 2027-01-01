@@ -3,6 +3,7 @@ import type { RequestHandler } from "msw";
 // sample:replace-begin
 import { HttpResponse, http } from "msw";
 import { ADDRESS_CANDIDATES, SINGLE_ADDRESS_CANDIDATE } from "@/features/account/account.fixture";
+import { MANY_MESSAGES } from "@/features/inquiry/inquiry.fixture";
 import { LOADED_ENTRIES } from "@/features/purchases/purchases.fixture";
 import type { AddressCandidate } from "@/model/user/user";
 import { SAMPLE_ITEM_URLS } from "../lib/sample-asset";
@@ -53,6 +54,9 @@ const NEXT_PRODUCT_PAGE = Array.from({ length: 4 }, (_, index) => ({
 
 /** 読み進めた先で届く購入履歴。続きを持たせない理由は {@link NEXT_PRODUCT_PAGE} と同じ。 */
 const NEXT_PURCHASE_PAGE = LOADED_ENTRIES.slice(4, 8);
+
+/** 以前の分を 1 回で返す件数。 */
+const EARLIER_COUNT = 50;
 // sample:replace-with
 // sample:replace-end
 
@@ -81,6 +85,13 @@ export const handlers: readonly RequestHandler[] = [
   http.get("/api/purchases", () =>
     HttpResponse.json({ items: NEXT_PURCHASE_PAGE, nextCursor: null }),
   ),
+  http.get("/api/inquiries/me/messages", ({ request }) => {
+    const before = Number(new URL(request.url).searchParams.get("before"));
+
+    return HttpResponse.json({
+      messages: MANY_MESSAGES.filter(({ sequence }) => sequence < before).slice(-EARLIER_COUNT),
+    });
+  }),
   // カタログは購読先を持たない。**発券を成功させない**のは、返した URL へ実際に繋ぎに行き、
   // 繋がらないたびに張り直すためで、story が静止しなくなる（基準画像も撮れない）。購読する
   // 対象が無いときと同じ応答を返し、画面は待機の姿で止まる。

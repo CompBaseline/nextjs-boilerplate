@@ -202,9 +202,21 @@ describe("toSendReply", () => {
       toSendReply({ ...failed, value: refused, isResent, view }, "state-conflict", RETURN_TO),
     ).toEqual({
       status: "failed",
-      state: keepsReason ? refused : actionStateFromError(null),
+      state: keepsReason ? refused : { ...actionStateFromError(null), viewerRefused: true },
       view,
     });
+  });
+
+  it("送る前にログインの理由で断られ、分類を外しても、断られた印は残す", () => {
+    const refused = actionStateFromError(createAppError(ErrorKind.VIEWER_CHANGED));
+
+    expect(
+      toSendReply(
+        { ...failed, value: refused, isOpen: false, isSent: false },
+        "state-conflict",
+        RETURN_TO,
+      ),
+    ).toMatchObject({ state: { kind: undefined, viewerRefused: true } });
   });
 
   it("送る前に失敗し、記録も残っていなければ、分類を外して返す", () => {

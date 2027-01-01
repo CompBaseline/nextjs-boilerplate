@@ -719,6 +719,27 @@ test("カートの引き出しから開いた「カートを空にする」の�
   await expect(page.locator("h1").filter({ visible: true })).toHaveText(MYPAGE.title);
 });
 
+test("カートの引き出しから開いた「カートを空にする」の確認の文を押しても、どちらも閉じない", async ({
+  page,
+}) => {
+  // 確認が開いている間、引き出しは支援技術から隠れる。
+  const drawer = page.getByRole("dialog", { name: "カート", includeHidden: true });
+  const confirmation = page.getByRole("alertdialog");
+  await page.goto(MYPAGE.path);
+  await page
+    .getByRole("button", { name: /^カート .+を開く$/ })
+    .filter({ visible: true })
+    .click();
+  await drawer.getByRole("button", { name: "カートを空にする" }).click();
+  await expect(confirmation).toBeVisible();
+
+  await confirmation.getByText("入っている商品をすべて取り除きます。").click();
+
+  await expect(confirmation).toHaveAttribute("data-state", "open");
+  // 閉じる動きの間も見えているので、見えるかどうかでは分からない。
+  await expect(drawer).toHaveAttribute("data-state", "open");
+});
+
 test("カートの引き出しでいま開いている商品の名前を押すと、引き出しが閉じて先頭に戻る", async ({
   page,
 }) => {

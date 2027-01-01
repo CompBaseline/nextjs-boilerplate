@@ -16,14 +16,15 @@ The backend owns the content of the conversation. This screen decides only the o
 
 ## Fetching
 
-A single line: `GET /v1/inquiries/me/messages`. One page is taken in ascending order of position.
+A single line: `GET /v1/inquiries/me/messages`. The latest 50 messages are taken and shown in ascending order of position.
 
-**The subscription start position the response returns is passed to the subscription as is.** The response contains only positions up to it, so
-anything added between fetching and subscribing is not missed. The position is not assembled on the screen side.
+**The subscription start position the first response returns is passed to the subscription as is.** The messages are read up to that position, so
+anything added during or after the fetch arrives through the subscription and is not missed. The start position is not assembled on the screen side.
 
 An actor with no inquiry yet gets an empty conversation and start position `0` as a success.
 
-**There is no link for going back through older messages.** The contract returns the next position, but this screen does not use it.
+**Older messages are read 50 at a time.** The URL holds the position reading starts from, so reloading the screen or fetching again keeps what was
+read. If only the older messages cannot be fetched, the latest 50 are still shown.
 
 ## Subscription
 
@@ -43,6 +44,11 @@ it is not inserted at its position; instead **the authoritative copy is refetche
 
 **Reconnection is done in-house.** Only 5xx and network drops are covered; session expiry, loss of permission and having nothing to subscribe to
 end it (reconnecting would take the same path). No reconnection happens while the screen is not visible.
+
+**After three refusals in a row, the screen offers to refetch.** Only a connection that dropped before opening, on a
+newly issued ticket, is counted. A failed issuance and a drop on a reused ticket neither add to the count nor reset it;
+opening resets it. Reconnecting goes on. Repeated refusals alone do not trigger a refetch; when the user asks, the
+authoritative copy is refetched and the subscription is re-established at its position.
 
 **Credentials ride in the query as a ticket.** A URL containing the ticket is not put into text, logs or span attributes.
 

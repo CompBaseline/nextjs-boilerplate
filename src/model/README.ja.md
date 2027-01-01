@@ -50,7 +50,7 @@
 | `cart/` | サンプル画面が扱うカートの表示用の型と、明細に立った事情の見せ方 <!-- sample:line --> |
 | `coupon/` | クーポンの識別子と、サンプル画面が扱うクーポンの表示用の型（保有クーポン・カートに使えるクーポン・適用されたクーポン・値引き）と、その文言（額面・上限・範囲） <!-- sample:line --> |
 | `dashboard/dashboard.ts` | サンプル画面が扱う管理側の横断集計の表示用の型 <!-- sample:line --> |
-| `inquiry/` | サンプル画面が扱う問い合わせの表示用の型と、購読で届いた分の畳み込み <!-- sample:line --> |
+| `inquiry/` | サンプル画面が扱う問い合わせの表示用の型、購読で届いた分の畳み込み、取り直した正本と前に読んだ分のつなぎ <!-- sample:line --> |
 | `product/product.ts` | サンプル画面が扱う商品の表示用の型 <!-- sample:line --> |
 | `purchase/purchase.ts` | サンプル画面が扱う購入履歴の表示用の型 <!-- sample:line --> |
 | `purchase/purchase-status.ts` | サンプル画面が扱う購入ステータスの業務キー。分岐はこの値で行う <!-- sample:line --> |

@@ -71,6 +71,29 @@ describe("ViewerNotice", () => {
     expect(screen.getByRole("button")).toHaveFocus();
   });
 
+  it.each<[DiscardReason, DiscardReason]>([
+    ["unconfirmed", "signed-out"],
+    ["signed-out", "unconfirmed"],
+  ])(
+    "%s から %s に替わり、フォーカスのあった操作が入れ替わったら、見出しへ移す",
+    (before, after) => {
+      const { rerender } = show(before);
+      screen.getByRole(before === "signed-out" ? "link" : "button").focus();
+      rerender(<ViewerNotice onReload={vi.fn()} reason={after} signInHref={HREF} />);
+
+      expect(screen.getByRole("heading")).toHaveFocus();
+    },
+  );
+
+  it("操作が入れ替わっても、残っている中身を操作していれば、フォーカスを動かさない", () => {
+    render(<input aria-label="検索" />);
+    const { rerender } = show("unconfirmed");
+    screen.getByLabelText("検索").focus();
+    rerender(<ViewerNotice onReload={vi.fn()} reason="signed-out" signInHref={HREF} />);
+
+    expect(screen.getByLabelText("検索")).toHaveFocus();
+  });
+
   it("機械で分かる a11y の問題が無い", async () => {
     const { container } = show("signed-out");
 

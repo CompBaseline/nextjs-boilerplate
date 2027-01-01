@@ -11,6 +11,7 @@ import {
   MessageScroller,
   MessageScrollerButton,
   MessageScrollerContent,
+  MessageScrollerLog,
   MessageScrollerViewport,
 } from "./message-scroller";
 
@@ -60,9 +61,11 @@ function ScrollerFixture({
       <MessageScroller autoFollow={autoFollow} className="h-80 rounded-lg border border-border p-4">
         <MessageScrollerViewport aria-label="やり取り">
           <MessageScrollerContent>
-            {entries.map((entry) => (
-              <EntryRow entry={entry} key={entry.id} />
-            ))}
+            <MessageScrollerLog>
+              {entries.map((entry) => (
+                <EntryRow entry={entry} key={entry.id} />
+              ))}
+            </MessageScrollerLog>
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />

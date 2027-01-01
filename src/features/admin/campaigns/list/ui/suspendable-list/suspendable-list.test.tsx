@@ -25,7 +25,7 @@ import {
 } from "../../form-state";
 import { ADMIN_CAMPAIGN_ROWS, UPCOMING_CAMPAIGN_ROW } from "../../list.fixture";
 import type { AdminCampaignRow } from "../../row";
-import { CampaignSuspension } from "../suspension/suspension";
+import { CampaignSuspension, useCampaignSuspension } from "../suspension/suspension";
 import { SuspendableCampaignList, type SuspendableCampaignListProps } from "./suspendable-list";
 
 const TRIGGER_NAME = `${UPCOMING_CAMPAIGN_ROW.code} の操作`;
@@ -68,6 +68,16 @@ function RefetchingList() {
   }, []);
 
   return <SendingList items={items} suspendAction={suspendAction} />;
+}
+
+const succeed = () => Promise.resolve(succeededActionState({ code: UPCOMING_CAMPAIGN_ROW.code }));
+
+function ListUntilAnswered() {
+  const { answer } = useCampaignSuspension();
+
+  return answer.result.status === "idle" ? (
+    <SuspendableCampaignList items={[UPCOMING_CAMPAIGN_ROW]} />
+  ) : null;
 }
 
 async function openConfirmation() {
@@ -183,6 +193,24 @@ describe("SuspendableCampaignList", () => {
       expect(screen.getByRole("region", { name: "キャンペーンの一覧" })).toHaveFocus(),
     );
     expect(screen.queryByRole("button", { name: TRIGGER_NAME })).not.toBeInTheDocument();
+  });
+
+  it("結果が返ると同時に一覧が外れたら、結果を囲む枠へ focus を戻す", async () => {
+    render(
+      <CampaignSuspension place="1" suspendAction={succeed}>
+        <ListUntilAnswered />
+      </CampaignSuspension>,
+    );
+
+    const dialog = await openConfirmation();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "停止する" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "キャンペーン一覧" })).toHaveFocus(),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("の配布を停止しました");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("送る前は、結果も確認も出さない", () => {

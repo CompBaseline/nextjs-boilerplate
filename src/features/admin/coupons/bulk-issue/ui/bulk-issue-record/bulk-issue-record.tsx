@@ -7,6 +7,7 @@ import { SubmissionNotice } from "@/components/patterns/submission-notice/submis
 import { SubmissionRecordProvider } from "@/components/use-recorded-submission";
 import type { OpenedRecord } from "@/model/submission-record";
 
+import { BULK_ISSUE_HEADING_ID } from "../../focus-target";
 import type { BulkIssueActions } from "../../form-state";
 import { bulkIssueTermsOf } from "../../recorded-terms";
 import { BULK_ISSUE_WORDS } from "../../submission-words";
@@ -38,7 +39,7 @@ export function BulkIssueRecord({ operation, opened, actions, children }: BulkIs
       readTerms={bulkIssueTermsOf}
     >
       <div className="flex flex-col gap-6">
-        <SubmissionNotice words={BULK_ISSUE_WORDS} />
+        <SubmissionNotice headingId={BULK_ISSUE_HEADING_ID} words={BULK_ISSUE_WORDS} />
         {children}
       </div>
     </SubmissionRecordProvider>

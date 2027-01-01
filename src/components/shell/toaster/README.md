@@ -76,6 +76,8 @@ The `duration` progress is not ordinary processing progress but the time remaini
 
 The auto-close timer does not advance **while hovered, while focus is inside the region, while the notification is being grabbed, or while the tab is in the background**. Hover and focus signal an intent to read, and disappearing in the middle of that would betray the interaction. While the tab is in the background nobody is looking, and on returning the notification would be gone, leaving no way to learn the result.
 
+When a notification that holds focus closes, focus moves to the region if other notifications remain, and otherwise back to where it was before entering the region.
+
 The `expand` setting changes the layout. The same timer pause conditions apply when notifications are always expanded.
 
 A notification belongs to the content that raised it. When it is raised from inside `PersonalContent`, it is hidden with that content, its timer stops while it is hidden, and it is removed when that content is discarded because the viewer changed or could not be confirmed. Leaving the screen does not remove it. The caller writes nothing for this. A notification raised outside such content is not affected.

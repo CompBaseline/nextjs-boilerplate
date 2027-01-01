@@ -20,6 +20,9 @@ import { ADMIT_RESULT, createOrderingWindow } from "./ordering";
  */
 const WINDOW_MS = 250;
 
+/** 断られ続けていると知らせるまでに、新しい発券での接続が、開く前に続けて落ちる回数。 */
+const REFUSALS_MAX = 3;
+
 /** 購読が今どうなっているか。 */
 export type StreamState =
   | { readonly kind: "connecting" }
@@ -49,6 +52,13 @@ export type StreamConnection = {
   readonly url: string;
   /** この口で新しい接続を始められる期限（epoch ミリ秒）。 */
   readonly expiresAt: number;
+};
+
+/** 手元に持つ発券。 */
+type Ticket = {
+  readonly connection: StreamConnection;
+  /** この発券で、もう接続を始めたか。 */
+  readonly isUsed: boolean;
 };
 
 /** 接続 1 本に対して購読側が受け取る通知。 */
@@ -89,6 +99,14 @@ export type StreamDeps = {
   readonly onVisible: (listener: () => void) => () => void;
 };
 
+/**
+ * 正本の取り直しを求める理由。
+ *
+ * - `required`: サーバーが指示したか、窓を越えて遅れた event があった
+ * - `reconnected`: 位置を渡せない接続が、間を置いてつながった。その間の event は届かない
+ */
+export type ResyncCause = "required" | "reconnected";
+
 /** {@link openStream} の指定。 */
 export type OpenStreamOptions<T> = {
   /** 発券を中継する同一オリジンの口。 */
@@ -120,13 +138,21 @@ export type OpenStreamOptions<T> = {
    * 正本を取り直してほしい。
    *
    * @remarks
-   * 窓を越えて遅れた event を見つけたときと、サーバがそう指示したときに呼びます。取り直した
-   * 位置を {@link StreamSubscription.resume} へ渡すまで、購読は張り直しません。
+   * 理由が `required` なら、取り直した位置を {@link StreamSubscription.resume} へ渡すまで、購読は張り直しません。
    *
    * **{@link OpenStreamOptions.cursor} が `null` の購読は待ちません。** 取り直しても位置は
    * 返ってこないため、掴んでいた位置を捨てて発券が束ねた位置から自分で張り直します。
    */
-  readonly onResync: () => void;
+  readonly onResync: (cause: ResyncCause) => void;
+  /**
+   * 新しい発券でも、接続が開く前に断られ続けている。
+   *
+   * @remarks
+   * 知らせるだけで、張り直しは続け、正本の取り直しは求めません。
+   * {@link OpenStreamOptions.cursor} が `null` の購読は、掴んでいた位置を捨てて張り直します。その間の
+   * event は届かないことがあります。
+   */
+  readonly onRefused: () => void;
   readonly deps?: Partial<StreamDeps>;
 };
 
@@ -303,11 +329,17 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
   // 張り直しか、見えるまでの待ちを挟んだか。位置を渡せない接続では、その間の event が届かない。
   let isDelayed = false;
 
-  let connection: StreamConnection | null = null;
+  let ticket: Ticket | null = null;
   let source: StreamSource | null = null;
   let attempt = 0;
   let cancelReconnect: (() => void) | null = null;
   let cancelFlush: (() => void) | null = null;
+
+  /** 新しい発券での接続が、開く前に続けて落ちた回数。 */
+  let refusals = 0;
+
+  /** 張り直しの待ち時間は明けたが、窓が閉じるのを待っているか。 */
+  let isReconnectDue = false;
 
   /**
    * いま有効な接続の世代。
@@ -337,8 +369,9 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     }
   }
 
-  /** 開いている接続を閉じ、参照を外す。 */
+  /** 開いている接続を閉じ、参照を外す。閉じた接続から遅れて届く知らせは、もう効かない。 */
   function closeSource(): void {
+    generation += 1;
     source?.close();
     source = null;
   }
@@ -347,6 +380,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
   function clearReconnect(): void {
     cancelReconnect?.();
     cancelReconnect = null;
+    isReconnectDue = false;
   }
 
   /**
@@ -383,7 +417,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     }
   }
 
-  /** 整列の窓を閉じる合図を、二重に予約しないよう 1 回だけ仕掛ける。 */
+  /** 整列の窓を閉じる合図を、二重に予約しないよう 1 回だけ仕掛ける。窓を待っていた張り直しは、閉じた後に始める。 */
   function scheduleFlush(): void {
     if (cancelFlush !== null) {
       return;
@@ -391,35 +425,63 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
 
     cancelFlush = deps.setTimer(() => {
       cancelFlush = null;
-      flush();
+
+      try {
+        flush();
+      } finally {
+        if (isReconnectDue) {
+          isReconnectDue = false;
+          void start();
+        }
+      }
     }, WINDOW_MS);
+  }
+
+  /** 掴んでいた位置と発券を捨てる。次は、新しい発券が束ねた位置から張り直す。 */
+  function forgetPosition(): void {
+    ticket = null;
+    anchored = false;
+    window.resume(STREAM_ORIGIN);
+  }
+
+  /** 新しい発券での接続が開く前に落ちたことを数え、続いていれば知らせる。 */
+  function countRefusal(): void {
+    refusals += 1;
+
+    if (refusals < REFUSALS_MAX) {
+      return;
+    }
+
+    if (!positioned) {
+      forgetPosition();
+    }
+
+    options.onRefused();
   }
 
   /** 正本の取り直しを要求する。開始位置を持たない購読はその場で張り直し、持つ購読は取り直しの完了を待つ。 */
   function requestResync(): void {
-    if (awaitingResync || closed) {
-      return;
-    }
-
     clearReconnect();
     closeSource();
 
     if (!positioned) {
-      anchored = false;
-      window.resume(STREAM_ORIGIN);
+      forgetPosition();
       scheduleReconnect();
-      options.onResync();
+      options.onResync("required");
 
       return;
     }
 
     awaitingResync = true;
     emit({ kind: "reconnecting" });
-    options.onResync();
+    options.onResync("required");
   }
 
   /**
    * 張り直しを 1 回予約する。
+   *
+   * @remarks
+   * 待ち時間が明けても窓に event が残っていれば、窓が閉じるのを待ち、閉じた後の窓の位置から張り直します。
    *
    * @param hintMs - サーバが示した目安。無ければ回数から待ち時間を決める
    */
@@ -436,6 +498,13 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     attempt += 1;
     cancelReconnect = deps.setTimer(() => {
       cancelReconnect = null;
+
+      if (window.pending()) {
+        isReconnectDue = true;
+
+        return;
+      }
+
       void start();
     }, delay);
   }
@@ -473,7 +542,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     }
 
     if (control.action === CONTROL_ACTION.reauthenticate) {
-      connection = null;
+      ticket = null;
     }
 
     closeSource();
@@ -483,12 +552,12 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
   /**
    * 指定された接続先で `EventSource` を開き、世代を切り替えて通知を配線する。
    *
-   * @param target - 接続先の URL と期限
+   * @param held - 接続に使う発券
    */
-  function connect(target: StreamConnection): void {
+  function connect(held: Ticket): void {
     closeSource();
-
-    generation += 1;
+    ticket = { ...held, isUsed: true };
+    emit({ kind: "connecting" });
 
     const mine = generation;
     /**
@@ -501,60 +570,63 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     let opened = false;
     const isAnchored = anchored;
 
-    emit({ kind: "connecting" });
+    source = deps.createSource(
+      withCursor(held.connection.url, isAnchored ? window.cursor() : null),
+      {
+        onOpen: () => {
+          if (!current()) {
+            return;
+          }
 
-    source = deps.createSource(withCursor(target.url, isAnchored ? window.cursor() : null), {
-      onOpen: () => {
-        if (!current()) {
-          return;
-        }
+          opened = true;
+          attempt = 0;
+          emit({ kind: "open" });
+          if (isDelayed && !isAnchored) options.onResync("reconnected");
+          isDelayed = false;
+          refusals = 0;
+        },
+        onEvent: (data) => {
+          if (!current()) {
+            return;
+          }
 
-        opened = true;
-        attempt = 0;
-        emit({ kind: "open" });
-        if (isDelayed && !isAnchored) options.onResync();
-        isDelayed = false;
+          const envelope = parseEnvelope(data);
+
+          if (envelope === null) {
+            return;
+          }
+
+          if (window.admit(envelope) === ADMIT_RESULT.late) {
+            requestResync();
+
+            return;
+          }
+
+          scheduleFlush();
+        },
+        onControl: (data) => {
+          if (!current()) {
+            return;
+          }
+
+          handleControl(parseControl(data));
+        },
+        onError: () => {
+          if (!current()) {
+            return;
+          }
+
+          closeSource();
+
+          if (!opened) {
+            ticket = null;
+            if (!held.isUsed) countRefusal();
+          }
+
+          scheduleReconnect();
+        },
       },
-      onEvent: (data) => {
-        if (!current()) {
-          return;
-        }
-
-        const envelope = parseEnvelope(data);
-
-        if (envelope === null) {
-          return;
-        }
-
-        if (window.admit(envelope) === ADMIT_RESULT.late) {
-          requestResync();
-
-          return;
-        }
-
-        scheduleFlush();
-      },
-      onControl: (data) => {
-        if (!current()) {
-          return;
-        }
-
-        handleControl(parseControl(data));
-      },
-      onError: () => {
-        if (!current()) {
-          return;
-        }
-
-        closeSource();
-
-        if (!opened) {
-          connection = null;
-        }
-
-        scheduleReconnect();
-      },
-    });
+    );
   }
 
   /**
@@ -608,15 +680,23 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     starting = true;
 
     try {
-      if (connection === null || connection.expiresAt <= deps.now()) {
-        connection = await issue();
+      if (ticket === null || ticket.connection.expiresAt <= deps.now()) {
+        const connection = await issue();
+
+        ticket = connection && { connection, isUsed: false };
       }
 
-      if (connection === null || closed || halted || awaitingResync) {
+      if (ticket === null || closed || halted || awaitingResync) {
         return;
       }
 
-      connect(connection);
+      if (deps.isHidden()) {
+        waitForVisible();
+
+        return;
+      }
+
+      connect(ticket);
     } finally {
       starting = false;
     }

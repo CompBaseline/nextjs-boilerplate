@@ -33,9 +33,10 @@ export type SealResult =
   | { readonly kind: "forbidden" }
   | { readonly kind: "sealed"; readonly key: string; readonly value: HeldValue };
 
-/** 開ける頼みへの答え。`withheld` は、開けない理由を分けない。 */
+/** 開ける頼みへの答え。`forbidden` は、役割を失ったこと。`withheld` は、ほかの開けない理由を分けない。 */
 export type OpenResult =
   | Refusal
+  | { readonly kind: "forbidden" }
   | { readonly kind: "withheld" }
   | { readonly kind: "expired" }
   | { readonly kind: "settled" } // sample:line
@@ -92,7 +93,7 @@ export async function openHeld(
 
   const { operation, target, heldKey, seal } = subject;
   if (heldKey !== (await heldKeyFor(person, operation, target))) return { kind: "withheld" };
-  if (!(await hasRole(rule))) return { kind: "withheld" };
+  if (!(await hasRole(rule))) return { kind: "forbidden" };
 
   // sample:begin
   if (rule.sender === "registrant") {
@@ -134,11 +135,18 @@ export async function findHeldSeat(
     : { person, heldKey: await heldKeyFor(person, operation, target) };
 }
 
-/** 送信の直前に封を開けた結果。`mismatched` は、封が開かないか、この送信の物でないこと。 */
+/**
+ * 送信の直前に封を開けた結果。
+ *
+ * @remarks
+ * `mismatched` は、封が開かないか、この送信の物でないこと。`person-mismatch` は、この送信の物だが、封をした人と
+ * いまの人が違うこと。
+ */
 export type CheckedHeld =
   | { readonly kind: "sendable"; readonly content: HeldContent }
   | { readonly kind: "expired" }
-  | { readonly kind: "mismatched" };
+  | { readonly kind: "mismatched" }
+  | { readonly kind: "person-mismatch" };
 
 /**
  * 封をした送信を、いま送ってよいかを確かめ、送る内容を取り出す。
@@ -165,11 +173,11 @@ export async function checkHeld({
     rule === null ||
     submission?.operation !== operation ||
     submission.target !== target ||
-    submission.key !== key ||
-    submission.person !== (await senderOf(rule))
+    submission.key !== key
   ) {
     return { kind: "mismatched" };
   }
+  if (submission.person !== (await senderOf(rule))) return { kind: "person-mismatch" };
 
   return isPastLimit(submission.at, Date.now())
     ? { kind: "expired" }

@@ -1,5 +1,5 @@
-import { Fragment } from "react";
-
+import { cn } from "@/components/cn";
+import { MessageScrollerLog } from "@/components/design-system/container/message-scroller/message-scroller";
 import { Bubble, BubbleContent } from "@/components/design-system/display/bubble/bubble";
 import { BUBBLE_VARIANT } from "@/components/design-system/display/bubble/bubble.definition";
 import { Marker, MarkerContent } from "@/components/design-system/display/marker/marker";
@@ -13,7 +13,7 @@ import {
 } from "@/components/design-system/display/message/message";
 import { MESSAGE_ALIGN } from "@/components/design-system/display/message/message.definition";
 import { formatTime } from "@/model/datetime";
-import type { ConversationDay } from "@/model/inquiry/conversation";
+import { type ConversationDay, splitAnnounced } from "@/model/inquiry/conversation";
 import { INQUIRY_AUTHOR_KIND, type InquiryMessage } from "@/model/inquiry/inquiry";
 import { withPartSpan } from "@/observability/render-span";
 
@@ -42,6 +42,8 @@ export type InquiryDraft = {
 export type InquiryMessageListProps = {
   /** 日付で区切った、確定しているやり取り。 */
   days: readonly ConversationDay[];
+  /** この位置より前は、新着として読み上げない。 */
+  announcedFrom: number;
   /** まだ応答が返っていない送信。並びの末尾に置く。 */
   pending: readonly InquiryDraft[];
 };
@@ -51,7 +53,7 @@ function InquiryMessageRow({ message }: { message: InquiryMessage }) {
   const mine = message.authorKind === INQUIRY_AUTHOR_KIND.user;
 
   return (
-    <Message align={mine ? MESSAGE_ALIGN.END : MESSAGE_ALIGN.START}>
+    <Message align={mine ? MESSAGE_ALIGN.END : MESSAGE_ALIGN.START} data-scroll-anchor="">
       <MessageContent>
         <MessageHeader>
           {AUTHOR_LABEL[message.authorKind]} {formatTime(message.createdAt)}
@@ -64,6 +66,30 @@ function InquiryMessageRow({ message }: { message: InquiryMessage }) {
   );
 }
 
+/** 1 日ぶんのやり取り。 */
+function InquiryMessageDay({
+  day,
+  isDateShown = true,
+}: {
+  day: ConversationDay;
+  isDateShown?: boolean;
+}) {
+  return (
+    <>
+      {isDateShown ? (
+        <Marker variant={MARKER_VARIANT.SEPARATOR}>
+          <MarkerContent>{day.day}</MarkerContent>
+        </Marker>
+      ) : null}
+      <MessageGroup>
+        {day.messages.map((message) => (
+          <InquiryMessageRow key={message.id} message={message} />
+        ))}
+      </MessageGroup>
+    </>
+  );
+}
+
 /**
  * やり取りの並び。
  *
@@ -73,39 +99,42 @@ function InquiryMessageRow({ message }: { message: InquiryMessage }) {
  */
 export const InquiryMessageList = withPartSpan(
   "features/inquiry/thread/ui/message-list/message-list",
-  ({ days, pending }: InquiryMessageListProps) => {
+  ({ announcedFrom, days, pending }: InquiryMessageListProps) => {
+    const { arrived, isSameDay, settled } = splitAnnounced(days, announcedFrom);
+    const isLogEmpty = arrived.length === 0 && pending.length === 0;
+    const logSpacing = cn(settled.length > 0 && !isLogEmpty && (isSameDay ? "pt-2" : "pt-4"));
+
     return (
-      <div className="flex flex-col gap-4">
-        {days.map((day) => (
-          <Fragment key={day.day}>
-            <Marker variant={MARKER_VARIANT.SEPARATOR}>
-              <MarkerContent>{day.day}</MarkerContent>
-            </Marker>
+      <div>
+        <div className="flex flex-col gap-4">
+          {settled.map((day) => (
+            <InquiryMessageDay day={day} key={day.day} />
+          ))}
+        </div>
+
+        <MessageScrollerLog className={logSpacing}>
+          {arrived.map((day, index) => (
+            <InquiryMessageDay day={day} isDateShown={!(isSameDay && index === 0)} key={day.day} />
+          ))}
+
+          {pending.length === 0 ? null : (
             <MessageGroup>
-              {day.messages.map((message) => (
-                <InquiryMessageRow key={message.id} message={message} />
+              {pending.map((draft) => (
+                <Message align={MESSAGE_ALIGN.END} key={draft.id}>
+                  <MessageContent>
+                    <MessageHeader>{AUTHOR_LABEL[INQUIRY_AUTHOR_KIND.user]}</MessageHeader>
+                    <Bubble variant={BUBBLE_VARIANT.DEFAULT}>
+                      <BubbleContent className="whitespace-pre-wrap break-words">
+                        {draft.body}
+                      </BubbleContent>
+                    </Bubble>
+                    <MessageFooter>{SENDING_LABEL}</MessageFooter>
+                  </MessageContent>
+                </Message>
               ))}
             </MessageGroup>
-          </Fragment>
-        ))}
-
-        {pending.length === 0 ? null : (
-          <MessageGroup>
-            {pending.map((draft) => (
-              <Message align={MESSAGE_ALIGN.END} key={draft.id}>
-                <MessageContent>
-                  <MessageHeader>{AUTHOR_LABEL[INQUIRY_AUTHOR_KIND.user]}</MessageHeader>
-                  <Bubble variant={BUBBLE_VARIANT.DEFAULT}>
-                    <BubbleContent className="whitespace-pre-wrap break-words">
-                      {draft.body}
-                    </BubbleContent>
-                  </Bubble>
-                  <MessageFooter>{SENDING_LABEL}</MessageFooter>
-                </MessageContent>
-              </Message>
-            ))}
-          </MessageGroup>
-        )}
+          )}
+        </MessageScrollerLog>
       </div>
     );
   },

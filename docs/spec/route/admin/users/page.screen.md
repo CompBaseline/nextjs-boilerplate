@@ -73,6 +73,10 @@ same spot cannot be aimed at.
 
 **Keep the table's shape, and convey only that there are none.**
 
+## How Failure Looks
+
+**When the list cannot be fetched, only the list is replaced, with a failure headed 「利用者の一覧を表示できませんでした」 (the user list could not be shown) and a retry.** The heading, the filter, and the results of closing accounts stay.
+
 ## Breadcrumbs
 
 **None.** The sidebar list points directly to this screen, with no level in between.
@@ -80,7 +84,7 @@ same spot cannot be aimed at.
 ## Checking in the Catalog
 
 Storybook's `Page/Admin/Users/List` holds: the first page, active only, closed only, a middle page, the last page, a single page only, no
-matches, the row actions opened, the closure confirmation, success, the rejected state, a full name of the contract's maximum length,
+matches, the row actions opened, the closure confirmation, success, the rejected state, a fetch failure (alone, after a success, and after a rejection), a full name of the contract's maximum length,
 tablet and smartphone.
 
 ## Related

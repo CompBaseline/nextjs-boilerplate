@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useCallback, useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { type ComponentProps, useCallback, useRef, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { PersonalContent, PersonalWatch } from "@/components/personal-content";
@@ -14,6 +14,68 @@ import { TOAST_POSITION, TOAST_VARIANT } from "./toaster.definition";
 
 function setDocumentHidden(hidden: boolean) {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+}
+
+/** 残りの 1000 ミリ秒を、まとめて引かずに続きから数えて閉じることを確かめる。 */
+function expectToResume(onDismiss: Mock, id = "1") {
+  act(() => {
+    vi.advanceTimersByTime(900);
+  });
+
+  expect(onDismiss).not.toHaveBeenCalled();
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+
+  act(() => {
+    vi.advanceTimersByTime(100);
+  });
+
+  expect(onDismiss).toHaveBeenCalledExactlyOnceWith(id);
+}
+
+/** 通知の領域へ入る前に居られる操作を、隣に置く。 */
+function ToasterBesideButton(props: ComponentProps<typeof Toaster>) {
+  return (
+    <>
+      <button type="button">前の操作</button>
+      <Toaster {...props} />
+    </>
+  );
+}
+
+/** 題で選んだ通知の「通知を閉じる」へ focus を移してから押す。 */
+function closeByFocusedButton(title: string) {
+  const item = screen.getByText(title).closest("li");
+  if (item === null) throw new Error(`${title} の通知がありません。`);
+  const button = within(item).getByRole("button", { name: "通知を閉じる" });
+
+  act(() => button.focus());
+  fireEvent.click(button);
+}
+
+/** 1 件目の操作を選ぶと、現れた入力欄が focus を受け取る。 */
+function ToasterWithFocusingAction({ onDismiss }: { onDismiss: (id: string) => void }) {
+  const [isEditing, setIsEditing] = useState(false);
+
+  return (
+    <>
+      {isEditing ? <input aria-label="名前" ref={focusOnAttach} /> : null}
+      <Toaster
+        onDismiss={onDismiss}
+        toasts={[
+          {
+            action: { label: "名前を直す", onClick: () => setIsEditing(true) },
+            id: "1",
+            title: "一件目",
+          },
+          { duration: 1000, id: "2", title: "二件目" },
+        ]}
+      />
+    </>
+  );
+}
+
+function focusOnAttach(input: HTMLInputElement | null) {
+  input?.focus();
 }
 
 describe("Toaster", () => {
@@ -340,6 +402,125 @@ describe("Toaster", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
+  // ----- 掴んだまま通知の外へ出たとき -----
+  it("閾値に届かないまま通知の外で離すと、元の位置へ戻り、その後の移動では動かない", () => {
+    render(<Toaster toasts={[{ id: "1", title: "保存しました" }]} />);
+    const item = screen.getByRole("status");
+    const surface = item.closest<HTMLElement>('[data-slot="toast"]');
+
+    fireEvent.pointerDown(item, { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(item, { clientX: 30, clientY: 0 });
+    expect(surface?.style.transform).toBe("translate(30px, 0px)");
+
+    fireEvent.pointerUp(document.body);
+    expect(surface?.style.transform).toBe("");
+
+    fireEvent.pointerMove(item, { clientX: 50, clientY: 40 });
+    expect(surface?.style.transform).toBe("");
+  });
+
+  it("通知の外まで払ってから離しても閉じる", () => {
+    const onDismiss = vi.fn();
+    render(<Toaster onDismiss={onDismiss} toasts={[{ id: "1", title: "保存しました" }]} />);
+
+    fireEvent.pointerDown(screen.getByRole("status"), { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(document.body, { clientX: 120, clientY: 0 });
+    fireEvent.pointerUp(document.body);
+
+    expect(onDismiss).toHaveBeenCalledExactlyOnceWith("1");
+  });
+
+  it("掴んでいないポインターの移動と離しには従わない", () => {
+    render(<Toaster toasts={[{ id: "1", title: "保存しました" }]} />);
+    const item = screen.getByRole("status");
+    const surface = item.closest<HTMLElement>('[data-slot="toast"]');
+
+    fireEvent.pointerDown(item, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+    fireEvent.pointerMove(item, { clientX: 30, clientY: 0, pointerId: 1 });
+    fireEvent.pointerMove(item, { clientX: 60, clientY: 0, pointerId: 2 });
+    fireEvent.pointerUp(item, { pointerId: 2 });
+
+    expect(surface?.style.transform).toBe("translate(30px, 0px)");
+  });
+
+  it("掴んでいる間に別の指が触れても、先に掴んだ指を離せば元の位置へ戻る", () => {
+    render(<Toaster toasts={[{ id: "1", title: "保存しました" }]} />);
+    const item = screen.getByRole("status");
+    const surface = item.closest<HTMLElement>('[data-slot="toast"]');
+
+    fireEvent.pointerDown(item, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+    fireEvent.pointerMove(item, { clientX: 30, clientY: 0, pointerId: 1 });
+    fireEvent.pointerDown(item, { button: 0, clientX: 5, clientY: 0, pointerId: 2 });
+    expect(surface?.style.transform).toBe("translate(30px, 0px)");
+
+    fireEvent.pointerUp(item, { pointerId: 1 });
+    expect(surface?.style.transform).toBe("");
+  });
+
+  it("掴んでいる間に取り除かれた通知は、その後に離しても閉じる知らせを出さない", () => {
+    const onDismiss = vi.fn();
+    const { rerender } = render(
+      <Toaster onDismiss={onDismiss} toasts={[{ id: "1", title: "保存しました" }]} />,
+    );
+
+    fireEvent.pointerDown(screen.getByRole("status"), { button: 0, clientX: 0, clientY: 0 });
+    rerender(<Toaster onDismiss={onDismiss} toasts={[]} />);
+    fireEvent.pointerMove(document.body, { clientX: 120, clientY: 0 });
+    fireEvent.pointerUp(document.body);
+
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  // ----- focus のある通知が閉じたとき -----
+  it("ほかの通知が残っていれば領域へ、最後の 1 件なら入る前に居た所へ focus を移す", () => {
+    render(
+      <ToasterBesideButton
+        toasts={[
+          { id: "1", title: "一件目" },
+          { id: "2", title: "二件目" },
+        ]}
+      />,
+    );
+    const origin = screen.getByRole("button", { name: "前の操作" });
+
+    act(() => origin.focus());
+    closeByFocusedButton("一件目");
+    expect(screen.getByRole("region", { name: "通知" })).toHaveFocus();
+
+    closeByFocusedButton("二件目");
+    expect(origin).toHaveFocus();
+  });
+
+  it("領域へ移した focus が外れたら、残りの通知を畳む", () => {
+    render(
+      <ToasterBesideButton
+        toasts={[
+          { id: "1", title: "一件目" },
+          { id: "2", title: "二件目" },
+          { id: "3", title: "三件目" },
+        ]}
+      />,
+    );
+    const lastItem = () => screen.getByText("三件目").closest("li");
+
+    closeByFocusedButton("一件目");
+    expect(lastItem()?.style.transform).toBe("");
+
+    act(() => screen.getByRole("button", { name: "前の操作" }).focus());
+    expect(lastItem()?.style.transform).not.toBe("");
+  });
+
+  it("focus の無い通知が閉じても、focus を動かさない", () => {
+    render(<ToasterBesideButton toasts={[{ id: "1", title: "一件目" }]} />);
+    const origin = screen.getByRole("button", { name: "前の操作" });
+
+    act(() => origin.focus());
+    fireEvent.click(screen.getByRole("button", { name: "通知を閉じる" }));
+
+    expect(screen.queryByText("一件目")).not.toBeInTheDocument();
+    expect(origin).toHaveFocus();
+  });
+
   it("a11y 自動検査に違反しない", async () => {
     const { container } = render(
       <Toaster
@@ -429,9 +610,12 @@ describe("Toaster", () => {
       render(
         <Toaster
           onDismiss={onDismiss}
-          toasts={[{ duration: 1000, id: "1", title: "保存しました" }]}
+          toasts={[{ duration: 1300, id: "1", title: "保存しました" }]}
         />,
       );
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
 
       const region = screen.getByRole("region", { name: "通知" });
 
@@ -446,38 +630,45 @@ describe("Toaster", () => {
       expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1000");
 
       fireEvent.pointerOut(region);
-      act(() => {
-        vi.advanceTimersByTime(1000);
-      });
-
-      expect(onDismiss).toHaveBeenCalledWith("1");
+      expectToResume(onDismiss);
     });
 
-    it("領域内へ focus が入っている間は残り時間を減らさない", () => {
+    it("領域内へ focus が入っている間は残り時間を減らさず、外れると再開する", () => {
       const onDismiss = vi.fn();
       render(
         <Toaster
           onDismiss={onDismiss}
-          toasts={[{ duration: 1000, id: "1", title: "保存しました" }]}
+          toasts={[{ duration: 1300, id: "1", title: "保存しました" }]}
         />,
       );
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
 
-      fireEvent.focus(screen.getByRole("region", { name: "通知" }));
+      const region = screen.getByRole("region", { name: "通知" });
+
+      fireEvent.focus(region);
       act(() => {
         vi.advanceTimersByTime(5000);
       });
 
       expect(onDismiss).not.toHaveBeenCalled();
+
+      fireEvent.blur(region);
+      expectToResume(onDismiss);
     });
 
-    it("掴んでいる間は残り時間を減らさない", () => {
+    it("掴んでいる間は残り時間を減らさず、離すと再開する", () => {
       const onDismiss = vi.fn();
       render(
         <Toaster
           onDismiss={onDismiss}
-          toasts={[{ duration: 1000, id: "1", title: "保存しました" }]}
+          toasts={[{ duration: 1300, id: "1", title: "保存しました" }]}
         />,
       );
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
 
       const item = screen.getByRole("status");
 
@@ -489,21 +680,20 @@ describe("Toaster", () => {
       expect(onDismiss).not.toHaveBeenCalled();
 
       fireEvent.pointerUp(item);
-      act(() => {
-        vi.advanceTimersByTime(1000);
-      });
-
-      expect(onDismiss).toHaveBeenCalledWith("1");
+      expectToResume(onDismiss);
     });
 
-    it("タブが背面にある間は残り時間を減らさない", () => {
+    it("タブが背面にある間は残り時間を減らさず、戻ると再開する", () => {
       const onDismiss = vi.fn();
       render(
         <Toaster
           onDismiss={onDismiss}
-          toasts={[{ duration: 1000, id: "1", title: "保存しました" }]}
+          toasts={[{ duration: 1300, id: "1", title: "保存しました" }]}
         />,
       );
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
 
       setDocumentHidden(true);
       act(() => {
@@ -514,11 +704,63 @@ describe("Toaster", () => {
       expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1000");
 
       setDocumentHidden(false);
+      expectToResume(onDismiss);
+    });
+
+    it("通知の外で離しても、残り時間の続きから数え直す", () => {
+      const onDismiss = vi.fn();
+      render(
+        <Toaster
+          onDismiss={onDismiss}
+          toasts={[{ duration: 1300, id: "1", title: "保存しました" }]}
+        />,
+      );
       act(() => {
-        vi.advanceTimersByTime(1000);
+        vi.advanceTimersByTime(300);
       });
 
-      expect(onDismiss).toHaveBeenCalledWith("1");
+      fireEvent.pointerDown(screen.getByRole("status"), { button: 0, clientX: 0, clientY: 0 });
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      fireEvent.pointerUp(document.body);
+
+      expectToResume(onDismiss);
+    });
+
+    it.each([
+      { from: "ほかの操作", enter: () => screen.getByRole("button", { name: "前の操作" }).focus() },
+      { from: "どこにも focus が無い所", enter: () => {} },
+    ])("$fromから入って最後の通知を閉じたら、次の通知は自動で閉じる", ({ enter }) => {
+      const onDismiss = vi.fn();
+      const { rerender } = render(
+        <ToasterBesideButton toasts={[{ duration: 1000, id: "1", title: "一件目" }]} />,
+      );
+
+      enter();
+      closeByFocusedButton("一件目");
+      rerender(
+        <ToasterBesideButton
+          onDismiss={onDismiss}
+          toasts={[{ duration: 1000, id: "2", title: "二件目" }]}
+        />,
+      );
+
+      expectToResume(onDismiss, "2");
+    });
+
+    it("閉じた通知の操作が focus を別の所へ移したら、その focus を奪わず、残りの通知を自動で閉じる", () => {
+      const onDismiss = vi.fn();
+      render(<ToasterWithFocusingAction onDismiss={onDismiss} />);
+      const action = screen.getByRole("button", { name: "名前を直す" });
+
+      act(() => action.focus());
+      fireEvent.click(action);
+
+      expect(screen.getByRole("textbox", { name: "名前" })).toHaveFocus();
+      expect(onDismiss).toHaveBeenCalledExactlyOnceWith("1");
+      onDismiss.mockClear();
+      expectToResume(onDismiss, "2");
     });
   });
 });

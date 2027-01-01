@@ -49,7 +49,12 @@ function Stage({ initial }: { readonly initial: PersonalView }) {
       isShown: () => current.current.kind === "shown",
       reveal: () => current.current.kind === "shown",
       isConfirmed: () => current.current.kind === "shown",
-      hear: () => ({ ask: () => undefined, look: () => undefined, stop: () => undefined }),
+      hear: () => ({
+        ask: () => undefined,
+        refuse: () => undefined,
+        look: () => undefined,
+        stop: () => undefined,
+      }),
     }),
     [],
   );
