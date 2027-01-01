@@ -34,9 +34,9 @@ describe("parseCodexFinding", () => {
     ["未知の分類", note.replace("kind: tooling", "kind: unknown")],
     ["根拠なし", note.replace("scripts/tool.ts の復元チェックが失敗した。", "")],
     ["空白だけの根拠", note.replace("scripts/tool.ts の復元チェックが失敗した。", "  ")],
-    ["根拠が仮置き", note.replace("scripts/tool.ts の復元チェックが失敗した。", "N/A")],
+    ["根拠が N/A", note.replace("scripts/tool.ts の復元チェックが失敗した。", "N/A")],
     [
-      "空白で始まる仮置きの根拠",
+      "根拠が空白付きの N/A",
       note.replace("scripts/tool.ts の復元チェックが失敗した。", "  N/A"),
     ],
     ["改善案なし", note.replace("復元に失敗した段階を診断に表示する。", "該当なし")],

@@ -341,7 +341,7 @@ describe("collectWindows", () => {
     await rejected;
 
     const [window] = repo.windows();
-    expect(window?.marks.closedAt).toEqual([expect.any(Number)]);
+    expect(window?.marks["closedAt"]).toEqual([expect.any(Number)]);
     expect(existsSync(join(repo.loop, "marks", window?.id ?? "", "feedbackNote"))).toBe(false);
   });
 

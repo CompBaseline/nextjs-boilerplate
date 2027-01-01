@@ -397,8 +397,9 @@ save_feedback_note() {
   select_direct_session --feedback-note
   [ "${worker}" -eq 0 ] || unattributed --feedback-note worker-window
   read_window || unattributed --feedback-note invalid-pointer
-  [ -n "${current}" ] && ! is_window_closed "${current}" ||
+  if [ -z "${current}" ] || is_window_closed "${current}"; then
     unattributed --feedback-note no-open-window
+  fi
   expected_window=${current}
 
   input=$(umask 077; mktemp "${LOOP_DIR}/.feedback.XXXXXXXX") ||
@@ -411,8 +412,9 @@ save_feedback_note() {
   LOCK_ATTEMPTS=8
   acquire_lock || unattributed --feedback-note lock-timeout
   read_window || unattributed --feedback-note invalid-pointer
-  [ "${current}" = "${expected_window}" ] && ! is_window_closed "${current}" ||
+  if [ "${current}" != "${expected_window}" ] || is_window_closed "${current}"; then
     unattributed --feedback-note no-open-window
+  fi
 
   note="${LOOP_DIR}/marks/${current}/feedbackNote"
   draft="${LOCK_HELD}/next.${lock_owner}"
