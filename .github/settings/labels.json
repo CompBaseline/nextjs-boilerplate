@@ -12,6 +12,11 @@
   { "name": "documentation", "description": "ドキュメント修正・改善", "color": "0075ca" },
   { "name": "refactor", "description": "内部実装のリファクタリング", "color": "fbca04" },
   { "name": "chore", "description": "その他雑務（CI調整など）", "color": "cfd3d7" },
+  {
+    "name": "feedback-worker-observations",
+    "description": "担当窓の計測値を受け付ける専用 Issue",
+    "color": "bfdadc"
+  },
   { "name": "test", "description": "テストコード関連", "color": "e4e669" },
   { "name": "security", "description": "セキュリティ関連", "color": "5fafe6" },
   { "name": "wontfix", "description": "対応なし", "color": "ffffff" },
