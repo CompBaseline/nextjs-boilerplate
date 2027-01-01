@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Activity, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -351,15 +351,20 @@ describe("AddToCartButton", () => {
     addToCartAction.mockResolvedValueOnce(failedAddition("先の失敗"));
     render(
       <AddToCartMemoryProvider>
-        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
-        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+        <div data-testid="first">
+          <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+        </div>
+        <div data-testid="second">
+          <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+        </div>
       </AddToCartMemoryProvider>,
     );
-    const [first, second] = screen.getAllByRole("button", { name: "カートに追加" });
-    await userEvent.click(first as HTMLElement);
+    const first = within(screen.getByTestId("first")).getByRole("button");
+    const second = within(screen.getByTestId("second")).getByRole("button");
+    await userEvent.click(first);
     expect(await screen.findByText("先の失敗")).toBeVisible();
 
-    await userEvent.click(second as HTMLElement);
+    await userEvent.click(second);
 
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     expect(second).toHaveFocus();
@@ -370,19 +375,24 @@ describe("AddToCartButton", () => {
     addToCartAction.mockResolvedValueOnce(failedAddition("後の失敗"));
     render(
       <AddToCartMemoryProvider>
-        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
-        <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+        <div data-testid="first">
+          <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+        </div>
+        <div data-testid="second">
+          <AddToCartButton productId={PRODUCT_ID} productName={PRODUCT_NAME} stockQuantity={3} />
+        </div>
       </AddToCartMemoryProvider>,
     );
-    const [first, second] = screen.getAllByRole("button", { name: "カートに追加" });
-    await userEvent.click(first as HTMLElement);
+    const first = within(screen.getByTestId("first")).getByRole("button");
+    const second = within(screen.getByTestId("second")).getByRole("button");
+    await userEvent.click(first);
     await screen.findByText("先の失敗");
 
-    await userEvent.click(second as HTMLElement);
+    await userEvent.click(second);
 
     expect(await screen.findByText("後の失敗")).toBeVisible();
-    expect(second?.closest("form")).toContainElement(screen.getByText("後の失敗"));
-    expect(first?.closest("form")).toContainElement(screen.getByText("先の失敗"));
+    expect(second.closest("form")).toContainElement(screen.getByText("後の失敗"));
+    expect(first.closest("form")).toContainElement(screen.getByText("先の失敗"));
   });
 
   it("裏に残った画面の失敗は、表の画面から同じ商品が入ると、戻った時に出ない", async () => {
@@ -406,9 +416,11 @@ describe("AddToCartButton", () => {
     await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
     expect(await screen.findByText("一覧での失敗")).toBeVisible();
 
+    const { promise, resolve: settle } = Promise.withResolvers<AddToCartState>();
+    addToCartAction.mockReturnValueOnce(promise);
     rerender(draw(false));
     await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
-    await waitFor(() => expect(addToCartAction).toHaveBeenCalledTimes(2));
+    await act(async () => settle(SUCCEEDED));
     rerender(draw(true));
 
     expect(screen.getByRole("button", { name: "カートに追加" })).toBeVisible();

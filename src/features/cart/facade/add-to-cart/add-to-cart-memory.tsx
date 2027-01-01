@@ -21,18 +21,26 @@ export type AddToCartAnswer = {
   readonly isOutcomeOpen: boolean;
 };
 
+/** 届いた結果を知らせた答え。 */
+export type AdditionReceipt = {
+  /** 後に押した同じ商品の結果がもう届いていれば false で、その結果は知らせに使わない。 */
+  readonly isLatest: boolean;
+  /** その追加の印。 */
+  readonly mark: AdditionMark;
+};
+
 /** 始めた追加 1 回。 */
 export type Addition = {
   /** 送信先へ渡す直前の結果。結果の分からない追加の履歴は、器が覚えている分に替えてある。 */
   readonly previous: AddToCartState;
-  /** 届いた結果を知らせる。後に押した同じ商品の結果がもう届いていれば false で、その結果は知らせに使わない。 */
-  readonly report: (answer: AddToCartAnswer) => boolean;
+  /** 届いた結果を知らせる。 */
+  readonly report: (answer: AddToCartAnswer) => AdditionReceipt;
 };
 
 /** 追加の始まりと、捨てる失敗を知らせる口。 */
 type AddToCartMemoryControls = {
-  /** 追加を始めることを、押したボタンの印を添えて知らせる。送る直前に呼ぶ。 */
-  readonly start: (previous: AddToCartState, row: symbol) => Addition;
+  /** 追加を始めることを知らせる。送る直前に呼ぶ。 */
+  readonly start: (previous: AddToCartState) => Addition;
   /** 見ている人が替わった失敗を捨てる。 */
   readonly drop: (result: AddToCartState) => void;
 };
@@ -41,22 +49,20 @@ const AddToCartMemoryContext = createContext<AddToCartMemoryControls | null>(nul
 
 const OpenCartFailuresContext = createContext<readonly AddToCartAnswer[]>([]);
 
-/** ボタン 1 つに最後に届いた失敗。 */
-type StandingFailure = {
-  /** 送信先が返した結果。 */
-  readonly result: AddToCartState;
+/** 結果が届いた追加の、前後を比べるための印。 */
+export type AdditionMark = {
   /** 入れようとした商品。 */
   readonly productId: string;
   /** 押した順。 */
   readonly order: number;
+  /** 結果が届いた順。 */
+  readonly arrival: number;
   /** 押したときの、ログインの印の組。 */
   readonly pair: string;
 };
 
-/** 後の追加で入った物を除いた失敗。押したボタンの印で引く。 */
-type StandingFailures = ReadonlyMap<symbol, StandingFailure>;
-
-const StandingFailuresContext = createContext<StandingFailures | null>(null);
+/** 商品ごとの、最後に届いた成功。 */
+const LastAddedContext = createContext<ReadonlyMap<string, AdditionMark>>(new Map());
 
 /** カートが、本文へ被せる引き出しで開く幅。`CartHeaderAction` と同じ。 */
 const NARROW = mediaBelow("lg");
@@ -120,36 +126,6 @@ function afterAnswer(
 }
 
 /**
- * 届いた結果で、ボタンごとの失敗を進める。
- *
- * @remarks
- * 前の失敗を下げるのは、同じ商品を後から押した追加が入ったときだけです。後の追加も失敗なら残します。
- * 押したボタンが裏の画面にあると、どこにも失敗が出なくなるためです。
- *
- * 押したときとログインの印が替わっていれば、別の人の追加かもしれないので下げません。
- *
- * @param failures - いま覚えている失敗
- * @param row - 押したボタンの印
- * @param arrived - 届いた結果
- * @returns 進めた後の失敗。変わらなければ、渡された物をそのまま返す
- */
-function afterArrival(
-  failures: StandingFailures,
-  row: symbol,
-  arrived: StandingFailure,
-): StandingFailures {
-  const { order, pair, productId, result } = arrived;
-  if (result.status === "error") return new Map([...failures, [row, arrived]]);
-
-  const left = [...failures].filter(
-    ([, failure]) =>
-      failure.productId !== productId || failure.pair !== pair || failure.order > order,
-  );
-
-  return left.length === failures.size ? failures : new Map(left);
-}
-
-/**
  * 「カートに追加」の結果を、カートの中身と商品の両方の外で覚えておく器。
  *
  * @remarks
@@ -159,19 +135,20 @@ function afterArrival(
  * - 結果の分からない追加の履歴。どのボタンから送っても、次の送信に引き継ぎます
  * - カートの引き出しが開いている間に届いた失敗。押したボタンが引き出しの後ろに隠れるので、カートの側へ
  *   渡します。次にカートを開くと、前の失敗は忘れます
- * - ボタンごとの最後の失敗。同じ商品を後から押した追加が入ると、ほかのボタンの下に残る前の失敗を下げます
+ * - 商品ごとの最後の成功。ほかのボタンの下に残る前の失敗を、下げてよいか決めるのに使います
  */
 export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
   const [failures, setFailures] = useState<readonly AddToCartAnswer[]>([]);
-  const [standing, setStanding] = useState<StandingFailures>(new Map());
+  const [lastAdded, setLastAdded] = useState<ReadonlyMap<string, AdditionMark>>(new Map());
   const lastOrderRef = useRef(0);
+  const lastArrivalRef = useRef(0);
   const answeredRef = useRef<Map<string, number>>(new Map());
   const openRef = useRef<OpenAdditions>(new Map());
   const isNarrow = useMediaQuery(NARROW);
   const isNarrowRef = useRef(isNarrow);
   const controls = useMemo<AddToCartMemoryControls>(
     () => ({
-      start: (previous, row) => {
+      start: (previous) => {
         lastOrderRef.current += 1;
         const order = lastOrderRef.current;
         const sent = openRef.current;
@@ -189,8 +166,12 @@ export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
               { productId, order },
               result.openSubmissions ?? [],
             );
-            setStanding((latest) => afterArrival(latest, row, { result, productId, order, pair }));
-            if (order < (answeredRef.current.get(productId) ?? 0)) return false;
+            lastArrivalRef.current += 1;
+            const mark = { productId, order, arrival: lastArrivalRef.current, pair };
+            if (result.status === "success") {
+              setLastAdded((latest) => new Map([...latest, [productId, mark]]));
+            }
+            if (order < (answeredRef.current.get(productId) ?? 0)) return { isLatest: false, mark };
             answeredRef.current.set(productId, order);
 
             setFailures((latest) => {
@@ -199,7 +180,7 @@ export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
               return isDrawerOpen && result.status === "error" ? [answer, ...others] : others;
             });
 
-            return true;
+            return { isLatest: true, mark };
           },
         };
       },
@@ -225,7 +206,7 @@ export function AddToCartMemoryProvider({ children }: { children: ReactNode }) {
   return (
     <AddToCartMemoryContext value={controls}>
       <OpenCartFailuresContext value={failures}>
-        <StandingFailuresContext value={standing}>{children}</StandingFailuresContext>
+        <LastAddedContext value={lastAdded}>{children}</LastAddedContext>
       </OpenCartFailuresContext>
     </AddToCartMemoryContext>
   );
@@ -250,14 +231,25 @@ export function useOpenCartFailures(): readonly AddToCartAnswer[] {
 }
 
 /**
- * ボタンに届いた失敗を、まだ出してよいかを読む。
+ * 失敗した追加の後に、同じ商品を別のボタンから追加できたかを読む。
  *
- * @param row - ボタンの印
- * @param result - ボタンに最後に届いた結果
- * @returns 同じ商品を後から押した追加が入っていれば false。{@link AddToCartMemoryProvider} に包まれていなければ true
+ * @remarks
+ * 数えるのは、後から押して、失敗より後に届いた成功だけです。後の追加も失敗なら、前の失敗も残します。
+ * 押したボタンが裏の画面にあると、どこにも失敗が出なくなるためです。
+ *
+ * 押したときのログインの印が違えば、別の人の追加かもしれないので数えません。
+ *
+ * @param failed - 失敗した追加の印。無ければ null
+ * @returns 追加できていれば true
  */
-export function useIsFailureStanding(row: symbol, result: AddToCartState): boolean {
-  const failures = use(StandingFailuresContext);
+export function useIsAddedSince(failed: AdditionMark | null): boolean {
+  const added = use(LastAddedContext).get(failed?.productId ?? "");
 
-  return failures === null || failures.get(row)?.result === result;
+  return (
+    failed !== null &&
+    added !== undefined &&
+    added.order > failed.order &&
+    added.arrival > failed.arrival &&
+    added.pair === failed.pair
+  );
 }

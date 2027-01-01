@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { useMediaQuery } = vi.hoisted(() => ({ useMediaQuery: vi.fn<() => boolean>() }));
 
@@ -20,10 +20,11 @@ import { useCartStore } from "@/stores/cart-store";
 import { failedAddition } from "./add-to-cart.fixture";
 import {
   type Addition,
+  type AdditionMark,
   type AddToCartAnswer,
   AddToCartMemoryProvider,
   useAddToCartMemory,
-  useIsFailureStanding,
+  useIsAddedSince,
   useOpenCartFailures,
 } from "./add-to-cart-memory";
 import { type AddToCartState, isAdditionOpen } from "./form-state";
@@ -33,8 +34,6 @@ const CABLE = { productId: "p-2", productName: "編組ケーブル" };
 const OTHER_PERSON = "person.other-reference-000001";
 const IDLE: AddToCartState = { status: "idle" };
 const SUCCEEDED: AddToCartState = { status: "success", value: undefined };
-const LIST_ROW = Symbol("一覧");
-const DETAIL_ROW = Symbol("詳細");
 
 /** 送信先が、その追加に返す結果を作る。 */
 function resultOf(
@@ -63,7 +62,7 @@ function renderMemory() {
     { wrapper: AddToCartMemoryProvider },
   );
   const start = () => {
-    const addition = result.current.memory?.start(IDLE, LIST_ROW);
+    const addition = result.current.memory?.start(IDLE);
     if (addition === undefined) throw new Error("器に包まれていない");
 
     return addition;
@@ -74,7 +73,7 @@ function renderMemory() {
     rerender,
     start,
     answer: (addition: Addition, state: AddToCartState, product = EARPHONE) =>
-      act(async () => addition.report(answerOf(state, product))),
+      act(async () => addition.report(answerOf(state, product)).isLatest),
     shown: () =>
       result.current.failures.map(({ productId, result: { status } }) => [productId, status]),
     isRemembered: ({ productId } = EARPHONE, viewer: string = SCREEN_PERSON.reference) =>
@@ -143,7 +142,7 @@ describe("AddToCartMemoryProvider", () => {
     const { result } = renderMemory();
     const previous = failedAddition("前の理由");
 
-    expect(result.current.memory?.start(previous, LIST_ROW).previous).toEqual({
+    expect(result.current.memory?.start(previous).previous).toEqual({
       ...previous,
       openSubmissions: [],
     });
@@ -406,85 +405,93 @@ describe("useOpenCartFailures", () => {
   });
 });
 
-describe("useIsFailureStanding", () => {
-  const FAILURE = failedAddition("先の失敗");
-
-  /** 一覧のボタンに出ている失敗を、まだ出してよいかを読む。 */
-  function renderStanding() {
-    const { result } = renderHook(
-      () => ({
+describe("useIsAddedSince", () => {
+  /** 一覧のボタンで失敗した追加の後に、追加できたかを読む。 */
+  function renderSince() {
+    const initialProps: { readonly failed: AdditionMark | null } = { failed: null };
+    const { result, rerender } = renderHook(
+      ({ failed }: typeof initialProps) => ({
         memory: useAddToCartMemory(),
-        isStanding: useIsFailureStanding(LIST_ROW, FAILURE),
+        isAdded: useIsAddedSince(failed),
       }),
-      { wrapper: AddToCartMemoryProvider },
+      { initialProps, wrapper: AddToCartMemoryProvider },
     );
+    const start = () => result.current.memory?.start(IDLE);
+    const answer = (addition: Addition | undefined, state: AddToCartState, product = EARPHONE) =>
+      act(async () => addition?.report(answerOf(state, product)).mark ?? null);
 
     return {
-      isStanding: () => result.current.isStanding,
-      start: (row: symbol) => result.current.memory?.start(IDLE, row),
-      answer: (addition: Addition | undefined, state: AddToCartState, product = EARPHONE) =>
-        act(async () => addition?.report(answerOf(state, product))),
+      isAdded: () => result.current.isAdded,
+      start,
+      answer,
+      fail: async (addition = start()) => {
+        rerender({ failed: await answer(addition, failedAddition("先の失敗")) });
+      },
     };
   }
 
-  afterEach(() => {
-    // biome-ignore lint/suspicious/noDocumentCookie: jsdom に cookieStore が無い
-    document.cookie = `${AUTH_TURN_COOKIE_NAME}=; max-age=0`;
+  it("失敗していなければ、追加できていても false を返す", async () => {
+    const { isAdded, start, answer } = renderSince();
+
+    await answer(start(), SUCCEEDED);
+
+    expect(isAdded()).toBe(false);
   });
 
-  it("包まれていなければ出してよい", () => {
-    const { result } = renderHook(() => useIsFailureStanding(LIST_ROW, FAILURE));
+  it("包まれていなければ false を返す", () => {
+    const failed = { productId: EARPHONE.productId, order: 1, arrival: 1, pair: "." };
 
-    expect(result.current).toBe(true);
+    expect(renderHook(() => useIsAddedSince(failed)).result.current).toBe(false);
   });
 
   it.each([
-    { title: "同じ商品が入れば下げる", state: SUCCEEDED, product: EARPHONE, expected: false },
+    { title: "同じ商品を追加できれば true", state: SUCCEEDED, product: EARPHONE, expected: true },
     {
-      title: "同じ商品がまた失敗しても残す",
+      title: "同じ商品がまた失敗したら false",
       state: failedAddition("後の失敗"),
       product: EARPHONE,
-      expected: true,
+      expected: false,
     },
-    { title: "別の商品が入っても残す", state: SUCCEEDED, product: CABLE, expected: true },
-  ])("別のボタンを後から押して、$title", async ({ state, product, expected }) => {
-    const { isStanding, start, answer } = renderStanding();
-    await answer(start(LIST_ROW), FAILURE);
-    expect(isStanding()).toBe(true);
+    { title: "別の商品を追加できても false", state: SUCCEEDED, product: CABLE, expected: false },
+  ])("後から押して、$title を返す", async ({ state, product, expected }) => {
+    const { isAdded, start, answer, fail } = renderSince();
+    await fail();
 
-    await answer(start(DETAIL_ROW), state, product);
+    await answer(start(), state, product);
 
-    expect(isStanding()).toBe(expected);
+    expect(isAdded()).toBe(expected);
   });
 
-  it("先に押した追加が後から入っても残す", async () => {
-    const { isStanding, start, answer } = renderStanding();
-    const earlier = start(DETAIL_ROW);
-    await answer(start(LIST_ROW), FAILURE);
+  it("先に押した追加が、失敗の後に入っても数えない", async () => {
+    const { isAdded, start, answer, fail } = renderSince();
+    const earlier = start();
+    await fail();
 
     await answer(earlier, SUCCEEDED);
 
-    expect(isStanding()).toBe(true);
+    expect(isAdded()).toBe(false);
   });
 
-  it("後に押した追加が入った後に届いた失敗は出す", async () => {
-    const { isStanding, start, answer } = renderStanding();
-    const failing = start(LIST_ROW);
-    await answer(start(DETAIL_ROW), SUCCEEDED);
+  it("後に押した追加が、失敗より先に入っていても数えない", async () => {
+    const { isAdded, start, answer, fail } = renderSince();
+    const failing = start();
+    await answer(start(), SUCCEEDED);
 
-    await answer(failing, FAILURE);
+    await fail(failing);
 
-    expect(isStanding()).toBe(true);
+    expect(isAdded()).toBe(false);
   });
 
-  it("ログインの印が替わった後の追加が入っても残す", async () => {
-    const { isStanding, start, answer } = renderStanding();
-    await answer(start(LIST_ROW), FAILURE);
+  it("ログインの印が替わった後の追加は数えない", async () => {
+    const { isAdded, start, answer, fail } = renderSince();
+    await fail();
 
-    // biome-ignore lint/suspicious/noDocumentCookie: jsdom に cookieStore が無い
-    document.cookie = `${AUTH_TURN_COOKIE_NAME}=other`;
-    await answer(start(DETAIL_ROW), SUCCEEDED);
+    const cookie = vi.spyOn(document, "cookie", "get");
+    cookie.mockReturnValue(`${AUTH_TURN_COOKIE_NAME}=other`);
+    const addition = start();
+    cookie.mockRestore();
+    await answer(addition, SUCCEEDED);
 
-    expect(isStanding()).toBe(true);
+    expect(isAdded()).toBe(false);
   });
 });
