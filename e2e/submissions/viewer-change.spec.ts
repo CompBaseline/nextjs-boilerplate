@@ -23,7 +23,8 @@ import {
   watchShown,
 } from "./test";
 
-const WHO = "**/api/submissions/who";
+const WHO_PATH = "/api/submissions/who";
+const WHO = `**${WHO_PATH}`;
 const SHOWN_PATH = "/api/submissions/shown";
 const SIGNED_OUT = "ログインしていません。";
 const UNCONFIRMED = "ログインしている人を確かめられませんでした。";
@@ -265,6 +266,39 @@ test("登録の途中でログアウトすると、入力が無くなり、ロ�
   await expect(page.locator(FILLED_REGION)).toHaveCount(0);
 });
 
+/**
+ * 見ている人を確かめる通信を、アプリが打ち切っても続け、答えをアプリへ届ける。
+ *
+ * @remarks
+ * 打ち切られた通信の答えは、アプリに届かない。届いた古い答えに従わないことは、続けさせないと確かめられない。
+ *
+ * @param page - 確かめる画面を開いたページ
+ * @returns 送ったすべての通信の答えを、アプリが受け取り終えたかを読む関数
+ */
+async function keepChecksAlive(page: Page): Promise<() => Promise<boolean>> {
+  const checks = await page.evaluateHandle((path) => {
+    const record = { sent: 0, received: 0 };
+    const send = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+      if (pathname !== path) return send(input, init);
+
+      record.sent += 1;
+      const response = await send(input, { ...init, signal: null });
+      // 受け取ったアプリの処理は、答えを返した直後に続けて走る。数えるのは、その後にする。
+      setTimeout(() => {
+        record.received += 1;
+      });
+
+      return response;
+    };
+
+    return record;
+  }, WHO_PATH);
+
+  return () => checks.evaluate(({ sent, received }) => sent > 0 && sent === received);
+}
+
 test("確かめている間にもう一度人が替わると、前の答えが後から届いても中身を戻さない", async ({
   page,
   signInAs,
@@ -272,6 +306,7 @@ test("確かめている間にもう一度人が替わると、前の答えが�
 }) => {
   await signInAs("user");
   await openTyped(page);
+  const hasReceivedAll = await keepChecksAlive(page);
   const { promise: held, resolve: hold } = Promise.withResolvers<Route>();
   const { promise: answered, resolve: tellAnswered } = Promise.withResolvers<number>();
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
@@ -298,6 +333,7 @@ test("確かめている間にもう一度人が替わると、前の答えが�
     await comeBack(page);
     await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
     await expect(page.locator(FILLED_REGION)).toHaveCount(0);
+    expect(await hasReceivedAll()).toBe(false);
     const returned = await page.evaluateHandle((filled) => {
       const record = { isSeen: false };
       new MutationObserver(() => {
@@ -308,6 +344,8 @@ test("確かめている間にもう一度人が替わると、前の答えが�
     }, FILLED_REGION);
     release();
     await delivered;
+    await expect.poll(hasReceivedAll).toBe(true);
+    await expect(page.locator(FILLED_REGION)).toHaveCount(0);
 
     await comeBack(page);
     await expect(page.locator(FILLED_REGION)).toHaveCount(0);
