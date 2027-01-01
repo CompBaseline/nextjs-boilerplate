@@ -939,6 +939,17 @@ describe("MessageScroller", () => {
   });
 
   it("最初に映す位置の指定を持たないブラウザーでは、hydration の前の位置によらず末尾へ移す", () => {
+    const prototype = CSSStyleProperties.prototype;
+    const property = "scrollInitialTarget";
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, property);
+
+    if (descriptor !== undefined) {
+      Reflect.deleteProperty(prototype, property);
+      onTestFinished(() => {
+        Object.defineProperty(prototype, property, descriptor);
+      });
+    }
+
     const { viewport } = hydrateAt(250);
 
     expect(viewport.scrollTop).toBe(CONTENT_HEIGHT - VIEWPORT_HEIGHT);
