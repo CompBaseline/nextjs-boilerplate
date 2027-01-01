@@ -101,7 +101,7 @@ nonce を使う道（[ADR 0055](../adr/0055-csp-security-headers.ja.md) の seam
 | --- | --- | --- | --- |
 | 取得エンドポイント | user-scoped のエンドポイントに `cache` / `tags` を渡す | 型 | `request.ts` の `UserScopedRequestSpec` |
 | 取得時 | 型を迂回して組んだ spec のキャッシュ指定、呼び出しごとに持ち込んだ `Authorization` / `Cookie` | 要求時に throw | [`data-scope.ts`](../../src/adapters/server/http/data-scope.ts) の `assertSpecWithinScope()` / `assertNoCredentialHeader()` |
-| キャッシュ投入前 | `use cache` を持つモジュールが user-scoped のエンドポイントを import する（import 先とその 1 段先） | ESLint | `project-rules/no-user-scoped-in-cached-module`。分類の綴りが残っていることは `scripts/scope-spelling.gate.test.ts` が見張る |
+| キャッシュ投入前 | `use cache` を持つモジュールが user-scoped のエンドポイントを import する（import 先とその 1 段先） | ESLint | `project-rules/no-user-scoped-in-cached-module`。分類の綴りが残っていることは `scripts/development/gates/scope-spelling.gate.test.ts` が見張る |
 | レンダリング | cached scope からの `cookies()` 読み出し | framework | `next-request-in-use-cache`。資格情報が cookie 由来であることに乗っている |
 | client 送信前 | server の object と秘密値を Client Component へ渡す | taint | [`adapters/server/taint/taint.ts`](../../src/adapters/server/taint/taint.ts) |
 | 配信 | 主体に紐づく応答が共有キャッシュへ載る | 応答ヘッダー | `src/proxy.ts` の `Cache-Control: private, no-store` |

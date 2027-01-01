@@ -36,7 +36,7 @@ hook、CI、人が同じコマンドを呼べるよう `make` がエントリポ
   `"` や `;` を含む値でクォートが破れ、任意のコマンドが走る。ブランチ名は `git check-ref-format` が両方の文字を
   許すため、これは想定上の入力ではなく実在する入力である。`export <NAME>` で環境変数として渡し、受け取る側が
   `process.env` から読むか、引用符で囲んだシェルの変数（`"$$NAME"`）で渡せば、値はシェルの構文解析を一度も通らない。
-  Makefile の形から決まる分は `scripts/make-expansion.gate.test.ts` が検査する。人が見る分は
+  Makefile の形から決まる分は `scripts/development/gates/make-expansion.gate.test.ts` が検査する。人が見る分は
   [docs/rules.ja.md](../docs/rules.ja.md#generated) にある
 - **シェル変数を全角文字の直前に裸で置かない。**`echo "…（配信元: $$BRANCH）"` と書くと、シェルが全角文字の
   先頭バイト（`0xEF`）を変数名の一部として食い、空へ展開したうえで壊れたバイト列を出す。`$${BRANCH}` と
@@ -160,7 +160,7 @@ make help
 | --- | --- | --- |
 | `make setup-baseline-store` | 置き場を用意し、`baseline/images` へ配線します。 | 既存リポジトリの指定を先に問います（組織では新規作成が権限で縛られていることがあるため）。新規作成時は README を置く初期コミットまで作ります。配線済みなら張り替えるので、組織の移動やリポジトリ名の変更でも同じコマンドで済みます。 |
 | `make setup-baseline-app` | 撮り直しに使う GitHub App を `BASELINE_APP_ID` / `BASELINE_APP_PRIVATE_KEY` へ登録します。 | App の作成と鍵の生成は自動化できません。App ID は slug から解決するので控える必要はなく、秘密鍵は標準入力へ貼るのでディスクにも履歴にも残りません。 |
-| `make baseline-prune [DRY_RUN=1]` | 生きた ref から指されていないベースライン画像の一式を置き場から消します。 | 取り消せません。実行を促すのは月次の [`baseline-prune.yaml`](../.github/workflows/baseline-prune.yaml) で、しきい値を超えたときだけ issue を立てます。保持の条件は [`scripts/baseline-store/retention.ts`](../scripts/baseline-store/retention.ts)。 |
+| `make baseline-prune [DRY_RUN=1]` | 生きた ref から指されていないベースライン画像の一式を置き場から消します。 | 取り消せません。実行を促すのは月次の [`baseline-prune.yaml`](../.github/workflows/baseline-prune.yaml) で、しきい値を超えたときだけ issue を立てます。保持の条件は [`scripts/delivery/baseline-store/retention.ts`](../scripts/delivery/baseline-store/retention.ts)。 |
 
 ### GitHub Actions Lint 関連
 
@@ -220,7 +220,7 @@ CI の `actions-lint` job が実行します。actionlint 側に何が残るか�
 されない context は「必須チェック待ち」のまま永久にマージできず、壊れたと分かるのは原因を入れた PR では
 なく次に上がってきた PR です。
 
-宣言は、`scripts/required-check-lint/required-checks.ts` の一覧とも 1 件ずつ照合します。欠けたファイル、一覧に無い
+宣言は、`scripts/verification/required-check-lint/required-checks.ts` の一覧とも 1 件ずつ照合します。欠けたファイル、一覧に無い
 ファイル、ファイル名と違う `name`、必須チェックを持たない保護ブランチの宣言は、それぞれ落ちます。ブランチのプレフィックスを増減するときは、
 ファイルと一緒に一覧も変えます。宣言が対象にするブランチは検査しません。
 
@@ -245,7 +245,7 @@ context について落とすのは次の 7 つ。いずれも登録した時点
 ### CI の枠関連
 
 CI を同時に走らせる PR の数を抑えます。枠の意味、止めてよいもの、終わり方は
-[`scripts/ci-queue/README.md`](../scripts/ci-queue/README.ja.md) が持ちます。
+[`scripts/delivery/ci-queue/README.md`](../scripts/delivery/ci-queue/README.ja.md) が持ちます。
 
 | コマンド | 説明 | 備考 |
 | --- | --- | --- |
@@ -256,7 +256,7 @@ CI を同時に走らせる PR の数を抑えます。枠の意味、止めて�
 ### CI の判定関連
 
 検査の結果から見て、PR を merge してよいかを答えます。何を読み、何を不可とするかは
-[`scripts/ci-verdict/README.md`](../scripts/ci-verdict/README.ja.md) が持ちます。
+[`scripts/delivery/ci-verdict/README.md`](../scripts/delivery/ci-verdict/README.ja.md) が持ちます。
 
 | コマンド | 説明 | 備考 |
 | --- | --- | --- |
@@ -272,7 +272,7 @@ CI を同時に走らせる PR の数を抑えます。枠の意味、止めて�
 `node_modules` を入れる前に要り、引くのが node 組み込みとリポジトリ内のモジュールだけなので依存の新旧が
 答えを変えないためです。**外してよい理由は「node_modules から何も引かない」ことだけ**で、依存を 1 つ引いた
 時点で崩れますが答えは返り続けるため、import と recipe の宣言の両方を
-[`scripts/verify-deps-bypass.gate.test.ts`](../scripts/verify-deps-bypass.gate.test.ts) が見ます。同じ性質の
+[`scripts/development/gates/verify-deps-bypass.gate.test.ts`](../scripts/development/gates/verify-deps-bypass.gate.test.ts) が見ます。同じ性質の
 ターゲットを増やすときは、この検査のエントリポイント一覧へ足します。
 
 | コマンド | 説明 | 補足 |

@@ -29,10 +29,10 @@ So **baseline images are determined solely by the contents of the commit**. For 
 | `playwright.config.ts` | Execution environment and comparison conditions (`maxDiffPixels: 0`) |
 | `docker-compose.dev-tools.yml` | `browser_runner` (digest and platform pinned) |
 | `scripts/vrt/` | Run results → summary table / ids to retake; inputs that determine the picture → hash |
-| `scripts/e2e/` | Screen-level run results → names of the screens that failed |
+| `scripts/verification/e2e/` | Screen-level run results → names of the screens that failed |
 | `scripts/lib/playwright-report.ts` | How to walk the JSON report, shared by the two above |
-| `scripts/review/` | Failed targets → a throwaway worktree and the URL of the server started in it |
-| `scripts/baseline-store/` | Computing the store's ref names, pushes and cleanup |
+| `scripts/verification/review/` | Failed targets → a throwaway worktree and the URL of the server started in it |
+| `scripts/delivery/baseline-store/` | Computing the store's ref names, pushes and cleanup |
 | `.github/actions/setup-baselines` | CI fetches only the one recorded commit |
 | The store (a separate repository) | `snapshot/*` branches holding `<story group>/<theme>/<story id>.png` and the hash of the inputs at capture time (`render-inputs.sha256`) |
 

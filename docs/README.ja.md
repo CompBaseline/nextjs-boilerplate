@@ -193,5 +193,5 @@ canonical に追従する翻訳であって、別の置き場ではない。** �
   できない。公開標準のセクション参照は可（[`rules.md`](rules.ja.md#comments)）
 
 リンク先の実在（アンカーを含む）は [`scripts/doc-links.gate.test.ts`](../scripts/doc-links.gate.test.ts)
-が、ADR リンクの直後に置いたセクション番号は [`scripts/adr-reference.gate.test.ts`](../scripts/adr-reference.gate.test.ts)
+が、ADR リンクの直後に置いたセクション番号は [`scripts/maintenance/gates/adr-reference.gate.test.ts`](../scripts/maintenance/gates/adr-reference.gate.test.ts)
 が落とす。**リンクから離れた位置のセクション番号と、コピーしたセクション名は通る** —— そこは読む側が見る。

@@ -112,7 +112,7 @@ but both are a **single** upstream (OpenTelemetry itself), not two. They are not
 | git hooks / commit | `lefthook` | commit-msg / pre-push ([0070](../adr/0070-git-hooks.md)) |
 | git hooks / commit | `@commitlint/cli` / `@commitlint/types` | Convention checks on commit subjects ([0069](../adr/0069-git-workflow.md)) |
 | Script I/O | `yaml` | Reading and writing YAML configuration (manifest / budget / portal) |
-| Script I/O | `smol-toml` | Reading the TOML suppression file (`scripts/suppression-expiry`. [0076](../adr/0076-inspection-declaration-discipline.md)) |
+| Script I/O | `smol-toml` | Reading the TOML suppression file (`scripts/maintenance/suppression-expiry`. [0076](../adr/0076-inspection-declaration-discipline.md)) |
 | Script I/O | `mermaid` | Syntax checks of mermaid diagrams in Markdown |
 
 ## Bridge / Instrumentation Exceptions

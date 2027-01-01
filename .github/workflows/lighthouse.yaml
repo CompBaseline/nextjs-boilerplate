@@ -219,7 +219,7 @@ jobs:
           && steps.scope.outputs.relevant == 'true'
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: pnpm exec tsx scripts/lighthouse trigger "origin/${BASE_REF}"
+        run: pnpm exec tsx scripts/verification/lighthouse trigger "origin/${BASE_REF}"
 
       # The Next.js build cache is deliberately NOT restored here. A restored cache changes
       # how much work the first render does, and the numbers this job produces would then
@@ -592,7 +592,7 @@ jobs:
           # Degrades to a fixed body rather than failing: the step that raises the issue does
           # not gate on this one, so a failure here would file an empty issue (README.md,
           # "A failure outside a PR becomes an issue").
-          pnpm exec tsx scripts/ci-report issue-body \
+          pnpm exec tsx scripts/delivery/ci-report issue-body \
             --kind "${kind}" \
             --evidence /tmp/lighthouse-evidence.md \
             --run-url "${RUN_URL}" \

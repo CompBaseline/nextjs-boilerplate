@@ -15,4 +15,4 @@ setup-baseline-app:
 # 実行は人が起こす。月次の監視は .makefiles/README.md を参照。
 baseline-prune:
 	@command -v pnpm >/dev/null 2>&1 || { echo "❌ pnpm が PATH にありません。make install-tools を実行し、shell の mise activate を済ませてください。"; exit 1; }
-	@pnpm exec tsx scripts/baseline-store prune $(if $(filter 1,$(DRY_RUN)),--dry-run,)
+	@pnpm exec tsx scripts/delivery/baseline-store prune $(if $(filter 1,$(DRY_RUN)),--dry-run,)

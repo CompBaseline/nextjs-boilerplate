@@ -25,6 +25,10 @@
  */
 export const ENTRYPOINT_PATTERNS = [
   "scripts/*/index.ts",
+  "scripts/development/*/index.ts",
+  "scripts/verification/*/index.ts",
+  "scripts/delivery/*/index.ts",
+  "scripts/maintenance/*/index.ts",
   "scripts/setup/*/index.ts",
   // closed-loop は読む入口・送る入口・週次の入口を分けてある。畳むと、読むだけの経路が
   // 投稿の権限を持つ。
@@ -37,7 +41,7 @@ export const ENTRYPOINT_PATTERNS = [
   "scripts/openapi/gen-api.ts",
   "scripts/openapi/check-generated.ts",
   "scripts/openapi/extract-limits.ts",
-  "scripts/lighthouse/diagnose.ts",
+  "scripts/verification/lighthouse/diagnose.ts",
 ] as const;
 
 /**
@@ -231,7 +235,7 @@ const TEST_SUITE_MODULES = ["vrt/*.spec.ts", "e2e/**/*.spec.ts"] as const;
  * - `**\/*.contract.test.ts` — 契約から生成したハンドラを相手にする検査。相手は生成物であって
  *   production のモジュールではなく、確かめるのは「生成ハンドラの応答が adapter を通るか」。
  *   最上位 describe は隣の adapter の export 名を採る
- * - `scripts/*.gate.test.ts` — 開発機構そのもののゲート。subject はリポジトリ全体で、
+ * - `scripts/<lifecycle>/gates/` と直下の既存ゲート — 開発機構そのものの検査。subject はリポジトリ全体で、
  *   判定は隣の `lib/` が持つ。describe はゲートが名乗る規則の名前を採る
  * - `mocks/contract-conformance.test.ts` — 生成ハンドラ全件が契約に適合するかの検査。
  *   同じく相手が生成物で、production のモジュールに対応先が無い
@@ -241,6 +245,7 @@ const TEST_SUITE_MODULES = ["vrt/*.spec.ts", "e2e/**/*.spec.ts"] as const;
 export const SUBJECTLESS_TESTS = [
   "**/*.contract.test.ts",
   "scripts/*.gate.test.ts",
+  "scripts/*/gates/*.gate.test.ts",
   "mocks/contract-conformance.test.ts",
 ] as const;
 

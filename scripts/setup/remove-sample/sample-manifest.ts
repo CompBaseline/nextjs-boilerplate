@@ -264,7 +264,7 @@ export const EXCLUDED_DIRECTORIES: Set<string> = new Set([
  * 走査から外す相対パス接頭辞。生成物・作業用の置き場と、マーカーの形をデータとして持つ区画。
  *
  * @remarks
- * マーカー行のベースライン（`scripts/marker-baseline/`）と前提の検査（`scripts/premise-lint/`）を
+ * マーカー行のベースライン（`scripts/marker-baseline/`）と前提の検査（`scripts/maintenance/premise-lint/`）を
  * ファイル単位ではなく接頭辞で外すのは、どちらの区画も boilerplate 限定節の剥がしが**丸ごと消す**
  * からです。`MARKER_LITERAL_FILES` へ並べると、剥がしだけを走らせた木で「宣言したファイルが実在
  * しない」になります。
@@ -274,7 +274,7 @@ export const EXCLUDED_PATH_PREFIXES: readonly string[] = [
   "docs/portal/guides/",
   "graphify-out/",
   "scripts/marker-baseline/",
-  "scripts/premise-lint/",
+  "scripts/maintenance/premise-lint/",
   "tmp/",
   "src/app/generated/",
   "src/model/generated/",

@@ -117,7 +117,7 @@
 | git hooks / commit | `lefthook` | commit-msg / pre-push（[0070](../adr/0070-git-hooks.ja.md)） |
 | git hooks / commit | `@commitlint/cli` / `@commitlint/types` | commit subject の規約検査（[0069](../adr/0069-git-workflow.ja.md)） |
 | スクリプトの読み書き | `yaml` | YAML 設定（manifest / budget / portal）の読み書き |
-| スクリプトの読み書き | `smol-toml` | TOML の抑止ファイルの読み込み（`scripts/suppression-expiry`。[0076](../adr/0076-inspection-declaration-discipline.ja.md)） |
+| スクリプトの読み書き | `smol-toml` | TOML の抑止ファイルの読み込み（`scripts/maintenance/suppression-expiry`。[0076](../adr/0076-inspection-declaration-discipline.ja.md)） |
 | スクリプトの読み書き | `mermaid` | Markdown 内の mermaid 図の構文検査 |
 
 ## bridge / instrumentation の例外

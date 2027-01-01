@@ -69,10 +69,10 @@
 
 ## データ分類と機微情報
 
-> Rationale: [ADR 0056](adr/0056-data-classification-cache-boundary.ja.md) / [ADR 0055](adr/0055-csp-security-headers.ja.md) / [ADR 0032](adr/0032-state-management.ja.md); enforced via 型（user-scoped のエンドポイントは `cache` / `tags` を受け取らない）、`adapters/server/http/request.ts` の取得時の関門、ESLint `project-rules/no-user-scoped-in-cached-module` / `project-rules/no-captured-bearer-token`、`scripts/scope-spelling.gate.test.ts`、`src/proxy.test.ts` と E2E、adapters テストと client component テスト。
+> Rationale: [ADR 0056](adr/0056-data-classification-cache-boundary.ja.md) / [ADR 0055](adr/0055-csp-security-headers.ja.md) / [ADR 0032](adr/0032-state-management.ja.md); enforced via 型（user-scoped のエンドポイントは `cache` / `tags` を受け取らない）、`adapters/server/http/request.ts` の取得時の関門、ESLint `project-rules/no-user-scoped-in-cached-module` / `project-rules/no-captured-bearer-token`、`scripts/development/gates/scope-spelling.gate.test.ts`、`src/proxy.test.ts` と E2E、adapters テストと client component テスト。
 
 - **取得エンドポイントは分類を宣言する。** 接続ポイントが `createHttpClient` に `scope: "public"` / `scope: "user-scoped"` のどちらかを渡し、取得エンドポイントは分類に合う接続ポイントを引く。**資格情報を載せうるエンドポイントは、載せなかった回も含めて user-scoped** であり、`allowAnonymous` を立てても動かない。分類はエンドポイントの性質であって要求ごとの結果ではない。資格情報が取れなかったときに送ってよいかは契約が operation ごとに宣言するので、`allowAnonymous` は要求に立て、契約の `security` が `{}` を含む operation だけに限る。`security: []` の operation は公開の接続ポイントを引く。資格情報のヘッダーの持ち込みは取得時の関門で落ちる。
-- **サーバーへ保存されるキャッシュ（`use cache` / `unstable_cache` / Data Cache）から user-scoped な取得エンドポイントを引かない。** user-scoped な値をキャッシュする唯一の手段は `use cache: private`（サーバーへ保存されず、ブラウザーのメモリにのみ載る）で、これは**明示的な例外能力であって一般許可ではない**。デフォルトは uncached。ESLint の判定はモジュール単位で、直接の import とその 1 段先までを読む（分類の綴りは接続ポイントに居るため）。それより深い間接参照は framework の `next-request-in-use-cache` と取得時の関門が覆う。宣言が綴りのまま残っていることは `scripts/scope-spelling.gate.test.ts` が見張る。
+- **サーバーへ保存されるキャッシュ（`use cache` / `unstable_cache` / Data Cache）から user-scoped な取得エンドポイントを引かない。** user-scoped な値をキャッシュする唯一の手段は `use cache: private`（サーバーへ保存されず、ブラウザーのメモリにのみ載る）で、これは**明示的な例外能力であって一般許可ではない**。デフォルトは uncached。ESLint の判定はモジュール単位で、直接の import とその 1 段先までを読む（分類の綴りは接続ポイントに居るため）。それより深い間接参照は framework の `next-request-in-use-cache` と取得時の関門が覆う。宣言が綴りのまま残っていることは `scripts/development/gates/scope-spelling.gate.test.ts` が見張る。
 - **資格情報は使用地点で `cookies()` から解決する。** `getBearerToken` へ取得エンドポイントを渡すのは user-scoped の接続ポイントだけで、import した取得エンドポイントを渡し、その場で組んだ関数・ローカル変数・引数で持ち回った値を渡さない。解決済みの値を掴むと `cookies()` が読まれず、cached scope の防御が**何も言わずに**外れる。cookie がまだ無い session 確立の 1 往復だけは `bearerToken` という別の綴りで渡し、そこへ渡せるのは**囲む関数がその呼び出しで受け取った引数**だけとする。
 - **public data と PII を同じキャッシュ可能な DTO へ混在させない。** 混ざった時点で全体が user-scoped になり、共有キャッシュの選択肢を失う。
 - **取得する PII を最小化する。** 一部しか使わないのに主体のオブジェクト全体を取得・保持・送信しない。必要な属性を特定し、取得エンドポイントで詰め替える。ブラウザーに置く理由の無い値（更新対象を指す識別子など）は画面へ渡さず、`adapters` の中で解決する。
@@ -254,7 +254,7 @@
 
 ## 状態表示と待機
 
-> Rationale: [ADR 0046](adr/0046-error-handling.ja.md) / [ADR 0051](adr/0051-accessibility-target.ja.md); enforced via README の状態表、Storybook と visual regression、feature テスト、`error.tsx` / `not-found.tsx` のテスト、`scripts/loading-announcement.gate.test.ts`。
+> Rationale: [ADR 0046](adr/0046-error-handling.ja.md) / [ADR 0051](adr/0051-accessibility-target.ja.md); enforced via README の状態表、Storybook と visual regression、feature テスト、`error.tsx` / `not-found.tsx` のテスト、`scripts/verification/gates/loading-announcement.gate.test.ts`。
 
 - **各画面は loading、empty、error、success の 4 状態を設計し、その画面が所有する状態を実装・テストする。** 所有しない状態のコンポーネントは作らず、所有しないと決めた理由を README に書く。部分失敗は成功した領域を残して表示し、通った件数と通らなかった件数を両方出す。「空」と「読めなかった」を混ぜない。
 - **空の理由を分ける。** 「まだ無い」と「絞り込んだ結果が無い」を同じ文言で出すと、条件を外せば出てくることが画面から読み取れない。
@@ -262,7 +262,7 @@
 - **補助機構（補完・照会）を持つ入力欄は、進行中・機構が使えない・該当なし、の 3 つを別の状態として持つ。** 進行中と機構が使えないときは操作を押せなくし、手入力へ促す文言は呼び出し側の読み上げ領域が出す。該当なしと機構が使えないを畳むと、画面が言い分けるべき案内を出せない。
 - **取り消しに要る情報（消えた対象と、消えた時点の並び）は、応答から復元できないので表示側が覚える。** 消えた対象はサーバーの応答から既に消えており、並びは画面の見え方そのものである。1 件で上書きせず溜める —— 続けて 2 件消したときに先の 1 件を忘れると、戻す手段が消えた側だけ失われる。案内は消えた行と同じ場所に出す —— 押した場所と案内の場所がずれると、どの行が消えたのかを目で辿り直すことになる。空になったら畳む器は、取り消しを抱えている間だけ畳まない —— 最後の 1 件を消した瞬間に器ごと消えると、戻す手段も一緒に消える。
 - **確認のための再掲は、対象から外れた行も理由を添えて出す。** 落とすと、直前の画面で見たものが黙って消える。
-- **loading は形状が近い skeleton を優先し、遅延表示と `aspect-ratio` で CLS を抑える。** スピナー 1 つで代用すると、レンダリングされた瞬間に高さが変わる。**ローディング表示そのものは読み上げの対象にしない**（`aria-hidden`）。読み込み中であることは、ルートが持つ `role="status"` の領域 1 つが、各 fallback に置いた `LoadingAnnouncement` を通して告げる（`components/shell/loading-announcer`）。すぐに終わる待ちは告げず、終わりは始まりを告げたときだけ告げる。feature の skeleton がどれも葉を置き、ルートが領域を mount していることは `scripts/loading-announcement.gate.test.ts` が確かめる。
+- **loading は形状が近い skeleton を優先し、遅延表示と `aspect-ratio` で CLS を抑える。** スピナー 1 つで代用すると、レンダリングされた瞬間に高さが変わる。**ローディング表示そのものは読み上げの対象にしない**（`aria-hidden`）。読み込み中であることは、ルートが持つ `role="status"` の領域 1 つが、各 fallback に置いた `LoadingAnnouncement` を通して告げる（`components/shell/loading-announcer`）。すぐに終わる待ちは告げず、終わりは始まりを告げたときだけ告げる。feature の skeleton がどれも葉を置き、ルートが領域を mount していることは `scripts/verification/gates/loading-announcement.gate.test.ts` が確かめる。
 - **ローディング表示のプレースホルダー数は、実データの件数と揃えない。** 表の行・フォームの欄・カードの組のいずれも、形が伝わる高さに留める。約束していない情報をローディング表示が名乗らない。
 - **増分取得は読み込み済みの件数と総件数を添え、件数と読み込み状況は別に読み上げさせる**（1 つの文にまとめると読み込みのたびに件数まで読み直される）。続きを読む操作は失敗したときだけ出す —— 末尾到達の検知はその場に留まる限り二度と起きないので、操作が唯一の復帰口になる。並んでいるのが全部でないときは、その旨を出す。
 - **`role="status"` で件数を伝える領域は、対象が無いときも要素を残す。** 選択が始まってから領域ごと現れると最初の 1 件が読み上げられない。中身が空のあいだは枠も高さも持たない。画面本体には `aria-live` を書かない（[理由](design/rendering.ja.md#hydration-mismatch-は偶発的ではない)）。
@@ -295,7 +295,7 @@
 
 ## コメントと文書
 
-> Rationale: [ADR 0066](adr/0066-decision-enforcement-pairing.ja.md) / [ADR 0062](adr/0062-documentation-operations.ja.md) / [ADR 0008](adr/0008-frontend-responsibility.ja.md); review（`comment-reviewer` / `doc-reviewer`）と `scripts/tsdoc-frame.gate.test.ts`（`src/` の名前の付いた関数の枠。`scripts/` などそれ以外の枠はレビューが持つ）が見る。コメントの意味はレビューで見る。
+> Rationale: [ADR 0066](adr/0066-decision-enforcement-pairing.ja.md) / [ADR 0062](adr/0062-documentation-operations.ja.md) / [ADR 0008](adr/0008-frontend-responsibility.ja.md); review（`comment-reviewer` / `doc-reviewer`）と `scripts/development/gates/tsdoc-frame.gate.test.ts`（`src/` の名前の付いた関数の枠。`scripts/` などそれ以外の枠はレビューが持つ）が見る。コメントの意味はレビューで見る。
 
 - **コメントを書く前に、偽になったとき何が落ちるかを問う（[0066](adr/0066-decision-enforcement-pairing.ja.md)）。** 既に落ちるものが在るなら**書かない** —— 落ちるものが正本で、コメントはそのコピーとして腐るだけである。落ちるものを作れるなら**作る**（型 / テスト / 実行される例 / 生成の入力）。寄せ先の優先順は 0144 の表の「落ちる時点」が決め、型が最も早い。作れないと分かったものだけがコメントになり、行き先は下記の前提の所在テストが決める。**コメントとは、評価者を作れなかったことの記録である。** この問いを最も厳しく当てるのは**インラインコメント**で、最小限に留める —— 呼び出し地点の hover にも Storybook にも出ないので、偽になっても誰の目にも触れず、見えない所で腐った文書だけが増える。TSDoc は下の項の枠で書き、`@remarks` は宣言が引き受けることの要約を書く。
 - **TSDoc の必須の枠（下の項が求める要約とタグ）の外に残してよいのは、コードが構文的に述べられないことだけ** —— 呼び出し側の義務 / 意図的な不在 / 外の前提。コードは「自分が何をするか」しか言えないので、この 3 つはコードと競合しない。逆に**コードが述べられることをコメントが述べた瞬間、出所が 2 つになり、読み手はどちらを信じるか選ばされる**。読み手は人だけではなく、コメントを実行ロジックより優先して読む。枠の外の文は、デフォルトを「書かない」へ倒す —— 誤ったコメントの害は、無いことの害より大きい。枠そのものは、このデフォルトに関わらず書く。
@@ -335,7 +335,7 @@
 
 ## 生成物と補助スクリプト
 
-> Rationale: [ADR 0038](adr/0038-api-type-generation.ja.md) / [ADR 0054](adr/0054-security-operations.ja.md) / [ADR 0072](adr/0072-ci-configuration.ja.md) / [ADR 0029](adr/0029-ui-catalog-storybook.ja.md) / [ADR 0050](adr/0050-test-verification-methods.ja.md) / [ADR 0076](adr/0076-inspection-declaration-discipline.ja.md); enforced via `scripts/catalog-assets.gate.test.ts`、`make actions-pin-check`、`make actionlint` / `make actions-shellcheck` / `make actions-required-check-lint`、`scripts/markdown-exclusions.gate.test.ts`、`make tools-cooldown-check`（手で入れた pin の検疫）、`make suppression-expiry`（抑止の期限）、`scripts/shell-brace.gate.test.ts`（全角の直前の裸の変数）、`scripts/make-expansion.gate.test.ts`（外から来る値の展開）。
+> Rationale: [ADR 0038](adr/0038-api-type-generation.ja.md) / [ADR 0054](adr/0054-security-operations.ja.md) / [ADR 0072](adr/0072-ci-configuration.ja.md) / [ADR 0029](adr/0029-ui-catalog-storybook.ja.md) / [ADR 0050](adr/0050-test-verification-methods.ja.md) / [ADR 0076](adr/0076-inspection-declaration-discipline.ja.md); enforced via `scripts/verification/gates/catalog-assets.gate.test.ts`、`make actions-pin-check`、`make actionlint` / `make actions-shellcheck` / `make actions-required-check-lint`、`scripts/markdown-exclusions.gate.test.ts`、`make tools-cooldown-check`（手で入れた pin の検疫）、`make suppression-expiry`（抑止の期限）、`scripts/development/gates/shell-brace.gate.test.ts`（全角の直前の裸の変数）、`scripts/development/gates/make-expansion.gate.test.ts`（外から来る値の展開）。
 
 - **ゲートを足す前に、それが並列でいくつ走るかを見る。** 費用は 1 回ぶんではない —— このリポジトリは並行する作業ツリーで進むうえ、fan-out するスキルは同じ検査を lens やカーネルの数だけ呼ぶ。**手元で n 倍、CI で PR の数だけ**になり、遅くなった機械の上では検査そのものが失敗の源になる。`make load-status` は掛かっている負荷を**示す**だけで、足す前の見積もりは肩代わりしない。散文 —— **寄せられない**。何倍になるかは呼び出し側の構造で決まり、検査の側からは見えない。
 - **同じ判定を複数の worker に計算させない。** 統合する側が 1 回だけ解いて配る。判定の権威が CI に在るものは、**解くのではなく取得する**（[0070](adr/0070-git-hooks.ja.md)）。
