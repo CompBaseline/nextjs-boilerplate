@@ -1,10 +1,35 @@
 import { type ClassValue, clsx } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
-// 既定は、後ろに `text-*` があると前の `leading-*` を消す。Tailwind v4 の文字の大きさは先に置いた
-// 行の高さを保つので、CSS の側に合わせて残す。
+import { PRIMITIVE_TOKEN, SEMANTIC_TOKEN } from "@/model/generated/design-token";
+
+const GENERATED_TOKENS: readonly Readonly<Record<string, readonly string[]>>[] = [
+  PRIMITIVE_TOKEN,
+  SEMANTIC_TOKEN,
+];
+
+/**
+ * 生スケールと意味トークンの両方から、1 つの種類の名前を集める。
+ *
+ * @param kind - token の種類
+ * @returns その種類の名前。無ければ空
+ */
+function tokenNames(kind: string): string[] {
+  return GENERATED_TOKENS.flatMap((tokens) => tokens[kind] ?? []);
+}
+
 const mergeClassNames = extendTailwindMerge({
+  // 既定は、後ろに文字の大きさがあると前の `leading-*` を消す。Tailwind v4 の文字の大きさは先に
+  // 置いた行の高さを保つので、CSS の側に合わせて残す。
   override: { conflictingClassGroups: { "font-size": [] } },
+  extend: {
+    theme: {
+      "font-weight": tokenNames("font-weight"),
+      shadow: tokenNames("shadow"),
+      "text-shadow": tokenNames("text-shadow"),
+      blur: tokenNames("blur"),
+    },
+  },
 });
 
 /**

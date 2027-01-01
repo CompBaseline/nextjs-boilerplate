@@ -72,7 +72,7 @@ export const GENERATED_MODULES = ["src/adapters/gen/**", "mocks/api/**"] as cons
  *   回しても「再輸出したものが再輸出されている」しか確かめられない。名前が実在することは型検査が、
  *   使っていないものが束へ乗らないことは `pnpm bundle-budget` の予算が見ている。
  * - `src/model/generated/design-token.ts` — トークン名の一覧を並べた生成物。分岐も式も持たず、
- *   読み手はカタログの story だけで、値そのものは表示する側が実行時に CSS から読む。名前が
+ *   値そのものは、表示する側が実行時に CSS から読む。名前が
  *   SSOT と一致することは `check:tokens` の再生成比較が見ている。
  * - `docs-viewer/src/main.tsx` — ビューアーの entry。読み込まれた時点で DOM を触るため、
  *   判断はすべて `mount/` 側に置いてある。

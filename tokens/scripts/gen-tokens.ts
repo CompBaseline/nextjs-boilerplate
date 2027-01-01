@@ -251,7 +251,7 @@ export function generateDesignTokenTs(
     ...render(defaultScheme.tokens),
     "} as const;",
     "",
-    "/** 生スケールの名前。意味トークンが参照する側で、部品からは直接参照しない。 */",
+    "/** 生スケールの名前。意味トークンが参照する側で、部品の見た目には直接使わない。 */",
     "export const PRIMITIVE_TOKEN = {",
     ...render(primitives),
     "} as const;",
