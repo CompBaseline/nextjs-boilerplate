@@ -272,25 +272,27 @@ test("登録の途中でログアウトすると、入力が無くなり、ロ�
  * @remarks
  * 打ち切られた通信の答えは、アプリに届かない。届いた古い答えに従わないことは、続けさせないと確かめられない。
  *
- * 画面の時計を止める前に呼ぶ。止めた後だと、数が進まない。
+ * 画面の時計を差し替える前に呼ぶ。差し替えた後だと、数が進まない。
  *
  * @param page - 確かめる画面を開いたページ
- * @returns アプリに渡り、見え方を決める処理まで済んだ答えの数を読む関数。描き終えたかは分からない
+ * @returns アプリに渡してから 2 回描かれた答えの数を読む関数。従わなかった答えも数える
  */
 async function keepChecksAlive(page: Page): Promise<() => Promise<number>> {
   const handled = await page.evaluateHandle((path) => {
     const record = { count: 0 };
     const send = window.fetch.bind(window);
-    const schedule = window.setTimeout.bind(window);
+    const onFrame = window.requestAnimationFrame.bind(window);
     window.fetch = async (input, init) => {
       const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
       if (pathname !== path) return send(input, init);
 
       const response = await send(input, { ...init, signal: null });
-      // アプリは、受け取った答えを microtask の中で処理し終える。数えるのは、その次の task にする。
-      schedule(() => {
-        record.count += 1;
-      });
+      // 答えに従って描き直すなら、次に描くまでに済む。
+      onFrame(() =>
+        onFrame(() => {
+          record.count += 1;
+        }),
+      );
 
       return response;
     };
@@ -314,7 +316,9 @@ test("確かめている間にもう一度人が替わると、前の答えが�
   await page.route(WHO, async (route) => {
     if (!isHolding) return route.fallback();
     const response = await route.fetch({ maxRetries: RESET_RETRIES });
-    answers.push({ status: response.status(), deliver: () => route.fulfill({ response }) });
+    const deliver = () => route.fulfill({ response });
+    if (!isHolding) return deliver();
+    answers.push({ status: response.status(), deliver });
   });
   const sameAnswers = () => answers.filter(({ status }) => status === 204);
   const otherAnswers = () => answers.filter(({ status }) => status === 412);
@@ -342,8 +346,9 @@ test("確かめている間にもう一度人が替わると、前の答えが�
     }, FILLED_REGION);
 
     const former = sameAnswers();
+    const handledBefore = await countHandled();
     await Promise.all(former.map(({ deliver }) => deliver()));
-    await expect.poll(countHandled).toBe(former.length);
+    await expect.poll(countHandled).toBe(handledBefore + former.length);
     await expect(addressField(page)).toBeHidden();
     expect(await typedValues(page)).toBe(1);
 
