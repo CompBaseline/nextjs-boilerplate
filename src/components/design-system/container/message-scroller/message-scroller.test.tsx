@@ -225,10 +225,9 @@ function supportInitialTarget(): void {
  */
 function placeServerHtml(ui: ReactNode): HTMLElement {
   const container = document.createElement("div");
-  // body を先に開かないと、先頭のコメントが body の外へ出て、React が目印を見失う。
-  container.append(
-    ...new DOMParser().parseFromString(`<body>${renderToString(ui)}`, "text/html").body.childNodes,
-  );
+  // 要素で包まないと、先頭のコメントが body の外へ出て、React が目印を見失う。
+  const { body } = new DOMParser().parseFromString(renderToString(<div>{ui}</div>), "text/html");
+  container.append(...(body.firstElementChild?.childNodes ?? []));
   document.body.append(container);
   onTestFinished(() => container.remove());
 
