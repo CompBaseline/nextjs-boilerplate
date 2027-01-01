@@ -170,6 +170,31 @@ describe("AdminInquiryConversation", () => {
     expect(window.location.search).toBe("?from=1");
   });
 
+  it("書きかけがあるまま以前の分を足しても、書きかけを残し、その後の更新で正本を取り直す", async () => {
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    const { messages } = ADMIN_INQUIRY_HISTORY;
+    fetchEarlierMessages.mockResolvedValue(messages.slice(0, 1));
+    render(
+      <AdminInquiryConversation
+        history={{ ...ADMIN_INQUIRY_HISTORY, messages: messages.slice(1) }}
+        inquiryId={ADMIN_INQUIRY_ID}
+        replyAction={replyAction}
+        seat={SEAT}
+      />,
+      { wrapper: Tab },
+    );
+    const field = screen.getByLabelText("回答");
+    await userEvent.type(field, "確認します");
+
+    await userEvent.click(screen.getByRole("button", { name: "以前のやり取りを読む" }));
+    expect(await screen.findByText(messages[0]?.body ?? "")).toBeVisible();
+    act(() => lastOptions().onEvents([feedEvent(ADMIN_INQUIRY_ID)], false));
+
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("回答")).toBe(field);
+    expect(field).toHaveValue("確認します");
+  });
+
   it("間が空いた取り直しの後に以前の分を読んでも、枠の中の分は作り直さず、足した分は枠の外に置く", async () => {
     onTestFinished(() => window.history.replaceState(null, "", "/"));
     const { messages } = ADMIN_INQUIRY_HISTORY;
