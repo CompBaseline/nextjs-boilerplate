@@ -248,6 +248,13 @@ export async function openConfirmed(
   path: string,
   open?: (page: Page) => Promise<void>,
 ): Promise<void> {
+  await actConfirmed(page, async () => {
+    await page.goto(path);
+    await open?.(page);
+  });
+}
+
+export async function actConfirmed(page: Page, act: () => Promise<void>): Promise<void> {
   let asked = 0;
   let answered = 0;
   const isCheck = (request: Request) => new URL(request.url()).pathname === WHO_PATH;
@@ -261,8 +268,7 @@ export async function openConfirmed(
   page.on("requestfinished", onAnswered);
   page.on("requestfailed", onAnswered);
 
-  await page.goto(path);
-  await open?.(page);
+  await act();
   await expect(async () => {
     const answeredBefore = answered;
     expect(answeredBefore).toBeGreaterThan(0);

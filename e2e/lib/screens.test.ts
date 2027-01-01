@@ -98,9 +98,10 @@ describe("resolveScreens", () => {
     expect(resolveScreens(["/"], withScroller)[0]?.scrolledToEnd).toBe('[data-slot="viewport"]');
   });
 
-  it("目印も末尾まで送る枠も持たない画面は、待たずに撮る側へ渡る", () => {
+  it("待ちの指定を持たない画面は、指定の無いまま渡す", () => {
     const [home] = resolveScreens(["/", "/_global-error"], declarations);
 
+    expect(home?.name).toBe("home");
     expect(home?.settled).toBeUndefined();
     expect(home?.scrolledToEnd).toBeUndefined();
   });

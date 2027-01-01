@@ -35,7 +35,7 @@ const screens = selectScreens(
   process.env["E2E_ONLY"],
 );
 const bands = loadBands();
-const SCROLL_END_THRESHOLD = 8;
+const SCROLL_END_THRESHOLD = 1;
 
 for (const screen of screens) {
   test(screen.name, async ({ page, signIn }, testInfo) => {
@@ -63,7 +63,7 @@ for (const screen of screens) {
               elements.length > 0 &&
               elements.every(
                 ({ clientHeight, scrollHeight, scrollTop }) =>
-                  scrollHeight - scrollTop - clientHeight <= threshold,
+                  clientHeight > 0 && scrollHeight - scrollTop - clientHeight <= threshold,
               ),
             SCROLL_END_THRESHOLD,
           ),

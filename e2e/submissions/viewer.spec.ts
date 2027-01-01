@@ -6,6 +6,7 @@ import { SCREEN_VIEWER_HEADER, VIEWER_FIELD } from "@/model/viewer";
 import { changeNotice, comeBack, FILLED_REGION, VIEWER_CHANGED } from "../lib/test";
 import { HISTORY_PAGE_SIZE } from "./backend";
 import {
+  actConfirmed,
   comeBackConfirmed,
   expect,
   holdChecks,
@@ -302,13 +303,17 @@ test("カートに戻す: 別の人がログインした後の古い画面から
     (await backend.report(as)).written.filter((written) => CART_SCREEN.write.test(written));
   await backend.plan({ firstLine: { productId: OTHER_PRODUCT_ID } });
   await signInAs("user");
-  await openConfirmed(page, CART_SCREEN.path, async () => {
-    await backend.plan({});
+  await openConfirmed(page, CART_SCREEN.path);
+  await backend.plan({});
+  await actConfirmed(page, async () => {
     await page
       .getByRole("button", { name: /を削除する$/ })
       .first()
       .click();
     await expect(restore).toBeVisible();
+    await expect
+      .poll(async () => (await backend.report()).written)
+      .toContainEqual(expect.stringMatching(/^DELETE \/v1\/carts\/me\/items\//));
   });
 
   await replaceSession("user", other);
