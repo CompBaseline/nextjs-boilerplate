@@ -91,7 +91,7 @@ There is one screen, so the screen directory is omitted and only the display is 
 | `facade/paths/` | The routes this feature owns. Checkout confirmation draws on them for the path back to the cart |
 | `facade/add-to-cart/` | The operation that puts a product in the cart. **The endpoint other features use** |
 | `facade/add-to-cart/add-to-cart-failures.tsx` | Wraps a list of products and shows, above it, a failure whose row is no longer on the screen. A failure whose row is still there stays in the row |
-| `facade/add-to-cart/add-to-cart-memory.tsx` | Memory of the additions, held by the outer frame: the order they were pressed, the ones whose outcome is unknown, and the failures to show in the drawer |
+| `facade/add-to-cart/add-to-cart-memory.tsx` | Memory of the additions, held by the outer frame: the order they were pressed, the ones whose outcome is unknown, the last success per product, and the failures to show in the drawer |
 | `facade/add-to-cart/add-to-cart-failure-notice.tsx` | Shows a failure to add away from the button that was pressed, with the product's name. Used above the list and in the drawer |
 | `facade/add-to-cart/__mocks__/` | Replacing that endpoint in the catalog |
 | `facade/line-issues/` | Displaying the issues raised on a line. **The endpoint that lets checkout confirmation show them with the same weight and wording** |

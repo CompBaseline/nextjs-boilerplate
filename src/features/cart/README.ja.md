@@ -85,7 +85,7 @@
 | `facade/paths/` | この feature が持つルート。購入確認がカートへ戻る導線に引く |
 | `facade/add-to-cart/` | 商品をカートへ入れる操作。**他の feature が使うエンドポイント** |
 | `facade/add-to-cart/add-to-cart-failures.tsx` | 商品の一覧を包み、送った行がもう画面に無い失敗を、一覧の上に出す。行が残っている失敗は、行の中に出したままにする |
-| `facade/add-to-cart/add-to-cart-memory.tsx` | 追加の記憶。外枠が持つ。押した順、結果の分からない追加、引き出しに出す失敗を覚える |
+| `facade/add-to-cart/add-to-cart-memory.tsx` | 追加の記憶。外枠が持つ。押した順、結果の分からない追加、商品ごとの最後の成功、引き出しに出す失敗を覚える |
 | `facade/add-to-cart/add-to-cart-failure-notice.tsx` | 追加の失敗を、押したボタンから離れた所に、商品名を添えて出す。一覧の上と、引き出しの中で使う |
 | `facade/add-to-cart/__mocks__/` | 同じエンドポイントのカタログでの差し替え |
 | `facade/line-issues/` | 明細に立った事情の表示。**購入確認も同じ強さと言い方で出すためのエンドポイント** |
