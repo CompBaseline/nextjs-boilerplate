@@ -140,7 +140,7 @@ describe("collectWindows", () => {
     await fixture.worker(["closedAt"]);
     await fixture.worker(["--phase-target", "none"]);
     expect(fixture.windows()).toHaveLength(1);
-    expect(fixture.windows()[0]?.marks.closedAt).toEqual([expect.any(Number)]);
+    expect(fixture.windows()[0]?.marks["closedAt"]).toEqual([expect.any(Number)]);
   });
 
   it("セッションが不明なら対象設定は失敗として返す", async () => {
@@ -171,8 +171,8 @@ describe("collectWindows", () => {
       reviewStartedAt: [expect.any(Number)],
     });
     expect(window?.phaseTargets).toEqual({
-      "issue:21": { implStartedAt: window?.marks.implStartedAt },
-      "pr:42": { commitAt: window?.marks.commitAt },
+      "issue:21": { implStartedAt: window?.marks["implStartedAt"] },
+      "pr:42": { commitAt: window?.marks["commitAt"] },
     });
     const list = await fixture.worker(["--list"]);
     expect(list.stdout).toMatch(/^commitAt \d+$/m);
