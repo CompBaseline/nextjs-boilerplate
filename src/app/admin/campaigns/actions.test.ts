@@ -336,6 +336,9 @@ describe("createCampaignAction", () => {
 
     expect(state).toEqual({ status: "success", value: undefined });
     expect(revalidatePath).toHaveBeenCalledExactlyOnceWith(ADMIN_CAMPAIGN_LIST_PATH);
+    expect(createCampaign.mock.invocationCallOrder[0]).toBeLessThan(
+      revalidatePath.mock.invocationCallOrder[0] ?? 0,
+    );
     expect(redirect).not.toHaveBeenCalled();
   });
 
@@ -371,6 +374,18 @@ describe("createCampaignAction", () => {
     await expect(createCampaignAction(campaignForm())).resolves.toEqual({ status: "expired" });
     expect(createCampaign).not.toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("封をした人といまの人が違えば、送らずに、照らし合わないときと同じ文と、ログインの理由で断られた印を返す", async () => {
+    checkHeld.mockResolvedValue({ kind: "person-mismatch" });
+
+    expect(await createCampaignAction(campaignForm())).toMatchObject({
+      status: "error",
+      formError: CAMPAIGN_TARGET_LOST_MESSAGE,
+      kind: undefined,
+      viewerRefused: true,
+    });
+    expect(createCampaign).not.toHaveBeenCalled();
   });
 
   it("封がこの送信のものでなければ、開き直す案内を返して送らない", async () => {

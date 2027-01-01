@@ -6,6 +6,12 @@ import {
   type InquiryMessage,
   inquiryIdSchema,
 } from "@/model/inquiry/inquiry";
+import { SCREEN_VIEWER_HEADER } from "@/model/viewer";
+
+import { request } from "../http/request";
+
+/** 自分の問い合わせの、以前の分を読む口。 */
+export const MY_EARLIER_MESSAGES_PATH = "/api/inquiries/me/messages";
 
 /** 自分の問い合わせを購読する口を発券する中継。 */
 export const INQUIRY_STREAM_TICKET_PATH = "/api/inquiries/me/stream-ticket";
@@ -77,6 +83,53 @@ export const inquiryFeedEventSchema = z.object({
 
 /** フィードが運ぶ event 1 件。 */
 export type InquiryFeedEvent = z.infer<typeof inquiryFeedEventSchema>;
+
+/** BFF が返す、以前の分の形。 */
+const EarlierMessagesPayload = z.object({
+  messages: z.array(
+    z.object({
+      id: z.string(),
+      authorKind: z.enum([INQUIRY_AUTHOR_KIND.user, INQUIRY_AUTHOR_KIND.operator]),
+      body: z.string(),
+      sequence: z.int().check(z.minimum(1)),
+      createdAt: z.coerce.date(),
+    }),
+  ),
+});
+
+/**
+ * 任意の問い合わせの、以前の分を読む口（運営）。
+ *
+ * @param inquiryId - 対象の問い合わせ
+ * @returns 口のパス
+ */
+export function earlierMessagesPath(inquiryId: InquiryId): string {
+  return `/api/inquiries/${encodeURIComponent(inquiryId)}/messages`;
+}
+
+/**
+ * 以前の分を取得する。
+ *
+ * @param path - 読む口のパス
+ * @param before - この位置より前を取得する
+ * @param viewer - 画面を開いた人の値
+ * @param signal - 画面を離れたときに取得を打ち切る
+ * @returns 位置の昇順に並んだメッセージ
+ * @throws 取得できなかった、または応答が形に合わないとき。分類は {@link request} の契約に従う
+ */
+export async function fetchEarlierMessages(
+  path: string,
+  before: number,
+  viewer: string,
+  signal: AbortSignal,
+): Promise<readonly InquiryMessage[]> {
+  const { messages } = await request(`${path}?before=${before}`, EarlierMessagesPayload, {
+    signal,
+    headers: { [SCREEN_VIEWER_HEADER]: viewer },
+  });
+
+  return messages;
+}
 
 /**
  * 届いた event を、取得した履歴と同じ表示用の型へ写す。

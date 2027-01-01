@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
-
 import { Button } from "@/components/design-system/action/button/button";
+import { ScrollArea } from "@/components/design-system/container/scroll-area/scroll-area";
 import {
   Sheet,
   SheetContent,
@@ -118,7 +118,11 @@ export function AdminProductFilterSheet({
         </SheetHeader>
         {/* 上下の余白は focus outline のはみ出し分（offset 2px + 線 2px）。送り領域は余白ゼロだと
             その 4px を切り落とす。 */}
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-1">
+        <ScrollArea
+          aria-label="絞り込みの条件"
+          className="flex min-h-16 flex-1 flex-col gap-4 overscroll-auto px-4 py-1"
+          tabIndex={-1}
+        >
           <AdminProductFilterControl
             className="justify-between"
             label="分類"
@@ -138,7 +142,7 @@ export function AdminProductFilterSheet({
             onSelect={selectDiscontinued}
             value={draft.discontinued}
           />
-        </div>
+        </ScrollArea>
         <SheetFooter>
           <Button onClick={confirm} type="button">
             この条件で見る

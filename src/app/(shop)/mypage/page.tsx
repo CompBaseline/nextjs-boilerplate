@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { MYPAGE_PATH } from "@/features/account/facade/paths/paths";
 import { MypageHeader } from "@/features/account/mypage/header";
 import { MypagePageContent } from "@/features/account/mypage/page-content";
@@ -34,19 +34,19 @@ async function MypageContent() {
  * @remarks
  * 確定認可をここで通します。`proxy.ts` の判定は前捌きです。
  */
-export default function MypagePage() {
-  return (
-    <ContentContainer className="py-8">
-      <MypageHeader
-        actions={
-          <Suspense fallback={null}>
-            <MypageLogout />
-          </Suspense>
-        }
-      />
-      <Suspense fallback={<MypageSkeleton />}>
-        <MypageContent />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const MypagePage = personalPage({
+  viewedAs: "person",
+  heading: (
+    <MypageHeader
+      actions={
+        <Suspense fallback={null}>
+          <MypageLogout />
+        </Suspense>
+      }
+    />
+  ),
+  fallback: <MypageSkeleton />,
+  content: MypageContent,
+});
+
+export default MypagePage;

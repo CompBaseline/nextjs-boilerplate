@@ -1,32 +1,39 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Fragment, Profiler, type ReactNode, startTransition, useId } from "react";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+import { ErrorKind } from "@/errors/error-kind";
+import { failedActionState } from "@/model/action-state";
 import { type Campaign, toCampaignId } from "@/model/campaign/campaign";
+import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 
 const { getCampaignPage } = vi.hoisted(() => ({ getCampaignPage: vi.fn() }));
+
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => router,
+}));
 
 vi.mock("@/adapters/server/api/campaigns", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/adapters/server/api/campaigns")>()),
   getCampaignPage,
 }));
-vi.mock("./ui/suspendable-list/suspendable-list", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./ui/suspendable-list/suspendable-list")>();
-
-  return { ...actual, SuspendableCampaignList: vi.fn(actual.SuspendableCampaignList) };
-});
 
 import { ADMIN_CAMPAIGN_LIST_PATH } from "../../paths";
-import type { SuspendCampaignState } from "./form-state";
+import type { SuspendCampaignAction, SuspendCampaignState } from "./form-state";
 import { AdminCampaignResults } from "./results";
-import { SuspendableCampaignList } from "./ui/suspendable-list/suspendable-list";
+import { CampaignSuspension } from "./ui/suspension/suspension";
 
 const PER_PAGE = 20;
 const NOW = new Date("2026-01-01T00:00:00.000Z");
 
-const suspendAction = () => Promise.resolve<SuspendCampaignState>({ status: "idle" });
+const idle: SuspendCampaignAction = () => Promise.resolve({ status: "idle" });
 
 function campaign(code: string, overrides: Partial<Campaign> = {}): Campaign {
   return {
@@ -53,18 +60,57 @@ function page(items: readonly Campaign[], total: number) {
   return { items, total, perPage: PER_PAGE, offset: 0 };
 }
 
-function renderResults(location = { page: 1 }) {
-  return AdminCampaignResults({ location, now: NOW, perPage: PER_PAGE, suspendAction });
+async function renderResults(location = { page: 1 }, suspendAction = idle) {
+  return (
+    <CampaignSuspension place={String(location.page)} suspendAction={suspendAction}>
+      <Fragment key={location.page}>
+        {await AdminCampaignResults({ location, now: NOW, perPage: PER_PAGE })}
+      </Fragment>
+    </CampaignSuspension>
+  );
 }
 
 function rowOf(code: string) {
   return screen.getByRole("row", { name: new RegExp(code) });
 }
 
+/** 配布中の行の停止を、確認から送る。 */
+async function suspendActive() {
+  await userEvent.click(screen.getByRole("button", { name: "WINTER2025 の操作" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "停止する" }));
+  await userEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "停止する" }),
+  );
+}
+
+/** 中身の描画が確定するたびに知らせる。 */
+function Recorded({ children, onCommit }: { children: ReactNode; onCommit: () => void }) {
+  return (
+    <Profiler id={useId()} onRender={onCommit}>
+      {children}
+    </Profiler>
+  );
+}
+
+/** 応答を待つ停止と、その応答を失敗にする操作。 */
+function pendingSuspension() {
+  const { promise, resolve } = Promise.withResolvers<SuspendCampaignState>();
+  onTestFinished(() => resolve({ status: "idle" }));
+
+  const settle = () =>
+    resolve(failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }));
+
+  return {
+    fail: () => act(async () => settle()),
+    settle,
+    suspendAction: vi.fn<SuspendCampaignAction>(() => promise),
+  };
+}
+
 beforeEach(() => {
+  router.replace.mockReset();
   getCampaignPage.mockReset();
   getCampaignPage.mockResolvedValue(page([UPCOMING, ACTIVE, SUSPENDED, ENDED], 45));
-  vi.mocked(SuspendableCampaignList).mockClear();
 });
 
 describe("AdminCampaignResults", () => {
@@ -138,14 +184,6 @@ describe("AdminCampaignResults", () => {
     );
   });
 
-  it("停止の送信先を、一覧へそのまま渡す", async () => {
-    render(await renderResults());
-
-    const [listProps] = vi.mocked(SuspendableCampaignList).mock.calls[0] ?? [];
-
-    expect(listProps?.suspendAction).toBe(suspendAction);
-  });
-
   it("a11y 検査を通る", async () => {
     const { container } = render(await renderResults());
 
@@ -173,18 +211,81 @@ describe("AdminCampaignResults", () => {
     expect(screen.getByText("キャンペーンはまだありません。")).toBeInTheDocument();
   });
 
-  it("総ページ数を超えるページを開いたとき、空の一覧と、現在地を持たないページ送りを示す", async () => {
-    getCampaignPage.mockResolvedValue(page([], 3));
+  it.each([
+    { name: "最後のページ", total: 45, path: `${ADMIN_CAMPAIGN_LIST_PATH}?page=3` },
+    { name: "1 件も無ければ先頭のページ", total: 0, path: ADMIN_CAMPAIGN_LIST_PATH },
+  ])("最後のページを越えた番号なら、$nameへ移す", async ({ total, path }) => {
+    getCampaignPage.mockResolvedValue(page([], total));
 
     render(await renderResults({ page: 50 }));
 
-    const nav = screen.getByRole("navigation", { name: "キャンペーン一覧のページ送り" });
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(path);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  });
 
-    expect(screen.getByText("キャンペーンはまだありません。")).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "1 ページ目" })).not.toHaveAttribute(
-      "aria-current",
+  it("応答を待つ間に最後のページへ移されても、後から届いた失敗を出し、同じ冪等キーで送り直す", async () => {
+    const { fail, suspendAction } = pendingSuspension();
+    const { rerender } = render(await renderResults({ page: 1 }, suspendAction));
+
+    await suspendActive();
+    rerender(await renderResults({ page: 50 }, suspendAction));
+    rerender(await renderResults({ page: 3 }, suspendAction));
+    await fail();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("WINTER2025");
+
+    await suspendActive();
+    const keys = suspendAction.mock.calls.map(([, formData]) =>
+      formData.get(IDEMPOTENCY_KEY_FIELD),
     );
-    expect(within(nav).queryAllByRole("link", { current: "page" })).toHaveLength(0);
+
+    expect(keys).toEqual([expect.any(String), keys[0]]);
+  });
+
+  it("最後のページへ移される途中に届いた失敗も、移った先で出し、次に移ると下げる", async () => {
+    const { fail, suspendAction } = pendingSuspension();
+    const { rerender } = render(await renderResults({ page: 1 }, suspendAction));
+
+    await suspendActive();
+    rerender(await renderResults({ page: 50 }, suspendAction));
+    await fail();
+    rerender(await renderResults({ page: 3 }, suspendAction));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("WINTER2025");
+
+    rerender(await renderResults({ page: 2 }, suspendAction));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("停止の応答と一緒に、いまのページが最後のページを越えても、その失敗を移った先で出す", async () => {
+    const { settle, suspendAction } = pendingSuspension();
+    const commits: { answered: boolean; listed: boolean }[] = [];
+    const record = () =>
+      commits.push({
+        answered: document.querySelector('[role="alert"]') !== null,
+        listed: document.querySelector("table") !== null,
+      });
+    const recorded = (results: ReactNode) => <Recorded onCommit={record}>{results}</Recorded>;
+    const { rerender } = render(recorded(await renderResults({ page: 3 }, suspendAction)));
+
+    await suspendActive();
+    getCampaignPage.mockResolvedValue(page([ACTIVE], 25));
+    const past = await renderResults({ page: 3 }, suspendAction);
+    commits.length = 0;
+    await act(async () => {
+      startTransition(() => rerender(recorded(past)));
+      settle();
+    });
+    expect(commits.find(({ answered, listed }) => answered || !listed)).toEqual({
+      answered: true,
+      listed: false,
+    });
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(`${ADMIN_CAMPAIGN_LIST_PATH}?page=2`);
+    rerender(recorded(await renderResults({ page: 2 }, suspendAction)));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("WINTER2025");
   });
 
   // ----- 取得が失敗したとき -----

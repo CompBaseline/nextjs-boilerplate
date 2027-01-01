@@ -15,6 +15,7 @@ import { ATTACHMENT_STATE } from "@/components/app-starter/attachment/attachment
 import { cn } from "@/components/cn";
 import { Spinner } from "@/components/design-system/status/spinner/spinner";
 import { ArrowDownIcon, ArrowUpIcon, RefreshIcon, RotateIcon, XIcon } from "@/components/icon";
+import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
 
 import type { UploadPreviewItem, UploadPreviewOrientation } from "./upload-preview.definition";
 import { UPLOAD_PREVIEW_ORIENTATION } from "./upload-preview.definition";
@@ -106,6 +107,7 @@ function UploadPreviewRow({
   const rowRef = useRef<HTMLLIElement>(null);
   const removeRef = useRef<HTMLButtonElement>(null);
   const retryHeldFocus = useRef(false);
+  const { runWhenShown, readFocused } = usePersonalFocus();
   const previewUrl = typeof preview === "string" ? preview : objectUrl;
   const media =
     previewUrl === undefined ? null : (
@@ -132,9 +134,9 @@ function UploadPreviewRow({
   /** 再試行の button が外れる直前に、focus がそこにあったかを残す。 */
   const watchRetryFocus = useCallback(
     (button: HTMLButtonElement) => () => {
-      retryHeldFocus.current = document.activeElement === button;
+      retryHeldFocus.current = readFocused() === button;
     },
-    [],
+    [readFocused],
   );
 
   useLayoutEffect(() => {
@@ -142,10 +144,14 @@ function UploadPreviewRow({
 
     retryHeldFocus.current = false;
 
-    const remover = removeRef.current;
-    const target = remover === null || remover.disabled ? rowRef.current : remover;
-    target?.focus();
-  }, [retryShown]);
+    runWhenShown((isDelayed) => {
+      if (isDelayed && !isUnfocused(document.activeElement)) return;
+
+      const remover = removeRef.current;
+      const target = remover === null || remover.disabled ? rowRef.current : remover;
+      target?.focus();
+    });
+  }, [retryShown, runWhenShown]);
 
   return (
     <li

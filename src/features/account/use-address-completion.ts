@@ -17,6 +17,12 @@ import type { AddressCandidate } from "@/model/user/user";
  */
 export type AddressCompletionResult = "idle" | "filled" | "empty" | "unavailable";
 
+/** 最後まで終わった取得の結果と、その結果を得た郵便番号。まだ無ければ `idle` と null。 */
+type AddressAnswer = {
+  readonly result: AddressCompletionResult;
+  readonly postalCode: string | null;
+};
+
 /** 補完で埋める値。候補が割れた項目は持たない。 */
 export type AddressCompletion = {
   readonly prefecture?: string;
@@ -63,20 +69,29 @@ function agreedValue(
  *
  * `cancel` は取得中のものを打ち切り、遅れて返った応答を当てません。送信のあとに値が変わると、
  * 画面に出ている値が送った内容と食い違うためです。打ち切った郵便番号は引いたことにしないので、
- * 次に同じ郵便番号から focus が外れたときは引き直します。
+ * 次に同じ郵便番号から focus が外れたときは引き直します。画面が隠れたときも同じです。
  *
  * @param onCompleted - 埋める値を受け取る。フォームへの反映は呼び出し側が持つ
- * @returns 郵便番号を引く関数・取得中のものを打ち切る関数・取得中かどうか・直近の結果
+ * @returns 郵便番号を引く関数・取得中のものを打ち切る関数・取得中かどうか・直近の結果・その結果を得た郵便番号
  */
 export function useAddressCompletion(onCompleted: (completion: AddressCompletion) => void) {
-  const [result, setResult] = useState<AddressCompletionResult>("idle");
+  const [answer, setAnswer] = useState<AddressAnswer>({ result: "idle", postalCode: null });
   const [loading, setLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const lastPostalCodeRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    return () => abortRef.current?.abort();
+  const cancel = useCallback(() => {
+    if (abortRef.current === null) {
+      return;
+    }
+
+    abortRef.current.abort();
+    abortRef.current = null;
+    lastPostalCodeRef.current = null;
+    setLoading(false);
   }, []);
+
+  useEffect(() => cancel, [cancel]);
 
   const complete = useCallback(
     async (postalCode: string, { force = false }: { force?: boolean } = {}) => {
@@ -96,10 +111,11 @@ export function useAddressCompletion(onCompleted: (completion: AddressCompletion
         return;
       }
 
+      abortRef.current = null;
       setLoading(false);
 
       if (candidates.length === 0) {
-        setResult(isFallback ? "unavailable" : "empty");
+        setAnswer({ result: isFallback ? "unavailable" : "empty", postalCode });
 
         return;
       }
@@ -109,16 +125,10 @@ export function useAddressCompletion(onCompleted: (completion: AddressCompletion
         city: agreedValue(candidates, (candidate) => candidate.city),
         town: agreedValue(candidates, (candidate) => candidate.town),
       });
-      setResult("filled");
+      setAnswer({ result: "filled", postalCode });
     },
     [onCompleted],
   );
 
-  const cancel = useCallback(() => {
-    abortRef.current?.abort();
-    lastPostalCodeRef.current = null;
-    setLoading(false);
-  }, []);
-
-  return { complete, cancel, loading, result };
+  return { complete, cancel, loading, result: answer.result, answeredFor: answer.postalCode };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { boundaryFeedback } from "@/app/boundary-feedback";
+import { useBoundaryFeedback } from "@/app/use-boundary-feedback";
 import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-error-feedback";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 
@@ -15,14 +15,16 @@ import { ContentContainer } from "@/components/shell/content-container/content-c
  */
 export default function CartError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
+  const feedback = useBoundaryFeedback(error, retry);
+
   return (
     <ContentContainer className="py-8">
-      <ApiErrorAlert {...boundaryFeedback(error, reset)} />
+      <ApiErrorAlert {...feedback} />
     </ContentContainer>
   );
 }

@@ -54,7 +54,7 @@ export const SCANS: readonly Scan[] = [
     workflow: ".github/workflows/sast.yaml",
     scan: { job: "sast", name: "Run the SAST gate" },
     report: { job: "sast", name: "Upload the SARIF to code scanning" },
-    check: "Opengrep OSS",
+    check: "Opengrep",
   },
   {
     workflow: ".github/workflows/ci.yaml",

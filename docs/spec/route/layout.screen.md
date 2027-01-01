@@ -35,6 +35,13 @@ wording's definition. [Related](#related)).
 **It does not appear immediately after load.** It appears after the browser side finishes reading the consent state (the reason is in
 [`layout.function.md`](layout.function.md)).
 
+**It does not appear on the screen its link points to.** It appears again on the next screen (the reason is in
+[`layout.function.md`](layout.function.md), "Keep asking until a choice is made").
+
+## The Notice That the Viewer Changed
+
+It appears once, at the very top of the screen body, however many parts were removed. When only the entry point to the admin side was removed because the actor no longer holds the role, it does not appear. It says what happened and offers one action: reload, or sign in when nobody is signed in. Focus moves to its heading unless the user is working in content that stays. On a screen whose content is the same for everyone, the content stays below it.
+
 ## Related
 
 - Implementation: `src/app/layout.tsx` / `src/app/consent.tsx`

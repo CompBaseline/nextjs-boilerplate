@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 const { reportShown } = vi.hoisted(() => ({ reportShown: vi.fn() }));
 
 vi.mock("@/adapters/client/api/submissions", () => ({
-  submissionRecordPorts: { reportShown, isStillSignedIn: vi.fn() },
+  submissionRecordPorts: { reportShown },
 }));
 
 import {
@@ -19,8 +20,8 @@ import {
 } from "@/components/recorded-submission.fixture";
 import { PURCHASE_HISTORY_PATH, purchaseDetailPath } from "@/features/purchases/facade/paths/paths";
 import type { SubmissionView } from "@/model/submission-record";
-
 import { OrderStage } from "../../../order-stage.fixture";
+import { CHECKOUT_HEADING_ID } from "../../focus-target";
 
 const treeOf = (view?: SubmissionView) => (
   <OrderStage opened={openedWith(view)}>
@@ -69,6 +70,21 @@ describe("OrderRecord", () => {
       PURCHASE_HISTORY_PATH,
     );
     expect(screen.getByText("画面の中身")).toBeVisible();
+  });
+
+  it("案内の操作で案内が消えたら、画面の見出しへ focus を移す", async () => {
+    render(
+      <>
+        <h1 id={CHECKOUT_HEADING_ID} tabIndex={-1}>
+          購入確認
+        </h1>
+        {treeOf(sentView())}
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "確かめたので、新しく始める" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("a11y 自動検査に違反しない", async () => {

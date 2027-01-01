@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { HeldSubmissions } from "@/app/held-submissions";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -17,25 +16,32 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** キャンペーンを定義する画面。 */
-export default function AdminCampaignNewPage() {
+/** キャンペーンを定義するフォーム。 */
+function AdminCampaignNewContent() {
   return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>キャンペーンの新規作成</PageHeaderTitle>
-          <PageHeaderDescription>
-            コードと、受け取った人へ配るクーポンの内容を決めます。定義すると一覧へ戻ります。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <HeldSubmissions>
-        <Suspense fallback={<AdminCampaignCreateSkeleton />}>
-          <ScreenViewer>
-            <AdminCampaignCreatePageContent createAction={createCampaignAction} />
-          </ScreenViewer>
-        </Suspense>
-      </HeldSubmissions>
-    </ContentContainer>
+    <HeldSubmissions>
+      <ScreenViewer>
+        <AdminCampaignCreatePageContent createAction={createCampaignAction} />
+      </ScreenViewer>
+    </HeldSubmissions>
   );
 }
+
+/** キャンペーンを定義する画面。 */
+const AdminCampaignNewPage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>キャンペーンの新規作成</PageHeaderTitle>
+        <PageHeaderDescription>
+          コードと、受け取った人へ配るクーポンの内容を決めます。定義すると一覧へ戻ります。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminCampaignCreateSkeleton />,
+  content: AdminCampaignNewContent,
+});
+
+export default AdminCampaignNewPage;

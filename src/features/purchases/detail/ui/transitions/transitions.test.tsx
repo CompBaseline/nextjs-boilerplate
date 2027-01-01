@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
 
@@ -16,6 +17,7 @@ const { cancelPurchaseAction, payPurchaseAction } = vi.hoisted(() => ({
 vi.mock("../../../actions", () => ({ cancelPurchaseAction, payPurchaseAction }));
 
 import { PURCHASE_DETAIL } from "../../../facade/purchase.fixture";
+import type { PurchaseTransitionState } from "../../../form-state";
 import { PurchaseTransitions } from "./transitions";
 
 /**
@@ -49,6 +51,24 @@ beforeEach(() => {
 });
 
 describe("PurchaseTransitions", () => {
+  it.each([
+    { label: "支払う", action: payPurchaseAction },
+    { label: "キャンセルする", action: cancelPurchaseAction },
+  ])(
+    "「$label」がログインの理由で断られたら、いまの人を 1 度だけ確かめさせる",
+    async ({ label, action }) => {
+      const { wrapper, countRefusals } = createRefusalRegion();
+      action.mockResolvedValue(REFUSED_FOR_VIEWER);
+      render(<PurchaseTransitions purchase={purchaseWith(PURCHASE_STATUS.UNPROCESSED)} />, {
+        wrapper,
+      });
+
+      await submit(userEvent.setup(), label);
+
+      await waitFor(() => expect(countRefusals()).toBe(1));
+    },
+  );
+
   it("注文を受けたばかりの購入には、支払いと取り消しを出す", () => {
     render(<PurchaseTransitions purchase={purchaseWith(PURCHASE_STATUS.UNPROCESSED)} />);
 
@@ -93,8 +113,44 @@ describe("PurchaseTransitions", () => {
     await submit(user, "支払う");
 
     expect(await screen.findByText("お支払いを受け付けました")).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByText("キャンセルを受け付けました")).not.toBeInTheDocument();
   });
+
+  it.each([
+    { label: "支払う", other: "キャンセルする", action: payPurchaseAction },
+    { label: "キャンセルする", other: "支払う", action: cancelPurchaseAction },
+  ])(
+    "「$label」の送信中に画面を離れても、後から届いた失敗でその確認を開き直す",
+    async ({ label, other, action }) => {
+      const user = userEvent.setup();
+      const { promise, resolve } = Promise.withResolvers<PurchaseTransitionState>();
+      onTestFinished(() => resolve(succeededActionState(undefined)));
+      action.mockReturnValue(promise);
+      render(<PurchaseTransitions purchase={purchaseWith(PURCHASE_STATUS.UNPROCESSED)} />);
+
+      await submit(user, label);
+      expect(
+        within(screen.getByRole("alertdialog")).getByRole("button", { name: "やめる" }),
+      ).toBeDisabled();
+      act(() => overlayHistoryStore.dismissAll());
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+      await act(async () => resolve(failedActionState({ formError: "通りませんでした。" })));
+
+      const dialog = await screen.findByRole("alertdialog");
+
+      const reason = within(dialog).getByText("通りませんでした。");
+
+      expect(reason).toBeVisible();
+      await waitFor(() => expect(reason.closest("[tabindex]")).toHaveFocus());
+      expect(within(dialog).queryByRole("button", { name: other })).not.toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole("button", { name: "やめる" }));
+
+      await waitFor(() => expect(screen.getByRole("button", { name: label })).toHaveFocus());
+    },
+  );
 
   it("a11y 自動検査に違反しない", async () => {
     const { container } = render(

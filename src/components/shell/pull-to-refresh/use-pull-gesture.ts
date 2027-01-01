@@ -49,6 +49,26 @@ function isModalOpen(): boolean {
 }
 
 /**
+ * 触れた位置が、途中までスクロールした入れ子の領域の中か。
+ *
+ * @param target - 触れた要素
+ * @returns 上端に戻る余地のある領域の中なら true
+ */
+function startsInScrolledRegion(target: EventTarget | null): boolean {
+  let element = target instanceof Element ? target : null;
+
+  while (element !== null) {
+    if (element.scrollTop > 0 && ["auto", "scroll"].includes(getComputedStyle(element).overflowY)) {
+      return true;
+    }
+
+    element = element.parentElement;
+  }
+
+  return false;
+}
+
+/**
  * 画面の上端から引き下げる操作を観測する。
  *
  * @remarks
@@ -58,7 +78,8 @@ function isModalOpen(): boolean {
  * サーバでは `enabled` が false になり、何も描かれません。引くまで見えるものが無いので、
  * hydration の前後で配置は動きません（[rendering.md](../../../../docs/design/rendering.md)）。
  *
- * 引き始める時点で modal が開いていれば追跡を始めません（{@link isModalOpen}）。
+ * 引き始める時点で modal が開いているか（{@link isModalOpen}）、触れた位置が途中までスクロール
+ * した領域の中なら（{@link startsInScrolledRegion}）、追跡を始めません。
  *
  * @param onRelease - 実行の域まで引いた状態で指を離したときに呼ばれる
  * @returns 引ける環境かどうか、いまの段階、引かれている量
@@ -114,6 +135,13 @@ export function usePullGesture(onRelease: () => void): PullGesture {
       distanceRef.current = 0;
     };
 
+    /** 追跡をやめ、引かれている見た目を元へ戻す。 */
+    const putBack = () => {
+      reset();
+      setDistance(0);
+      setState(PULL_STATE.IDLE);
+    };
+
     /**
      * 指が触れた時点で、引き始めの基準点と追う指を決める。
      *
@@ -122,13 +150,15 @@ export function usePullGesture(onRelease: () => void): PullGesture {
     const start = (event: TouchEvent) => {
       // 上端にいないときは通常の scroll。ここで拾うと途中から引き戻す操作を奪う。
       // 2 本目が触れた時点でも降りる。拡大や 2 本指の scroll を引き下げと取り違えない。
-      const blocked = window.scrollY > 0 || event.touches.length > 1 || isModalOpen();
+      const blocked =
+        window.scrollY > 0 ||
+        event.touches.length > 1 ||
+        startsInScrolledRegion(event.target) ||
+        isModalOpen();
       const touch = blocked ? undefined : event.touches[0];
 
       if (touch === undefined) {
-        reset();
-        setDistance(0);
-        setState(PULL_STATE.IDLE);
+        putBack();
 
         return;
       }
@@ -168,27 +198,41 @@ export function usePullGesture(onRelease: () => void): PullGesture {
     };
 
     /**
-     * 追っている指が離れた時点で、実行の域に届いていれば呼び出し元へ知らせる。
+     * 追っている指についての操作か。
      *
      * @param event - 離れた、または取り消された操作
+     * @returns 追っている指を含めば true
+     */
+    const isTracked = (event: TouchEvent) =>
+      [...event.changedTouches].some((touch) => touch.identifier === pointerRef.current);
+
+    /**
+     * 追っている指が離れた時点で、実行の域に届いていれば呼び出し元へ知らせる。
+     *
+     * @param event - 離れた操作
      */
     const end = (event: TouchEvent) => {
-      const released = [...event.changedTouches].some(
-        (touch) => touch.identifier === pointerRef.current,
-      );
-
-      if (pointerRef.current === null || !released) {
+      if (!isTracked(event)) {
         return;
       }
 
       const reached = distanceRef.current >= TRIGGER_DISTANCE;
 
-      reset();
-      setDistance(0);
-      setState(PULL_STATE.IDLE);
+      putBack();
 
       if (reached) {
         releaseRef.current();
+      }
+    };
+
+    /**
+     * 追っている指の操作が取り消された時点で、再取得せずに元へ戻す。
+     *
+     * @param event - 取り消された操作
+     */
+    const cancel = (event: TouchEvent) => {
+      if (isTracked(event)) {
+        putBack();
       }
     };
 
@@ -196,13 +240,13 @@ export function usePullGesture(onRelease: () => void): PullGesture {
     window.addEventListener("touchstart", start, { passive: true });
     window.addEventListener("touchmove", move, { passive: true });
     window.addEventListener("touchend", end, { passive: true });
-    window.addEventListener("touchcancel", end, { passive: true });
+    window.addEventListener("touchcancel", cancel, { passive: true });
 
     return () => {
       window.removeEventListener("touchstart", start);
       window.removeEventListener("touchmove", move);
       window.removeEventListener("touchend", end);
-      window.removeEventListener("touchcancel", end);
+      window.removeEventListener("touchcancel", cancel);
     };
   }, [enabled]);
 

@@ -7,6 +7,7 @@ import { Button } from "@/components/design-system/action/button/button";
 import { Input } from "@/components/design-system/form/input/input";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -83,32 +84,34 @@ export function RangeDialog({ selected, from, to }: RangeDialogProps) {
             両端の日を含めて集計します。日付は日本時間の暦日として扱われます。
           </DialogDescription>
         </DialogHeader>
-        <form action={ADMIN_ANALYTICS_PATH} className="flex flex-col gap-4" method="get">
+        <form action={ADMIN_ANALYTICS_PATH} className="flex min-h-0 flex-col gap-4" method="get">
           <input name={PERIOD_KEY.PERIOD} type="hidden" value="range" />
-          <FormField controlId={fromId} label="開始日" required>
-            {(control) => (
-              <Input
-                {...control}
-                defaultValue={from}
-                max={to}
-                name={PERIOD_KEY.FROM}
-                required
-                type="date"
-              />
-            )}
-          </FormField>
-          <FormField controlId={toId} label="終了日" required>
-            {(control) => (
-              <Input
-                {...control}
-                defaultValue={to}
-                min={from}
-                name={PERIOD_KEY.TO}
-                required
-                type="date"
-              />
-            )}
-          </FormField>
+          <DialogBody aria-label="期間の両端" className="flex flex-col gap-4">
+            <FormField controlId={fromId} label="開始日" required>
+              {(control) => (
+                <Input
+                  {...control}
+                  defaultValue={from}
+                  max={to}
+                  name={PERIOD_KEY.FROM}
+                  required
+                  type="date"
+                />
+              )}
+            </FormField>
+            <FormField controlId={toId} label="終了日" required>
+              {(control) => (
+                <Input
+                  {...control}
+                  defaultValue={to}
+                  min={from}
+                  name={PERIOD_KEY.TO}
+                  required
+                  type="date"
+                />
+              )}
+            </FormField>
+          </DialogBody>
           <DialogFooter>
             <Button type="submit">この期間で見る</Button>
           </DialogFooter>

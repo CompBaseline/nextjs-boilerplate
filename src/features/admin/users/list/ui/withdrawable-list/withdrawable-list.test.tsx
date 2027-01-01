@@ -2,7 +2,7 @@
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { ScreenPersonBoundary } from "@/components/viewer-boundary.fixture";
@@ -11,9 +11,10 @@ import { failedActionState, succeededActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { toUserId } from "@/model/user/user";
 
-import type { WithdrawUserState } from "../../form-state";
+import type { WithdrawUserAction, WithdrawUserState } from "../../form-state";
 import type { AdminUserRow } from "../../row";
-import { WithdrawableUserList } from "./withdrawable-list";
+import { UserWithdrawal, useUserWithdrawal } from "../withdrawal/withdrawal";
+import { WithdrawableUserList, type WithdrawableUserListProps } from "./withdrawable-list";
 
 const ROW: AdminUserRow = {
   id: toUserId("0195f0c2-0000-7000-8000-000000000001"),
@@ -33,8 +34,28 @@ const OTHER: AdminUserRow = {
 
 const idle = () => Promise.resolve<WithdrawUserState>({ status: "idle" });
 
+function SendingList({
+  place = "all-1",
+  withdrawAction,
+  ...props
+}: WithdrawableUserListProps & { place?: string; withdrawAction: WithdrawUserAction }) {
+  return (
+    <UserWithdrawal place={place} withdrawAction={withdrawAction}>
+      <WithdrawableUserList {...props} />
+    </UserWithdrawal>
+  );
+}
+
 function renderList(withdrawAction: () => Promise<WithdrawUserState> = idle) {
-  return render(<WithdrawableUserList items={[ROW]} withdrawAction={withdrawAction} />);
+  return render(<SendingList items={[ROW]} withdrawAction={withdrawAction} />);
+}
+
+const succeed = () => Promise.resolve(succeededActionState({ name: ROW.name }));
+
+function ListUntilAnswered() {
+  const { answer } = useUserWithdrawal();
+
+  return answer.result.status === "idle" ? <WithdrawableUserList items={[ROW]} /> : null;
 }
 
 async function confirmWithdraw() {
@@ -92,10 +113,15 @@ describe("WithdrawableUserList", () => {
   });
 
   it("結果を伴わない応答では、確認を閉じない", async () => {
-    renderList(idle);
+    const answer = Promise.withResolvers<WithdrawUserState>();
+    onTestFinished(() => answer.resolve({ status: "idle" }));
+    renderList(() => answer.promise);
 
     await confirmWithdraw();
+    expect(screen.getByRole("button", { name: "退会させています…" })).toBeVisible();
+    await act(async () => answer.resolve({ status: "idle" }));
 
+    expect(await screen.findByRole("button", { name: "退会させる" })).toBeVisible();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -152,6 +178,20 @@ describe("WithdrawableUserList", () => {
     );
   });
 
+  it("結果が返ると同時に一覧が外れたら、結果を囲む枠へ focus を戻す", async () => {
+    render(
+      <UserWithdrawal place="all-1" withdrawAction={succeed}>
+        <ListUntilAnswered />
+      </UserWithdrawal>,
+    );
+
+    await confirmWithdraw();
+
+    await waitFor(() => expect(screen.getByRole("region", { name: "利用者一覧" })).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent("山田 太郎 を退会させました");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
   it("送信中に閉じて別の行を開いても、先に送った行の結果ではその確認を閉じない", async () => {
     let settle: (state: WithdrawUserState) => void = () => undefined;
     const withdrawAction = vi.fn(
@@ -161,7 +201,7 @@ describe("WithdrawableUserList", () => {
         }),
     );
 
-    render(<WithdrawableUserList items={[ROW, OTHER]} withdrawAction={withdrawAction} />);
+    render(<SendingList items={[ROW, OTHER]} withdrawAction={withdrawAction} />);
 
     await confirmWithdraw();
     await waitFor(() => expect(withdrawAction).toHaveBeenCalledTimes(1));
@@ -181,18 +221,14 @@ describe("WithdrawableUserList", () => {
   });
 
   it("下に置くページ送りをそのまま並べる", () => {
-    render(
-      <WithdrawableUserList items={[ROW]} pagination={<p>ページ送り</p>} withdrawAction={idle} />,
-    );
+    render(<SendingList items={[ROW]} pagination={<p>ページ送り</p>} withdrawAction={idle} />);
 
     expect(screen.getByText("ページ送り")).toBeInTheDocument();
   });
 
   it("結果を出した状態で a11y 検査を通る", async () => {
     const succeeding = () => Promise.resolve(succeededActionState({ name: "山田 太郎" }));
-    const { container } = render(
-      <WithdrawableUserList items={[ROW]} withdrawAction={succeeding} />,
-    );
+    const { container } = render(<SendingList items={[ROW]} withdrawAction={succeeding} />);
 
     await confirmWithdraw();
     await screen.findByText("山田 太郎 を退会させました");
@@ -211,13 +247,24 @@ describe("WithdrawableUserList", () => {
       target: { id: ROW.id, name: ROW.name },
     };
     const withdrawAction = () => Promise.resolve(answer);
-    render(<WithdrawableUserList items={[ROW]} withdrawAction={withdrawAction} />, {
+    render(<SendingList items={[ROW]} withdrawAction={withdrawAction} />, {
       wrapper: ScreenPersonBoundary,
     });
 
     await confirmWithdraw();
 
     expect(await screen.findByText(title)).toBeInTheDocument();
+  });
+
+  it("一覧が表示された場所から移ったら、そこで出ていた結果を下げる", async () => {
+    const succeeding = () => Promise.resolve(succeededActionState({ name: "山田 太郎" }));
+    const { rerender } = render(<SendingList items={[ROW]} withdrawAction={succeeding} />);
+
+    await confirmWithdraw();
+    await screen.findByText("山田 太郎 を退会させました");
+    rerender(<SendingList items={[OTHER]} place="all-2" withdrawAction={succeeding} />);
+
+    expect(screen.queryByText("山田 太郎 を退会させました")).not.toBeInTheDocument();
   });
 
   it("対象の読めない失敗では、呼び名の無い見出しを出す", async () => {

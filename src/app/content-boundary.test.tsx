@@ -48,6 +48,19 @@ function tree() {
   );
 }
 
+/**
+ * ボタンに focus を置いて押し、描画が待ちに入る所まで進める。
+ *
+ * @remarks
+ * `userEvent` は押す操作を待たない `act` で包むため、途中で待ちに入った描画が続きから進まない。
+ */
+async function press(button: HTMLElement) {
+  await act(async () => {
+    button.focus();
+    button.click();
+  });
+}
+
 beforeEach(() => {
   failure = undefined;
   refetching = undefined;
@@ -81,6 +94,40 @@ describe("ContentBoundary", () => {
     expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
   });
 
+  it("見出しを渡すと、失敗の見出しにする", () => {
+    failure = new Error("読めません");
+    render(
+      <AppRouterContext value={ROUTER}>
+        <ContentBoundary title="一覧を表示できませんでした">
+          <Content />
+        </ContentBoundary>
+      </AppRouterContext>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("一覧を表示できませんでした");
+    expect(screen.queryByText("処理に失敗しました")).not.toBeInTheDocument();
+  });
+
+  it("失敗した後に key が変わったら、失敗を下げて新しい中身を出す", () => {
+    const place = (page: string) => (
+      <AppRouterContext value={ROUTER}>
+        <ContentBoundary key={page}>
+          <Content />
+        </ContentBoundary>
+      </AppRouterContext>
+    );
+    failure = new Error("読めません");
+    const { rerender } = render(place("1"));
+
+    expect(screen.getByRole("alert")).toBeVisible();
+
+    failure = undefined;
+    rerender(place("2"));
+
+    expect(screen.getByText("一覧")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("Error ではない値が投げられても、同じ失敗を出す", () => {
     failure = "connect ECONNREFUSED";
     render(tree());
@@ -98,7 +145,7 @@ describe("ContentBoundary", () => {
     });
     render(tree());
 
-    await act(async () => screen.getByRole("button", { name: "再試行" }).click());
+    await press(screen.getByRole("button", { name: "再試行" }));
 
     expect(refresh).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "再試行中…" })).toHaveAttribute(
@@ -110,6 +157,49 @@ describe("ContentBoundary", () => {
 
     expect(await screen.findByText("一覧")).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("再試行がまた失敗したら、作り直された再試行のボタンに focus を戻す", async () => {
+    const answer = Promise.withResolvers<void>();
+    failure = new Error("読めません");
+    refresh.mockImplementation(() => {
+      refetching = answer.promise;
+    });
+    render(tree());
+    const pressed = screen.getByRole("button", { name: "再試行" });
+
+    await press(pressed);
+    await act(async () => answer.resolve());
+
+    const rebuilt = await screen.findByRole("button", { name: "再試行" });
+
+    expect(rebuilt).not.toBe(pressed);
+    expect(rebuilt).toHaveFocus();
+  });
+
+  it("取り直しを待つ間に骨組みへ替わってからまた失敗しても、再試行のボタンに focus を戻す", async () => {
+    const answer = Promise.withResolvers<void>();
+    failure = new Error("読めません");
+    refresh.mockImplementation(() => {
+      refetching = answer.promise;
+    });
+    render(
+      <AppRouterContext value={ROUTER}>
+        <ContentBoundary>
+          <Suspense fallback={<p>読み込み中</p>}>
+            <Content />
+          </Suspense>
+        </ContentBoundary>
+      </AppRouterContext>,
+    );
+
+    await press(screen.getByRole("button", { name: "再試行" }));
+
+    expect(await screen.findByText("読み込み中")).toBeVisible();
+
+    await act(async () => answer.resolve());
+
+    expect(await screen.findByRole("button", { name: "再試行" })).toHaveFocus();
   });
 
   it("別の画面へ送る指示は、失敗として受けずに外へ渡す", () => {

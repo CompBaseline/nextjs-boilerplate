@@ -37,6 +37,50 @@ test("選び終えるまで尋ね続ける", async ({ page }) => {
   await expect(asking, "Escape で閉じられると、選ばれないまま尋ねるのをやめてしまう").toBeVisible();
 });
 
+// sample:begin
+test("導線の先の文書を読め、ほかの画面へ移ると再び尋ねる", async ({ page }) => {
+  await page.goto(ENTRY_PATH);
+
+  const asking = page.getByRole("dialog", { name: CONSENT_BANNER_COPY.title });
+
+  await asking.getByRole("link", { name: CONSENT_BANNER_COPY.policy }).click();
+  await expect(page).toHaveURL("/privacy");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "プライバシーポリシー" }),
+    "面が残ると、背面が aria-hidden になり見出しを役割で引けない",
+  ).toBeVisible();
+  await expect(asking).toBeHidden();
+
+  await page.goBack();
+  await expect(page).toHaveURL(ENTRY_PATH);
+  await expect(asking).toBeVisible();
+});
+
+test("件数を伝える一覧が並んだ後に尋ねても、背面をまるごと隠す", async ({ page }) => {
+  await page.goto("/products");
+
+  const asking = page.getByRole("dialog", { name: CONSENT_BANNER_COPY.title });
+  const count = page.getByText(/件を表示中/);
+
+  await expect(count).toBeVisible();
+  await asking.getByRole("link", { name: CONSENT_BANNER_COPY.policy }).click();
+  await expect(page).toHaveURL("/privacy");
+  await expect(asking).toBeHidden();
+  await expect(
+    count,
+    "一覧が残っていないと、尋ねた後に並び、背面が隠れたように見える",
+  ).toBeAttached();
+
+  await page.goBack();
+  await expect(count).toBeVisible();
+  await expect(asking).toBeVisible();
+  await expect(
+    page.locator('[data-slot="app-root"]'),
+    "本文に aria-live があると、背面を隠す印がこの要素に付かず、その中の要素へ分かれて付く",
+  ).toHaveAttribute("aria-hidden", "true");
+});
+// sample:end
+
 test("同意する前は計測 id を配らない", async ({ page }) => {
   await page.goto(ENTRY_PATH);
 

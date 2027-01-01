@@ -41,7 +41,7 @@ SSR first の選定では `△` に当たります。デフォルトは通常の
 
 表示する文言、取得、保存、業務判断、開閉を URL へ載せるかの選択は持ちません。`side` は現れる画面端だけを決め、viewport 幅に応じて sheet と常時表示を切り替える判断は feature 側が持ちます。
 
-`SheetContent` は縦方向の flex で内容を並べ、`SheetFooter` の `mt-auto` によって余白があるときは footer が下端へ寄ります。内容が sheet の高さを超える場合のスクロールは持たないため、必要な場合は呼び出し元が `className` で overflow を指定します。
+`SheetContent` は縦方向の flex で内容を並べ、`SheetFooter` の `mt-auto` によって余白があるときは footer が下端へ寄ります。sheet は画面の高さを超えません。見出しと footer を動かさないためには、その間の領域を呼び出し元がスクロールさせます。そこに残せる高さが無いときは、sheet ごとスクロールします。
 
 `SheetFooter` は配置だけを担い、閉じる操作を自前でレンダリングしません。閉じる操作は `SheetClose` を `Button` へ合成して呼び出し元が置きます。
 

@@ -8,7 +8,7 @@ import type { CartLine } from "@/model/cart/cart";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { EARPHONE_LINE, ORDERABLE_CART, WATCH_LINE } from "../../../checkout.fixture";
 import type { PlaceOrderFormState } from "../../../form-state";
-import { OrderStage, placeOrderAnswer } from "../../../order-stage.fixture";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../../../order-stage.fixture";
 import { usePlaceOrderSubmission } from "../place-order-submission/place-order-submission";
 import {
   PlaceOrderError,
@@ -212,7 +212,7 @@ export const ResendConflicted: Story = {
   beforeEach: () => {
     placeOrderAnswer
       .mockResolvedValue(
-        failedActionState({
+        refetchedFailure({
           formError:
             "確定するあいだに在庫か価格が変わりました。内容を確かめてから、もう一度お試しください。",
           kind: ErrorKind.CONFLICT,

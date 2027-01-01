@@ -30,21 +30,11 @@ function usesDevelopmentAuthorization(): boolean {
 }
 
 /**
- * 同梱している Resolver を返す。
+ * 署名鍵を client へ渡せない値として登録し、環境に応じた Resolver を組み立てる。
  *
- * @remarks
- * 差し替え単位は `SessionResolver` です（[README](./README.md#replacement-points)）。
- *
- * cookie を触る側（`session.ts`）と入口の楽観判定（`optimistic-session.ts`）の両方から使うため、
- * どちらにも寄せずに独立させています。片方へ置くと、もう片方が `next/headers` のような
- * 実行文脈まで一緒に引き込みます。
- *
- * 一度作った Resolver を使い回します。呼ぶたびに作り直すと、Resolver が抱える Discovery と
- * 鍵の取得結果も毎回捨てることになります。
- *
- * @returns 環境に応じて選ばれた Session Resolver
+ * @returns 組み立てた Session Resolver
  */
-export function getSessionResolver(): SessionResolver {
+function createSessionResolver(): SessionResolver {
   const config = getAuthConfig();
 
   taintUniqueValue(
@@ -63,9 +53,28 @@ export function getSessionResolver(): SessionResolver {
     resolveRegistration: fetchInitialRegistrationStatus, // sample:line
   };
 
-  resolver ??= usesDevelopmentAuthorization()
+  return usesDevelopmentAuthorization()
     ? createDevelopmentSessionResolver(deps)
     : createDefaultSessionResolver(deps);
+}
+
+/**
+ * 同梱している Resolver を返す。
+ *
+ * @remarks
+ * 差し替え単位は `SessionResolver` です（[README](./README.md#replacement-points)）。
+ *
+ * cookie を触る側（`session.ts`）と入口の楽観判定（`optimistic-session.ts`）の両方から使うため、
+ * どちらにも寄せずに独立させています。片方へ置くと、もう片方が `next/headers` のような
+ * 実行文脈まで一緒に引き込みます。
+ *
+ * 一度作った Resolver を使い回します。呼ぶたびに作り直すと、Resolver が抱える Discovery と
+ * 鍵の取得結果も毎回捨てることになります。
+ *
+ * @returns 環境に応じて選ばれた Session Resolver
+ */
+export function getSessionResolver(): SessionResolver {
+  resolver ??= createSessionResolver();
 
   return resolver;
 }

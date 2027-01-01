@@ -1,9 +1,11 @@
 "use client";
 
 import { useActionState } from "react";
+import { useFormStatus } from "react-dom";
 
 import { Button } from "@/components/design-system/action/button/button";
 import { UndoIcon } from "@/components/icon";
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { idleActionState } from "@/model/action-state";
 import { hasOpenSubmission } from "@/model/open-submission";
 import { VIEWER_FIELD } from "@/model/viewer";
@@ -17,6 +19,26 @@ export type CartRemovalNoticeProps = {
   /** 戻せる明細 1 件。 */
   removed: RemovedCartLine;
 };
+
+/**
+ * 送信中は押せなくする実行部。`useFormStatus` は form の子でしか状態を読めない。
+ */
+function RestoreSubmit({ name }: { name: string }) {
+  const { pending } = useFormStatus();
+
+  return (
+    <Button
+      aria-disabled={pending}
+      aria-label={`${name} をカートに戻す`}
+      size="sm"
+      type="submit"
+      variant="outline"
+    >
+      <UndoIcon aria-hidden="true" className="size-4" />
+      カートに戻す
+    </Button>
+  );
+}
 
 /**
  * 取り除いた明細を戻せることを伝える表示。
@@ -36,6 +58,7 @@ export function CartRemovalNotice({ removed }: CartRemovalNoticeProps) {
     setCartItemQuantityAction,
     idleActionState(),
   );
+  useRefusedResultRecheck(state);
 
   return (
     <div
@@ -47,15 +70,7 @@ export function CartRemovalNotice({ removed }: CartRemovalNoticeProps) {
         <input name={VIEWER_FIELD} type="hidden" value={removed.viewer} />
         <input name="productId" type="hidden" value={removed.productId} />
         <input name="quantity" type="hidden" value={removed.quantity} />
-        <Button
-          aria-label={`${removed.name} をカートに戻す`}
-          size="sm"
-          type="submit"
-          variant="outline"
-        >
-          <UndoIcon aria-hidden="true" className="size-4" />
-          カートに戻す
-        </Button>
+        <RestoreSubmit name={removed.name} />
       </form>
       <CartActionError
         isOutcomeOpen={hasOpenSubmission(state, removed.viewer, removed.productId)}

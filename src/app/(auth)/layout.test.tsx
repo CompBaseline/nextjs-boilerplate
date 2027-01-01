@@ -9,10 +9,41 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {} }),
 }));
 
+import { PersonalWatch } from "@/components/personal-content";
+import type { DiscardReason } from "@/model/viewer";
+
 import { SITE_NAME } from "../site";
 import AuthLayout from "./layout";
 
+function renderAfterDiscard(reason: DiscardReason) {
+  return render(
+    <PersonalWatch
+      views={{ views: new Map(), reasons: new Set([reason]) }}
+      watcher={{
+        arrive: vi.fn(),
+        leave: vi.fn(),
+        isShown: () => true,
+        reveal: () => true,
+        isConfirmed: () => true,
+        hear: vi.fn(),
+      }}
+    >
+      <AuthLayout>
+        <p>本文</p>
+      </AuthLayout>
+    </PersonalWatch>,
+  );
+}
+
 describe("AuthLayout", () => {
+  it("登録の試行が終わって中身を捨てたら、本文の中で伝える", () => {
+    renderAfterDiscard("lapsed");
+
+    expect(within(screen.getByRole("main")).getByRole("heading")).toHaveTextContent(
+      "ログインの状態が変わりました。",
+    );
+  });
+
   it("外枠へ子要素を入れる", () => {
     render(
       <AuthLayout>

@@ -24,6 +24,8 @@
 
 indeterminate や custom interaction は持ちません。それらが必要な場合だけ `CheckboxClient` を検討します。
 
+hydration の前に変えた checkbox の選択は hydration の後も残り、`onChange` には 1 回だけ届きます。呼び出し元は何もしなくて構いません。
+
 ## Storybook とテスト
 
 Storybook は通常・checked・disabled・invalid を、テストは form 属性・選択操作・a11y を確認します。

@@ -42,6 +42,21 @@ describe("AdminInquiryResults", () => {
     );
   });
 
+  it("途中のページでは、いまの起点を積んで次へ進み、1 段だけ前へ戻る", async () => {
+    listInquiries.mockResolvedValue({ items: ADMIN_INQUIRY_ROWS, nextCursor: "c4" });
+
+    render(await AdminInquiryResults({ location: { cursor: "c3", trail: ["c1", "c2"] } }));
+
+    expect(screen.getByRole("link", { name: "次へ" })).toHaveAttribute(
+      "href",
+      "/admin/inquiries?after=c4&trail=c1&trail=c2&trail=c3",
+    );
+    expect(screen.getByRole("link", { name: "前へ" })).toHaveAttribute(
+      "href",
+      "/admin/inquiries?after=c2&trail=c1",
+    );
+  });
+
   it("続きが無ければ、次へ進むリンクを出さない", async () => {
     render(await AdminInquiryResults({ location: FIRST_PAGE }));
 

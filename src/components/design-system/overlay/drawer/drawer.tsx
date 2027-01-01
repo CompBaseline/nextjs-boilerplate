@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { Drawer as DrawerPrimitive } from "vaul";
 
 import { cn } from "@/components/cn";
+import { usePersonalLayer } from "@/components/personal-layer";
 
 import { useFocusReturn } from "../use-focus-return";
 import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-overlay-history";
@@ -70,7 +71,9 @@ function DrawerTrigger({ ...props }: ComponentProps<typeof DrawerPrimitive.Trigg
  * @see Storybook `Overlay/Drawer`
  */
 function DrawerPortal({ ...props }: ComponentProps<typeof DrawerPrimitive.Portal>) {
-  return <DrawerPrimitive.Portal data-slot="drawer-portal" {...props} />;
+  return (
+    <DrawerPrimitive.Portal container={usePersonalLayer()} data-slot="drawer-portal" {...props} />
+  );
 }
 
 /**

@@ -19,9 +19,13 @@ vi.mock("./admin-nav-entry", () => ({
   ),
 }));
 vi.mock("@/features/cart/ui/shell-slots/shell-slots", () => ({
+  CartClearSlot: () => <span>カートを空にする確認</span>,
   CartHeaderSlot: () => <span>カートの入口</span>,
   CartPanelSlot: () => <aside aria-label="カート">カートの中身</aside>,
 }));
+
+import { PersonalWatch } from "@/components/personal-content";
+import type { DiscardReason } from "@/model/viewer";
 
 import ShopLayout from "./layout";
 
@@ -29,7 +33,41 @@ function renderLayout(children = <p>本文</p>) {
   return render(<ShopLayout>{children}</ShopLayout>);
 }
 
+function renderAfterDiscard(reason: DiscardReason) {
+  return render(
+    <PersonalWatch
+      views={{ views: new Map(), reasons: new Set([reason]) }}
+      watcher={{
+        arrive: vi.fn(),
+        leave: vi.fn(),
+        isShown: () => true,
+        reveal: () => true,
+        isConfirmed: () => true,
+        hear: vi.fn(),
+      }}
+    >
+      <ShopLayout>
+        <p>本文</p>
+      </ShopLayout>
+    </PersonalWatch>,
+  );
+}
+
 describe("ShopLayout", () => {
+  it("見ている人が替わって中身を捨てたら、本文の中で伝え、本文は残す", () => {
+    renderAfterDiscard("changed");
+    const main = within(screen.getByRole("main"));
+
+    expect(main.getByRole("heading")).toHaveTextContent("ログインしている人が変わりました。");
+    expect(main.getByText("本文")).toBeVisible();
+  });
+
+  it("管理への入口だけを捨てたら、伝えない", () => {
+    renderAfterDiscard("lapsed");
+
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+  });
+
   it("利用者向けの外枠へ子要素を入れる", () => {
     renderLayout(<p>テスト用コンテンツ</p>);
 
@@ -67,6 +105,17 @@ describe("ShopLayout", () => {
     renderLayout();
 
     expect(screen.getByRole("complementary", { name: "カート" })).toBeVisible();
+  });
+
+  it("カートを空にする確認を、カートの入口と中身の外に 1 つだけ置く", () => {
+    renderLayout();
+
+    const confirmation = screen.getByText("カートを空にする確認");
+
+    expect(screen.getByRole("banner")).not.toContainElement(confirmation);
+    expect(screen.getByRole("complementary", { name: "カート" })).not.toContainElement(
+      confirmation,
+    );
   });
 
   it("a11y 違反を持たない", async () => {

@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { ReactElement } from "react";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 
 import { AppShell } from "@/components/shell/app-shell/app-shell";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { ErrorKind } from "@/errors/error-kind";
 import { CART } from "@/features/cart/cart.fixture";
 import { CartHeaderAction } from "@/features/cart/ui/header-action/header-action";
 import { CartPanel } from "@/features/cart/ui/panel/panel";
@@ -20,7 +21,9 @@ import {
   PROFILE,
   SUBTOTAL_REFERENCE,
 } from "../checkout.fixture";
-import { OrderStage, placeOrderAnswer } from "../order-stage.fixture";
+import { COUPON_ID_FIELD } from "../form-fields";
+import type { PlaceOrderFormState } from "../form-state";
+import { OrderStage, placeOrderAnswer, refetchedFailure } from "../order-stage.fixture";
 import { usePlaceOrderSubmission } from "./ui/place-order-submission/place-order-submission";
 import { CheckoutConfirmView, type CheckoutConfirmViewProps } from "./view";
 
@@ -59,14 +62,95 @@ function withPageFrame(Story: () => ReactElement) {
   );
 }
 
-/** 確定が止まった後の取り直しを再現する。止まったら、カートを `refetched` に替える。 */
+/** 確定が止まるか拒まれた後の取り直しを再現する。カートと、渡されたときはクーポンの候補も替える。 */
 function RefetchedView({
   refetched,
+  refetchedCoupons,
   ...props
-}: CheckoutConfirmViewProps & { refetched: CheckoutConfirmViewProps["cart"] }) {
-  const { contentChanged } = usePlaceOrderSubmission();
+}: CheckoutConfirmViewProps & {
+  refetched: CheckoutConfirmViewProps["cart"];
+  refetchedCoupons?: CheckoutConfirmViewProps["coupons"];
+}) {
+  const { recheck } = usePlaceOrderSubmission();
 
-  return <CheckoutConfirmView {...props} cart={contentChanged === null ? props.cart : refetched} />;
+  return recheck !== null ? (
+    <CheckoutConfirmView
+      {...props}
+      cart={refetched}
+      coupons={refetchedCoupons === undefined ? props.coupons : refetchedCoupons}
+    />
+  ) : (
+    <CheckoutConfirmView {...props} />
+  );
+}
+
+/** 在庫か価格の変化で、確定が拒まれた結果。実際と同じく、呼ぶたびに別のものを返す。 */
+function refused(): PlaceOrderFormState {
+  return refetchedFailure({
+    formError:
+      "確定するあいだに在庫か価格が変わりました。内容を確かめてから、もう一度お試しください。",
+    kind: ErrorKind.CONFLICT,
+  });
+}
+
+/** 選んだクーポンを理由に、確定が拒まれた結果。 */
+function refusedCoupon(): PlaceOrderFormState {
+  return refetchedFailure({
+    formError:
+      "選んだクーポンを使えなかったため、注文は確定していません。クーポンを選び直してください。",
+    fieldErrors: {
+      [COUPON_ID_FIELD]: ["このクーポンは使えなくなりました。選び直してください。"],
+    },
+    kind: ErrorKind.VALIDATION,
+  });
+}
+
+/** 金額の変わった印が、取り直しで消えたカート。 */
+const SETTLED_PRICE_CART: CheckoutConfirmViewProps["cart"] = {
+  lines: PARTIALLY_ORDERABLE_CART.lines.map((line) =>
+    line.issues.includes("priceIncreased") ? { ...line, issues: [] } : line,
+  ),
+  subtotalAmount: 30_897,
+};
+
+/** 値段の変わっていた明細が、もう一度値上がりしたカート。 */
+const REPRICED_CART: CheckoutConfirmViewProps["cart"] = {
+  ...PARTIALLY_ORDERABLE_CART,
+  lines: PARTIALLY_ORDERABLE_CART.lines.map((line) =>
+    line.issues.includes("priceIncreased") ? { ...line, unitPrice: "259.00" } : line,
+  ),
+};
+
+/** どの明細も在庫が無くなったカート。 */
+const SOLD_OUT_CART: CheckoutConfirmViewProps["cart"] = {
+  lines: ORDERABLE_CART.lines.map((line) => ({ ...line, issues: ["outOfStock"] })),
+  subtotalAmount: 0,
+};
+
+/** 画面に出ている側の「注文を確定する」を押す。 */
+async function pressConfirm(canvasElement: HTMLElement) {
+  const [shown] = within(canvasElement).getAllByRole("button", { name: "注文を確定する" });
+  if (shown === undefined) throw new Error("注文を確定する操作が無い");
+
+  await userEvent.click(shown);
+}
+
+/** 金額の確かめを開いて「はい」を押し、確定が拒まれて確かめが閉じるまで進める。 */
+async function acceptPriceAndGetRefused(canvasElement: HTMLElement) {
+  const page = within(canvasElement.ownerDocument.body);
+
+  await pressConfirm(canvasElement);
+  await userEvent.click(await page.findByRole("button", { name: "はい" }));
+  await within(canvasElement).findAllByText("注文を確定できませんでした");
+  await expect(page.queryByRole("alertdialog")).toBeNull();
+}
+
+/** 先頭のクーポンを選ぶ。 */
+async function chooseFirstCoupon(canvasElement: HTMLElement) {
+  const [, first] = await within(canvasElement).findAllByRole("radio");
+  if (first === undefined) throw new Error("選べるクーポンが無い");
+
+  await userEvent.click(first);
 }
 
 /** 確定を押し、見せた内容との違いで止まったところまで進める。 */
@@ -205,6 +289,121 @@ export const EmptyAfterChange: Story = {
   args: Default.args,
   globals: { viewport: { value: "desktop", isRotated: false } },
   render: (args) => <RefetchedView {...args} refetched={EMPTY_CART} />,
+};
+
+/** 金額を確かめてから確定したが、そのあいだにまた値段が変わって拒まれた状態。確かめは閉じ、理由と違いを画面に出す。 */
+export const RefusedAfterPriceCheck: Story = {
+  args: { ...Default.args, cart: PARTIALLY_ORDERABLE_CART },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  beforeEach: () => {
+    placeOrderAnswer.mockImplementation(() => Promise.resolve(refused()));
+  },
+  play: ({ canvasElement }) => acceptPriceAndGetRefused(canvasElement),
+  render: (args) => <RefetchedView {...args} refetched={REPRICED_CART} />,
+};
+
+/** 金額を確かめてから確定したが、選んだクーポンで拒まれた状態。取り直しで金額の変わった印も消える。 */
+export const CouponRefusedAfterPriceCheck: Story = {
+  args: RefusedAfterPriceCheck.args,
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  beforeEach: () => {
+    placeOrderAnswer.mockImplementation(() => Promise.resolve(refusedCoupon()));
+  },
+  play: async ({ canvasElement }) => {
+    await chooseFirstCoupon(canvasElement);
+    await acceptPriceAndGetRefused(canvasElement);
+  },
+  render: (args) => (
+    <RefetchedView
+      {...args}
+      refetched={SETTLED_PRICE_CART}
+      refetchedCoupons={CART_COUPONS.slice(1)}
+    />
+  ),
+};
+
+/** 確定が拒まれた後の取り直しで、選んでいたクーポンが候補から消えた状態。使わない注文になることを、確定の隣に出す。 */
+export const CouponDropped: Story = {
+  args: Default.args,
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  beforeEach: RefusedAfterPriceCheck.beforeEach,
+  play: async ({ canvasElement }) => {
+    await chooseFirstCoupon(canvasElement);
+    await pressConfirm(canvasElement);
+    await within(canvasElement).findAllByText("選んでいたクーポンは外れました。");
+  },
+  render: (args) => (
+    <RefetchedView
+      {...args}
+      refetched={{
+        ...ORDERABLE_CART,
+        lines: ORDERABLE_CART.lines.slice(1),
+        subtotalAmount: 12_900,
+      }}
+      refetchedCoupons={CART_COUPONS.slice(1)}
+    />
+  ),
+};
+
+/** スマホ幅で、選んでいたクーポンが候補から消えた状態。 */
+export const CouponDroppedOnMobile: Story = {
+  ...CouponDropped,
+  globals: { viewport: { value: "mobile2", isRotated: false } },
+};
+
+/** クーポンが外れた後に、金額の確かめを開いた状態。確かめの中にも、使わない注文になることを出す。 */
+export const PriceCheckAfterCouponDropped: Story = {
+  args: RefusedAfterPriceCheck.args,
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  beforeEach: RefusedAfterPriceCheck.beforeEach,
+  play: async ({ canvasElement }) => {
+    await chooseFirstCoupon(canvasElement);
+    await acceptPriceAndGetRefused(canvasElement);
+    await pressConfirm(canvasElement);
+
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole("alertdialog");
+    await within(dialog).findByText("選んでいたクーポンは外れました。");
+  },
+  render: (args) => (
+    <RefetchedView {...args} refetched={REPRICED_CART} refetchedCoupons={CART_COUPONS.slice(1)} />
+  ),
+};
+
+/** 確定が拒まれた後の取り直しで、買える商品が無くなった状態。もう一度の確定は求めない。 */
+export const NothingToOrderAfterRefusal: Story = {
+  args: Default.args,
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  beforeEach: RefusedAfterPriceCheck.beforeEach,
+  play: async ({ canvasElement }) => {
+    await pressConfirm(canvasElement);
+    await within(canvasElement).findAllByText(/^購入できる商品がありません。/);
+  },
+  render: (args) => <RefetchedView {...args} refetched={SOLD_OUT_CART} />,
+};
+
+/** 前回の結果が分からないまま送り直し、買える商品も無くなった状態。購入履歴を確かめることだけを案内し、違いも並べる。 */
+export const NothingToOrderWhileOutcomeOpen: Story = {
+  args: Default.args,
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  beforeEach: () => {
+    placeOrderAnswer
+      .mockImplementation(() => Promise.resolve(refused()))
+      .mockResolvedValueOnce(
+        failedActionState({
+          formError: "ただいま処理できません。時間をおいてもう一度お試しください。",
+          kind: ErrorKind.UNAVAILABLE,
+        }),
+      );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await pressConfirm(canvasElement);
+    await canvas.findAllByText(/^ただいま処理できません。/);
+    await pressConfirm(canvasElement);
+    await canvas.findAllByText(/もう一度確定することはできません。/);
+  },
+  render: (args) => <RefetchedView {...args} refetched={SOLD_OUT_CART} />,
 };
 
 /** スマホ幅で、多くの明細の値段が変わっていた状態。違いの一覧は帯の中でスクロールする。 */

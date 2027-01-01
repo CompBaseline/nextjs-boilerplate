@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -55,6 +55,18 @@ describe("PurchasePeriodSheet", () => {
 
     expect(screen.getByRole("button", { name: "この期間で見る" })).toBeDisabled();
     expect(screen.getByText(/対象の月を選ぶと絞り込めます/)).toBeVisible();
+  });
+
+  it("足りていないまま閉じて開き直しても、最初の入力に focus が当たる", async () => {
+    renderSheet();
+    await userEvent.click(screen.getByRole("button", { name: /期間で絞り込む/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "月で指定" }));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await screen.findByRole("button", { name: /期間で絞り込む/ }));
+
+    expect(await screen.findByText(/対象の月を選ぶと絞り込めます/)).toBeVisible();
+    expect(screen.getByRole("region", { name: "期間の条件" })).toHaveAttribute("tabindex", "0");
+    await waitFor(() => expect(screen.getAllByRole("radio")[0]).toHaveFocus());
   });
 
   it("全期間のままでは、全期間へ戻す操作を押せない", async () => {
@@ -125,6 +137,20 @@ describe("PurchasePeriodSheet", () => {
 
     expect(replace).toHaveBeenCalledWith("/purchases");
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("絞り込みが効いていれば、区分を全期間に選び直した後も戻せる", async () => {
+    renderSheet({ kind: "recent", days: 30 });
+    await userEvent.click(screen.getByRole("button", { name: /期間: 直近 30 日/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "全期間" }));
+
+    const clear = screen.getByRole("button", { name: "全期間に戻す" });
+
+    expect(clear).toBeEnabled();
+
+    await userEvent.click(clear);
+
+    expect(replace).toHaveBeenCalledWith("/purchases");
   });
 
   it("既に全期間なら、戻す操作はその場で閉じる", async () => {

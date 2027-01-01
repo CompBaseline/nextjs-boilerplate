@@ -61,7 +61,7 @@ from the number, one of them reads as wrong.
 
 ## Fetch Failures
 
-The `/admin` error boundary catches them. There is exactly one boundary directly beneath the layout shell, and which screen failed
+The `/admin` error boundary directly beneath the layout shell catches the ones a screen does not catch itself, and which screen failed
 does not reach it. In production the message body is hidden and no classification reaches the boundary, so the text is generic
 regardless of classification ([0046](../../../adr/0046-error-handling.md)).
 

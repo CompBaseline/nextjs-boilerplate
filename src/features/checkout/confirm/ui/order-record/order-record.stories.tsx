@@ -1,12 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import {
   completedView,
+  OWN_REF,
   openedWith,
+  PREVIOUS_REF,
   recordedActions,
   recordScenes,
   sentView,
   stoppedReply,
+  UNRECORDED_VIEW,
   useSwitchedRecord,
 } from "@/components/recorded-submission.fixture";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
@@ -14,6 +17,7 @@ import { UNCONFIRMED_MESSAGE } from "@/components/use-recorded-submission";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import type { OpenedRecord } from "@/model/submission-record";
+import { neverSettlingAction } from "~catalog/lib/pending-action";
 
 import {
   CART_COUPONS,
@@ -112,6 +116,24 @@ export const PersonChanged: Story = SCENES.personChanged;
 /** 前の購入の結果が分からないのに、別のタブから送ろうとした。 */
 export const SentWhileUnknown: Story = { ...SCENES.sentWhileUnknown, play: press };
 
+/** 前の注文の結果を確かめている。待つあいだ、確定は押せない。 */
+export const Checking: Story = {
+  args: {
+    opened: openedWith(sentView()),
+    actions: recordedActions(() => neverSettlingAction().then(placed), {
+      conflict: PLACE_ORDER_CONFLICT,
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "前の注文の結果を確かめる" }));
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "注文を確定する" })).toBeDisabled(),
+    );
+  },
+};
+
 /** 前の注文を確かめたが、まだ結果が分からない。 */
 export const StillUnknown: Story = {
   args: {
@@ -140,6 +162,37 @@ export const Outdated: Story = { ...SCENES.outdated, play: press };
 
 /** 開いた後に、別の画面で成立していた。スマホ幅。 */
 export const OutdatedOnMobile: Story = { ...SCENES.outdated, globals: MOBILE, play: press };
+
+/** 1 件目の成立を了承して続けると、2 件目の成立で止める。どちらも了承していれば止めない。 */
+const reserveBesideOthers = fn<PlaceOrderActions["reserve"]>(({ known }) => {
+  const marks = known.includes(PREVIOUS_REF) ? [PREVIOUS_REF, "ref-later"] : [PREVIOUS_REF];
+
+  return Promise.resolve(
+    marks.every((mark) => known.includes(mark))
+      ? { status: "reserved", ref: OWN_REF, attempt: "attempt" }
+      : stoppedReply("outdated", { ...UNRECORDED_VIEW, marks }),
+  );
+});
+
+/** 別の画面での成立を知って続けたが、その間にさらに成立していて、もう一度止まった。 */
+export const OutdatedAgain: Story = {
+  args: {
+    actions: {
+      ...recordedActions(placed, { conflict: PLACE_ORDER_CONFLICT }),
+      reserve: reserveBesideOthers,
+    },
+  },
+  play: async (context) => {
+    await press(context);
+    const canvas = within(context.canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "それでも注文する" }));
+    await waitFor(() =>
+      expect(reserveBesideOthers.mock.lastCall?.[0].known).toContain(PREVIOUS_REF),
+    );
+    expect(reserveBesideOthers.mock.lastCall?.[0].known).not.toContain("ref-later");
+    await canvas.findByRole("button", { name: "それでも注文する" });
+  },
+};
 
 /** 前の購入が、別の画面で確かめられて成立していた。 */
 export const AlreadyCompleted: Story = { ...SCENES.alreadyCompleted, play: press };

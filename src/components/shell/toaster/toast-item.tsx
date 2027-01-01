@@ -1,11 +1,12 @@
 "use client";
 
 import type { PointerEvent } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import { ProgressClient } from "@/components/design-system/status/progress-client/progress-client";
 import { XIcon } from "@/components/icon";
+import { usePersonalVisibility } from "@/components/personal-content";
 
 import {
   TOAST_POSITION,
@@ -41,6 +42,24 @@ function swipeDirection(position: ToastPosition): { horizontal: number; vertical
 
 const NO_DRAG = { x: 0, y: 0 };
 
+/** 通知を掴んだポインターと、掴んだ位置。 */
+type Grab = { readonly pointerId: number; readonly x: number; readonly y: number };
+
+/** {@link ToastItem} の props。 */
+export type ToastItemProps = {
+  /** 表示する通知。 */
+  toast: Toast;
+  /** 閉じたときに `id` を渡す callback。自動で閉じた場合も呼ばれる。 */
+  onDismiss: (id: string) => void;
+  /** 通知が積まれている隅。払いのける向きを決める。 */
+  position: ToastPosition;
+  /**
+   * 自動で閉じる計時を止めるか。領域が hover / focus されている間に立つ。
+   * 掴んでいる間、タブが背面にある間、出した側の区画が隠れている間は、この値によらず止まる。
+   */
+  paused: boolean;
+};
+
 /**
  * 残り時間の計測と、払いのけて閉じる操作を持つ通知 1 件。
  *
@@ -50,33 +69,22 @@ const NO_DRAG = { x: 0, y: 0 };
  *
  * @see Storybook `Feedback/Toaster`
  */
-export function ToastItem({
-  toast,
-  onDismiss,
-  position,
-  paused,
-}: {
-  /** 表示する通知。 */
-  toast: Toast;
-  /** 閉じたときに `id` を渡す callback。自動で閉じた場合も呼ばれる。 */
-  onDismiss: (id: string) => void;
-  /** 通知が積まれている隅。払いのける向きを決める。 */
-  position: ToastPosition;
-  /**
-   * 自動で閉じる計時を止めるか。領域が hover / focus されている間に立つ。
-   * 掴んでいる間とタブが背面にある間は、この値によらず止まる。
-   */
-  paused: boolean;
-}) {
+export function ToastItem({ toast, onDismiss, position, paused }: ToastItemProps) {
   const [remaining, setRemaining] = useState(toast.duration ?? 0);
   const [drag, setDrag] = useState(NO_DRAG);
   const remainingRef = useRef(toast.duration ?? 0);
-  const startRef = useRef<{ x: number; y: number } | null>(null);
-  const pausedRef = useRef(paused);
+  const [grab, setGrab] = useState<Grab | null>(null);
+  const isHeld = paused || grab !== null;
+  const heldRef = useRef(isHeld);
+  const { isShown, readIsShown } = usePersonalVisibility();
+
+  if (!isShown && drag !== NO_DRAG) setDrag(NO_DRAG);
+  if (!isShown && grab !== null) setGrab(null);
 
   useEffect(() => {
-    pausedRef.current = paused;
-  }, [paused]);
+    heldRef.current = isHeld;
+  }, [isHeld]);
+
   const dismiss = useCallback(() => onDismiss(toast.id), [onDismiss, toast.id]);
   const runAction = useCallback(() => {
     toast.action?.onClick();
@@ -92,7 +100,7 @@ export function ToastItem({
       const now = Date.now();
       const elapsed = now - measuredAt;
       measuredAt = now;
-      if (document.hidden || pausedRef.current || startRef.current !== null) return;
+      if (document.hidden || !readIsShown() || heldRef.current) return;
       remainingRef.current = Math.max(0, remainingRef.current - elapsed);
       setRemaining(remainingRef.current);
       if (remainingRef.current === 0) {
@@ -101,40 +109,60 @@ export function ToastItem({
       }
     }, TOAST_TICK_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [onDismiss, toast.duration, toast.id]);
+  }, [onDismiss, readIsShown, toast.duration, toast.id]);
 
   const handlePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    startRef.current = { x: event.clientX, y: event.clientY };
+    const next = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    setGrab((current) =>
+      current !== null && current.pointerId !== next.pointerId ? current : next,
+    );
   }, []);
 
-  const handlePointerMove = useCallback(
-    (event: PointerEvent<HTMLDivElement>) => {
-      const start = startRef.current;
-      if (start === null) return;
-      const { horizontal } = swipeDirection(position);
-      setDrag({
-        x: horizontal === 0 ? 0 : event.clientX - start.x,
-        y: event.clientY - start.y,
-      });
-    },
-    [position],
-  );
+  const dismissSwiped = useEffectEvent(dismiss);
 
-  const handlePointerUp = useCallback(() => {
-    if (startRef.current === null) return;
-    startRef.current = null;
+  useEffect(() => {
+    if (grab === null) return;
     const { horizontal, vertical } = swipeDirection(position);
-    const swipedAway =
-      (horizontal !== 0 && drag.x * horizontal >= TOAST_SWIPE_THRESHOLD_PX) ||
-      drag.y * vertical >= TOAST_SWIPE_THRESHOLD_PX;
+    const listening = new AbortController();
+    const options = { capture: true, signal: listening.signal };
+    let moved = NO_DRAG;
 
-    if (swipedAway) {
-      onDismiss(toast.id);
-      return;
-    }
-    setDrag(NO_DRAG);
-  }, [drag.x, drag.y, onDismiss, position, toast.id]);
+    /**
+     * 掴んだポインターの移動に、通知を付いて行かせる。
+     *
+     * @param event - ポインターの移動
+     */
+    const follow = (event: globalThis.PointerEvent) => {
+      if (event.pointerId !== grab.pointerId) return;
+      moved = {
+        x: horizontal === 0 ? 0 : event.clientX - grab.x,
+        y: event.clientY - grab.y,
+      };
+      setDrag(moved);
+    };
+    /**
+     * 掴みを解き、払いのけていれば閉じ、そうでなければ元の位置へ戻す。
+     *
+     * @param event - ポインターが離れたか、取り消されたこと
+     */
+    const release = (event: globalThis.PointerEvent) => {
+      if (event.pointerId !== grab.pointerId) return;
+      setGrab(null);
+      const swipedAway =
+        (horizontal !== 0 && moved.x * horizontal >= TOAST_SWIPE_THRESHOLD_PX) ||
+        moved.y * vertical >= TOAST_SWIPE_THRESHOLD_PX;
+
+      if (swipedAway) dismissSwiped();
+      else setDrag(NO_DRAG);
+    };
+
+    // 通知の外で離したことも受け取るため、window で聞く。
+    window.addEventListener("pointermove", follow, options);
+    window.addEventListener("pointerup", release, options);
+    window.addEventListener("pointercancel", release, options);
+    return () => listening.abort();
+  }, [grab, position]);
 
   const dragging = drag.x !== 0 || drag.y !== 0;
 
@@ -143,10 +171,7 @@ export function ToastItem({
     <div
       className="pointer-events-auto touch-none rounded-lg bg-background shadow-lg"
       data-slot="toast"
-      onPointerCancel={handlePointerUp}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
       style={dragging ? { transform: `translate(${drag.x}px, ${drag.y}px)` } : undefined}
     >
       <Alert

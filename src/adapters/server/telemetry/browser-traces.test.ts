@@ -1,4 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { passThroughOrigin, watchFetch } from "../../../../vitest.setup.msw";
 
 const mocks = vi.hoisted(() => ({
   warn: vi.fn(),
@@ -34,6 +38,35 @@ function stubFetch(status: number): ReturnType<typeof vi.fn<typeof fetch>> {
   return fetchImpl;
 }
 
+/** 要求を受け取るだけで、応答しない本物の collector を立てる。 */
+async function startSilentCollector() {
+  const received = Promise.withResolvers<void>();
+  const disconnected = Promise.withResolvers<void>();
+  const server = createServer((_request, response) => {
+    response.once("close", disconnected.resolve);
+    received.resolve();
+  }).listen(0, "127.0.0.1");
+
+  onTestFinished(async () => {
+    const closed = once(server, "close");
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  });
+  await once(server, "listening");
+
+  const address = server.address();
+
+  if (address === null || typeof address === "string") {
+    throw new Error("TCP の待ち受けになっていません");
+  }
+
+  const origin = `http://127.0.0.1:${address.port}`;
+  passThroughOrigin(origin);
+
+  return { disconnected: disconnected.promise, origin, received: received.promise };
+}
+
 function sentBody(fetchImpl: ReturnType<typeof vi.fn<typeof fetch>>): unknown {
   const body = fetchImpl.mock.calls[0]?.[1]?.body;
 
@@ -50,6 +83,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -295,6 +329,31 @@ describe("forwardTraceExport", () => {
       "exception.type": "TypeError",
       "exception.message": "TypeError: fetch failed",
     });
+  });
+
+  it("collector が 3 秒のうちに応答しなければ、送信を打ち切って記録し、呼び出し元へ投げ直さない", async () => {
+    const collector = await startSilentCollector();
+    mocks.getObservabilityConfig.mockReturnValue({
+      tracesEnabled: true,
+      otlpEndpoint: collector.origin,
+      serviceName: "Boilerplate Web",
+    });
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    const fetchImpl = watchFetch();
+
+    const forwarded = forwardTraceExport(JSON.parse(exportOf()));
+    await Promise.race([collector.received, forwarded]);
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(3_000);
+    expect(fetchImpl.mock.calls[0]?.[1]?.signal).toBe(deadline.signal);
+    deadline.abort(new DOMException("期限", "TimeoutError"));
+
+    await expect(forwarded).resolves.toBeUndefined();
+    await collector.disconnected;
+    expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
+      "ブラウザの span を collector へ渡せませんでした",
+      { "exception.type": "TimeoutError", "exception.message": "TimeoutError: 期限" },
+    );
   });
 
   it("Error ではない値が投げられても投げ直さない", async () => {

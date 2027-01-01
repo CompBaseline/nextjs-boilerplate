@@ -45,7 +45,12 @@ vi.mock("@/adapters/server/api/users", () => ({
 
 import { registerAction, updateProfileAction, withdrawAction } from "./actions";
 import { MYPAGE_PATH } from "./facade/paths/paths";
-import { PROFILE_TARGET, type ProfileFormState, type WithdrawFormState } from "./form-state";
+import {
+  PROFILE_TARGET,
+  type ProfileFormState,
+  WITHDRAW_TARGET,
+  type WithdrawFormState,
+} from "./form-state";
 import { RETURN_URL_FIELD } from "./onboarding/form-names";
 
 const PROFILE = {
@@ -348,6 +353,18 @@ describe("registerAction", () => {
     expect(registerUser).not.toHaveBeenCalled();
   });
 
+  it("封をした人といまの人が違えば、送らずに、照らし合わないときと同じ文と、ログインの理由で断られた印を返す", async () => {
+    checkHeld.mockResolvedValue({ kind: "person-mismatch" });
+
+    expect(await registerAction(registrationFormDataOf())).toMatchObject({
+      status: "error",
+      formError: "登録の要求を受け取れませんでした。画面を開き直してください。",
+      kind: undefined,
+      viewerRefused: true,
+    });
+    expect(registerUser).not.toHaveBeenCalled();
+  });
+
   it("封の期限が過ぎていても、登録済みと確認できれば先へ進める", async () => {
     checkHeld.mockResolvedValue({ kind: "expired" });
     findRegistrationForAttempt.mockResolvedValue("registered");
@@ -420,6 +437,7 @@ describe("registerAction", () => {
       kind: ErrorKind.UNAVAILABLE,
       cause: createAppError(ErrorKind.PERMISSION_DENIED),
       formError: "この操作を実行する権限がありません。",
+      viewerRefused: true,
     },
     {
       name: "結果の分からない失敗の後に照会が分類の無い失敗になったら",
@@ -429,7 +447,7 @@ describe("registerAction", () => {
     },
   ])(
     "$name、照会の失敗の文言を、結果の分からない失敗として伝える",
-    async ({ kind, cause, formError }) => {
+    async ({ kind, cause, formError, viewerRefused }) => {
       registerUser.mockImplementation(attempting(createAppError(kind), "sent", "refused"));
       findRegistrationForAttempt.mockResolvedValueOnce("eligible").mockRejectedValueOnce(cause);
 
@@ -437,12 +455,24 @@ describe("registerAction", () => {
         status: "error",
         kind: ErrorKind.UNAVAILABLE,
         formError,
+        viewerRefused,
       });
       expect(redirect).not.toHaveBeenCalled();
       expect(registerUser).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledOnce();
     },
   );
+
+  it("登録を送る前の照会が権限の不足で断られたら、分類は付けずに、ログインの理由で断られた印を返す", async () => {
+    findRegistrationForAttempt.mockRejectedValue(createAppError(ErrorKind.PERMISSION_DENIED));
+
+    await expect(registerAction(registrationFormDataOf())).resolves.toMatchObject({
+      status: "error",
+      kind: undefined,
+      viewerRefused: true,
+    });
+    expect(registerUser).not.toHaveBeenCalled();
+  });
 
   it.each([
     {
@@ -618,7 +648,7 @@ describe("withdrawAction", () => {
   // ----- 正常系 -----
   it("退会を実行する", async () => {
     await expect(withdrawAction(IDLE_WITHDRAW, withdrawForm())).rejects.toThrow("NEXT_REDIRECT:/");
-    expect(withdrawMe).toHaveBeenCalledExactlyOnceWith(SCREEN_PERSON);
+    expect(withdrawMe).toHaveBeenCalledExactlyOnceWith(SCREEN_PERSON, expect.any(Function));
   });
 
   it("成立したら留まる先が無いのでトップへ送る", async () => {
@@ -681,5 +711,29 @@ describe("withdrawAction", () => {
     await withdrawAction(IDLE_WITHDRAW, withdrawForm());
 
     expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: "応答の無い送信", reports: ["sent"] as const, isOpen: true },
+    { label: "断られた送信", reports: ["sent", "refused"] as const, isOpen: false },
+    { label: "送る前に止まった送信", reports: [] as const, isOpen: false },
+  ])("$labelを、結果が分からないものとして返すか: $isOpen", async ({ reports, isOpen }) => {
+    withdrawMe.mockImplementation(attempting(createAppError(ErrorKind.UNAVAILABLE), ...reports));
+
+    const state = await withdrawAction(IDLE_WITHDRAW, withdrawForm());
+
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, WITHDRAW_TARGET)).toBe(isOpen);
+  });
+
+  it("結果の分からない退会が残っていれば、次の送信が断られても残す", async () => {
+    withdrawMe
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE), "sent"))
+      .mockImplementationOnce(attempting(createAppError(ErrorKind.CONFLICT), "sent", "refused"));
+
+    const open = await withdrawAction(IDLE_WITHDRAW, withdrawForm());
+    const state = await withdrawAction(open, withdrawForm());
+
+    expect(state).toMatchObject({ status: "error", kind: ErrorKind.CONFLICT });
+    expect(hasOpenSubmission(state, SCREEN_PERSON.reference, WITHDRAW_TARGET)).toBe(true);
   });
 });

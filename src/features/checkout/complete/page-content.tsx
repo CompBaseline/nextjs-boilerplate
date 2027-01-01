@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 
 import { readReferenceAmount } from "@/adapters/server/api/exchange-rates";
 import { getMyPurchase } from "@/adapters/server/api/purchases";
@@ -16,6 +17,8 @@ import { CheckoutCompleteView } from "./view";
 export type CheckoutCompletePageContentProps = {
   /** route が受け取った検索条件。どの購入を見せるかがここに載る。 */
   searchParams: RawSearchParams;
+  /** 画面の見出し。購入を取り直せたときだけ描く。 */
+  heading: ReactNode;
 };
 
 /**
@@ -50,7 +53,7 @@ async function loadPurchase(purchaseCode: string): Promise<Purchase> {
  */
 export const CheckoutCompletePageContent = withScreenSpan(
   "features/checkout/complete/page-content",
-  async ({ searchParams }: CheckoutCompletePageContentProps) => {
+  async ({ heading, searchParams }: CheckoutCompletePageContentProps) => {
     const purchaseCode = readPurchaseCode(searchParams);
 
     if (purchaseCode === null) {
@@ -60,11 +63,14 @@ export const CheckoutCompletePageContent = withScreenSpan(
     const purchase = await loadPurchase(purchaseCode);
 
     return (
-      <CheckoutCompleteView
-        notice={await readCompletionNotice(searchParams, purchaseCode)}
-        purchase={purchase}
-        reference={await readReferenceAmount(purchase.totalAmount)}
-      />
+      <>
+        {heading}
+        <CheckoutCompleteView
+          notice={await readCompletionNotice(searchParams, purchaseCode)}
+          purchase={purchase}
+          reference={await readReferenceAmount(purchase.totalAmount)}
+        />
+      </>
     );
   },
 );

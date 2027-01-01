@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { BUTTON_VARIANT } from "@/components/design-system/action/button/button.definition";
 import {
@@ -41,8 +41,13 @@ const FIX_CART_LABEL = "カートを修正する";
  * @remarks
  * **カートへ入れたときと違う金額で請求されることを、確定してから知らせるわけにいきません。**
  * 確かめるのは画面だけです。Server Action は確かめを経たかを見ず、見せた内容がいまのカートと同じかを
- * 見ます。見せた内容との違いか、送信の記録で止まったら閉じ、理由は背後の画面に出します。ほかの失敗は確かめの中に
- * 出し、閉じてあれば背後の画面に出します。
+ * 見ます。画面を取り直す失敗と、送信の記録で止まったときは閉じ、理由は背後の画面に出します。取り直すと
+ * 金額の変わった印が消え、確かめたことの根拠が残らないためです。ほかの失敗は確かめの中に出し、閉じて
+ * あれば背後の画面に出します。
+ *
+ * **開いている間に買う中身が変わったら、何がきっかけでも閉じます。** 確かめたのは、開いたときの中身だけです。
+ *
+ * 前の注文の結果を確かめているあいだは開かせません。押せない理由になる案内が、確かめの背後に隠れるためです。
  *
  * 鍵も送信の状態も `../place-order-state` が 1 つだけ持ちます。確かめは閉じると木ごと外れるため、
  * ここでは持ちません。
@@ -57,27 +62,45 @@ const FIX_CART_LABEL = "カートを修正する";
  * 残すと戻る操作が 1 回空回りします。
  */
 export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfirmProps) {
-  const { formAction, idempotencyKey, couponId, shownLines, priceCheckOpen, setPriceCheckOpen } =
-    usePlaceOrderState();
-  const { contentChanged } = usePlaceOrderSubmission();
+  const {
+    formAction,
+    idempotencyKey,
+    couponId,
+    shownLines,
+    isChecking,
+    priceCheckOpen,
+    setPriceCheckOpen,
+  } = usePlaceOrderState();
+  const { recheck } = usePlaceOrderSubmission();
   const { halted } = useSubmissionRecord();
-  const stop = contentChanged ?? halted;
+  const stop = recheck ?? halted;
   const [open, setOpen] = useState(false);
   const [stoppedBy, setStoppedBy] = useState<object | null>(stop);
   const [closedByStop, setClosedByStop] = useState(false);
+  const [checkedLines, setCheckedLines] = useState(shownLines);
+  const opener = useRef<HTMLButtonElement>(null);
+  const latestStop = useRef(stop);
+  const stopAtClose = useRef(stop);
   const changeOpen = useCallback((next: boolean) => {
+    stopAtClose.current = latestStop.current;
     setOpen(next);
     setClosedByStop(false);
   }, []);
   const handFocusToChanges = useCallback(
     (event: Event) => {
-      if (closedByStop) {
-        event.preventDefault();
-        setClosedByStop(false);
-      }
+      // 閉じ終えるまでに、失敗が届くか、開いたボタンごと外れると、focus はもう移した先に在る。
+      const hasMoved = opener.current === null || latestStop.current !== stopAtClose.current;
+      const handedOver = hasMoved && document.activeElement !== document.body;
+
+      if (closedByStop || handedOver) event.preventDefault();
+      setClosedByStop(false);
     },
     [closedByStop],
   );
+
+  useLayoutEffect(() => {
+    latestStop.current = stop;
+  }, [stop]);
 
   useEffect(() => {
     if (!open) return;
@@ -96,11 +119,16 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
     }
   }
 
+  if (checkedLines !== shownLines) {
+    setCheckedLines(shownLines);
+    setOpen(false);
+  }
+
   return (
     <div className="flex flex-col gap-2">
       <AlertDialog onOpenChange={changeOpen} open={open}>
         <AlertDialogTrigger asChild>
-          <Button className="w-full" disabled={!orderable} type="button">
+          <Button className="w-full" disabled={!orderable || isChecking} ref={opener} type="button">
             {OPEN_LABEL}
           </Button>
         </AlertDialogTrigger>
@@ -135,7 +163,7 @@ export function PriceChangeConfirm({ orderable, changedNames }: PriceChangeConfi
           </form>
         </AlertDialogContent>
       </AlertDialog>
-      {open || priceCheckOpen || closedByStop ? null : <PlaceOrderError />}
+      {open || priceCheckOpen || closedByStop ? null : <PlaceOrderError opener={opener} />}
     </div>
   );
 }

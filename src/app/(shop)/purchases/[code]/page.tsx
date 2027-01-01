@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { PurchaseDetailPageContent } from "@/features/purchases/detail/page-content";
 import { PurchaseDetailSkeleton } from "@/features/purchases/detail/ui/skeleton/skeleton";
@@ -37,12 +36,11 @@ async function PurchaseDetailContent({ params }: { params: Promise<{ code: strin
  * @remarks
  * 見出しを置きません（`docs/spec/route/shop/purchases/[code]/page.screen.md#headings`）。
  */
-export default function PurchaseDetailPage({ params }: { params: Promise<{ code: string }> }) {
-  return (
-    <ContentContainer className="py-8">
-      <Suspense fallback={<PurchaseDetailSkeleton />}>
-        <PurchaseDetailContent params={params} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const PurchaseDetailPage = personalPage({
+  viewedAs: "person",
+  heading: null,
+  fallback: <PurchaseDetailSkeleton />,
+  content: PurchaseDetailContent,
+});
+
+export default PurchaseDetailPage;

@@ -1,11 +1,23 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/reports" }));
+
+// 渡した `replace` は DOM に出ない。本物の Link を包み、受け取った値だけを属性に写す。
+vi.mock("next/link", async (importOriginal) => {
+  const { default: Link } = await importOriginal<typeof import("next/link")>();
+
+  return {
+    default: (props: ComponentProps<typeof Link>) => (
+      <Link {...props} data-replace={props.replace === true} />
+    ),
+  };
+});
 
 import { AdminShell } from "./admin-shell";
 import { ADMIN_SHELL_MAIN_ID, type AdminShellNavGroup } from "./admin-shell.definition";
@@ -58,6 +70,34 @@ describe("AdminShell", () => {
     expect(screen.getByRole("link", { name: "レポート一覧" })).toBeInTheDocument();
   });
 
+  it("脇の一覧の導線は、履歴を積んで移る", () => {
+    renderShell();
+
+    expect(screen.getByRole("link", { name: "レポート一覧" })).toHaveAttribute(
+      "data-replace",
+      "false",
+    );
+  });
+
+  it("狭い画面のメニューにも渡された導線を並べ、履歴を置き換えて移る", async () => {
+    renderShell();
+
+    await userEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
+
+    const link = within(await screen.findByRole("dialog", { name: "メニュー" })).getByRole("link", {
+      name: "レポート一覧",
+    });
+
+    expect(link).toHaveAttribute("href", "/admin/reports");
+    expect(link).toHaveAttribute("data-replace", "true");
+  });
+
+  it("管理の系統を外枠で名乗る", () => {
+    const { container } = renderShell();
+
+    expect(container.firstElementChild).toHaveAttribute("data-surface", "admin");
+  });
+
   it("header の右へ渡された要素を出す", () => {
     renderShell({ headerActions: <button type="button">ユーザー画面へ</button> });
 
@@ -67,13 +107,17 @@ describe("AdminShell", () => {
   it("脇の一覧の下端へ渡された要素を出す", () => {
     renderShell({ navFooter: <p>ログイン中</p> });
 
-    expect(screen.getByText("ログイン中")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "管理メニュー" });
+
+    expect(nav.nextElementSibling).toHaveTextContent("ログイン中");
   });
 
   it("下端へ何も渡さなければその区画を作らない", () => {
     renderShell();
 
-    expect(screen.queryByText("ログイン中")).not.toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "管理メニュー" });
+
+    expect(nav.nextElementSibling).toBeNull();
   });
 
   it("本文の先頭へ渡された階層を出す", () => {
@@ -92,9 +136,24 @@ describe("AdminShell", () => {
   });
 
   it("階層へ何も渡さなければその区画を作らない", () => {
-    renderShell();
+    const { container } = renderShell();
 
-    expect(screen.queryByText("一覧 > 新規作成")).not.toBeInTheDocument();
+    expect(container.querySelector('[data-slot="content-container"]')).toBeNull();
+  });
+
+  it("脇の一覧と header の中身を、別々に囲む。器と本文は囲まない", () => {
+    const { container } = renderShell({
+      enclose: (content) => <div data-testid="enclosed">{content}</div>,
+    });
+    const enclosed = screen.getAllByTestId("enclosed");
+
+    expect(enclosed.map(({ parentElement }) => parentElement?.tagName)).toEqual([
+      "ASIDE",
+      "HEADER",
+    ]);
+    expect(container.querySelector("aside")?.children).toHaveLength(1);
+    expect(container.querySelector("header")?.children).toHaveLength(1);
+    expect(screen.getByText("本文").closest('[data-testid="enclosed"]')).toBeNull();
   });
 
   it("main へ class 名を渡せる", () => {

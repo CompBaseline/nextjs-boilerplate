@@ -1,5 +1,5 @@
 import { compareText } from "@/model/compare-text";
-import type { SubmissionStop, SubmissionView } from "@/model/submission-record";
+import type { RecordContent, SubmissionStop, SubmissionView } from "@/model/submission-record";
 
 const HOUR_MS = 3_600_000;
 /** 同じキーで送り直してよい時間。接続先がキーを覚えている 24 時間より短くする。 */
@@ -10,9 +10,6 @@ export const RECORD_LIFETIME_MS = 30 * 24 * HOUR_MS;
 const REPLACED_LIMIT = 8;
 /** 「見えていた成立」として記録に入れる、照合値の長さ。 */
 const SHORT_REF_LENGTH = 8;
-
-/** 送信の内容。項目の名前と値の組。 */
-export type RecordContent = readonly (readonly [name: string, value: string])[];
 
 type RecordBase = {
   /** キーの照合値。 */
@@ -85,7 +82,12 @@ export type RecordedContent = Pick<SentRecord, "content" | "target">;
 type Stopped = { readonly stop: SubmissionStop; readonly change: RecordChange };
 
 /** 1 段目の結果。 */
-export type Reservation = Stopped | { readonly stop: null; readonly change: RecordChange };
+export type Reservation =
+  | Stopped
+  | {
+      readonly stop: null;
+      readonly change: RecordChange & { readonly add: readonly [SentRecord] };
+    };
 
 /** 2 段目を送ってよいかの判断。 */
 export type Clearance = Stopped | { readonly stop: null; readonly record: SentRecord };
@@ -107,7 +109,7 @@ const NO_CHANGE: RecordChange = { add: [], remove: [] };
  * @param record - 記録
  * @returns 時刻（ミリ秒）
  */
-export function expiresAt(record: SubmissionRecord): number {
+export function expiresAt(record: Pick<SubmissionRecord, "at">): number {
   return record.at + RECORD_LIFETIME_MS;
 }
 
@@ -145,6 +147,22 @@ export function viewOf(
     target: sent.target,
     marks,
   };
+}
+
+/**
+ * 結果の分からない操作を送り直すときに使う記録を選ぶ。
+ *
+ * @param records - 1 つの操作の記録
+ * @param viewer - 読む人と時刻
+ * @param ref - 送り直す操作
+ * @returns 最初に送った回の記録。残っていなければ null
+ */
+export function sentOf(
+  records: readonly SubmissionRecord[],
+  viewer: Viewer,
+  ref: string,
+): SentRecord | null {
+  return read(records, viewer).sent.find((record) => record.ref === ref) ?? null;
 }
 
 /**

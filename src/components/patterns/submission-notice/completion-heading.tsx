@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 
+import { usePersonalVisibility } from "@/components/personal-content";
 import type { SubmissionCompletion } from "@/components/use-recorded-submission";
 import { whenShown } from "@/components/when-shown";
 
@@ -20,16 +21,20 @@ export type CompletionHeadingProps = {
  */
 export function CompletionHeading({ children, completion }: CompletionHeadingProps) {
   const heading = useRef<HTMLSpanElement>(null);
+  const reported = useRef<SubmissionCompletion | null>(null);
+  const { isShown, readIsShown } = usePersonalVisibility();
 
   useEffect(() => {
-    if (completion === null || heading.current === null) return;
+    if (!isShown || completion === null || heading.current === null) return;
+    if (reported.current === completion) return;
 
-    return whenShown(
-      heading.current,
-      completion.path ?? window.location.pathname,
-      completion.onShown,
-    );
-  }, [completion]);
+    return whenShown(heading.current, completion.path ?? window.location.pathname, () => {
+      if (!readIsShown()) return;
+
+      reported.current = completion;
+      completion.onShown();
+    });
+  }, [completion, isShown, readIsShown]);
 
   return <span ref={heading}>{children}</span>;
 }

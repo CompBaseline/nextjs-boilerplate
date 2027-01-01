@@ -70,6 +70,11 @@ cluster may read it too (practice specific to the cluster lives only in this SKI
    - When the owner types a lead name or a `委任` text (the /compact arguments included), or an answer is revised, update the record at once. A new name without `委任` ends
      the old delegation.
    - After a /compact, read the record again instead of repeating steps 3 to 5.
+   - **When a window starts again and the record already exists** (the machine restarted, or the conversation was
+     cleared), read it before step 3. The line the owner typed this time replaces the lead's name and the `委任` text in it;
+     without a `委任` on that line there is no delegation, whatever the record says. Check the worktree, the branch, the head
+     and the PR with git and gh, and add to the line of step 3 whether they match the record, what you wait for and what you
+     do next. Go on with the recorded assignment when the lead confirms it.
 6. The lead's overrides take precedence over this skill. When you notice a conflict, tell the lead.
 7. Do not touch git in the owner's main checkout.
 

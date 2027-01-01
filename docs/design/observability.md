@@ -98,7 +98,7 @@ Neither endpoint requires authentication, so `readJsonBody` in `adapters/server/
 
 The limits are set per endpoint. The report endpoint allows **16 KB** (worked back from the size of the largest report the contract allows, serialized as UTF-8 JSON), and the trace endpoint **128 KB** (a size that fits the browser-side `maxExportBatchSize: 32`) and up to **4** `resourceSpans`. The browser-side truncation (`MAX_ERROR_*_LENGTH`, `MAX_EXPORT_BATCH_SIZE`) is a **copy** to keep traffic down, not the receiving side's basis.
 
-The trace endpoint additionally owns two things. **Overwriting `service.name`** — passing the self-declared name through would let anyone write spans into the trace of any service, so it is aligned to the `OBS_SERVICE_NAME` the server knows. **Not surfacing failures in the response** — the collector being down is not a relay failure, and rethrowing would turn an observability-platform problem into a 500 from an unauthenticated endpoint. It emits one `warn` log line and returns 204.
+The trace endpoint additionally owns two things. **Overwriting `service.name`** — passing the self-declared name through would let anyone write spans into the trace of any service, so it is aligned to the `OBS_SERVICE_NAME` the server knows. **Not surfacing failures in the response** — the collector being down is not a relay failure, and rethrowing would turn an observability-platform problem into a 500 from an unauthenticated endpoint. It emits one `warn` log line and returns 204. A send that gets no answer within 3 seconds is cut off and handled the same way.
 
 Rate limiting and global circuit breaking are not here. Those are the responsibility of the edge / WAF ([ADR 0043](../adr/0043-bff-abuse-protection-boundary.md)).
 

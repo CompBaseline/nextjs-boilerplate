@@ -69,6 +69,7 @@ export const ProductCard = withPartSpan(
                 <AddToCartButton
                   placement="list"
                   productId={item.id}
+                  productName={item.name}
                   stockQuantity={item.quantity}
                 />
               </div>

@@ -7,6 +7,7 @@ import { SubmissionNotice } from "@/components/patterns/submission-notice/submis
 import { SubmissionRecordProvider } from "@/components/use-recorded-submission";
 import type { OpenedRecord } from "@/model/submission-record";
 
+import { COUPON_NEW_HEADING_ID } from "../../focus-target";
 import type { IssueCouponActions } from "../../form-state";
 import { ISSUE_WORDS } from "../../submission-words";
 
@@ -39,7 +40,7 @@ export function IssueRecord({ operation, opened, actions, target, children }: Is
       target={target}
     >
       <div className="flex flex-col gap-6">
-        <SubmissionNotice words={ISSUE_WORDS} />
+        <SubmissionNotice headingId={COUPON_NEW_HEADING_ID} words={ISSUE_WORDS} />
         {children}
       </div>
     </SubmissionRecordProvider>

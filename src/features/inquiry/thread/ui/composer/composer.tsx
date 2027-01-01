@@ -1,14 +1,13 @@
 "use client";
 
-import { type ChangeEvent, type KeyboardEvent, useCallback } from "react";
+import { type ChangeEvent, type KeyboardEvent, useCallback, useId } from "react";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
 import { Button } from "@/components/design-system/action/button/button";
 import { Label } from "@/components/design-system/form/label/label";
 import { Textarea } from "@/components/design-system/form/textarea/textarea";
-import type { HeldFill } from "@/components/held-desk";
 import { useEmptyGuard } from "@/components/use-empty-guard";
 import type { HeldFormProps } from "@/components/use-held-submission";
-import { useHeldText } from "@/components/use-held-text";
+import type { HeldText } from "@/components/use-held-text";
 import { INQUIRY_BODY_FIELD } from "../../../form-names";
 import { EMPTY_BODY_MESSAGE, type InquiryMessageActionState } from "../../../form-state";
 
@@ -20,8 +19,8 @@ export type InquiryComposerProps = {
   state: InquiryMessageActionState;
   /** 送る前に分かった、本文の誤り。無ければ null。 */
   bodyError: string | null;
-  /** 欄に入れる中身。別の値になったら入れる。 */
-  fill: HeldFill | null;
+  /** 欄に見せる本文と、それを残す操作。 */
+  body: HeldText;
   /** 欄の復元を止め、focus を受ける props。 */
   formProps: HeldFormProps;
   /** いま送っても、ほかの送信を扱っていて捨てるかを答える。捨てる送信の本文は、欄に残さない。 */
@@ -45,13 +44,11 @@ const SENDING_LABEL = "送信中";
 /** 変換を確定する打鍵に Safari が付ける keyCode。`isComposing` が立たないため、これで見分ける。 */
 const IME_PROCESS_KEY_CODE = 229;
 
-const LOCKED_ID = `${INQUIRY_BODY_FIELD}-locked`;
-
 const LOCKED_MESSAGE =
   "前回の送信の結果が分かるまで、本文は書き換えられません。同じ本文でもう一度送信してください。";
 
 /**
- * 送信欄。書きかけはここが持ち、成立したときだけ片付ける。
+ * 送信欄。書きかけは、囲む側が持つ。
  *
  * @remarks
  * **送信中と、結果が定まらないあいだは本文を書き換えさせません。** 受け取る側は同じ鍵の再送に初回の
@@ -63,14 +60,16 @@ export function InquiryComposer({
   action,
   state,
   bodyError,
-  fill,
+  body: { text: shown, keep, keepSent },
   formProps,
   ignoresSend,
   pending,
   isBlocked,
   outcomeOpen,
 }: InquiryComposerProps) {
-  const { text: shown, keep, keepSent } = useHeldText(fill, INQUIRY_BODY_FIELD);
+  const bodyId = useId();
+  const lockedId = useId();
+  const errorId = useId();
   const send = useCallback(
     async (formData: FormData) => {
       if (ignoresSend()) return;
@@ -93,10 +92,7 @@ export function InquiryComposer({
   const refusal = emptyError ?? bodyError;
   const bodyErrors = refusal === null ? serverBodyErrors : [refusal];
   const submitLabel = pending ? SENDING_LABEL : SUBMIT_LABEL;
-  const describedBy = [
-    outcomeOpen ? LOCKED_ID : null,
-    bodyErrors.length === 0 ? null : `${INQUIRY_BODY_FIELD}-error`,
-  ]
+  const describedBy = [outcomeOpen ? lockedId : null, bodyErrors.length === 0 ? null : errorId]
     .filter((id) => id !== null)
     .join(" ");
 
@@ -133,14 +129,14 @@ export function InquiryComposer({
       className="flex flex-col gap-2 outline-hidden"
       onSubmit={refuseEmpty}
     >
-      <Label className="sr-only" htmlFor={INQUIRY_BODY_FIELD}>
+      <Label className="sr-only" htmlFor={bodyId}>
         {LABEL}
       </Label>
       <Textarea
         aria-describedby={describedBy === "" ? undefined : describedBy}
         aria-invalid={bodyErrors.length === 0 ? undefined : true}
         aria-required
-        id={INQUIRY_BODY_FIELD}
+        id={bodyId}
         maxLength={INQUIRY_BODY_MAX_LENGTH}
         name={INQUIRY_BODY_FIELD}
         onChange={keepDraft}
@@ -152,13 +148,13 @@ export function InquiryComposer({
       />
 
       {outcomeOpen ? (
-        <p className="text-muted-foreground text-sm" id={LOCKED_ID}>
+        <p className="text-muted-foreground text-sm" id={lockedId}>
           {LOCKED_MESSAGE}
         </p>
       ) : null}
 
       {bodyErrors.length === 0 ? null : (
-        <p className="text-sm text-destructive" id={`${INQUIRY_BODY_FIELD}-error`}>
+        <p className="text-sm text-destructive" id={errorId}>
           {bodyErrors.join(" ")}
         </p>
       )}

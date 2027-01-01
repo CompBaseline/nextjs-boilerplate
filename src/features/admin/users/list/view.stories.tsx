@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import Link from "next/link";
-import { userEvent, within } from "storybook/test";
+import { type ComponentType, Fragment, type ReactNode } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
+import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-error-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 import { AdminShell } from "@/components/shell/admin-shell/admin-shell";
 import type { AdminShellNavGroup } from "@/components/shell/admin-shell/admin-shell.definition";
@@ -11,6 +13,7 @@ import {
   PageHeaderDescription,
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
+import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { toPageLinks } from "../../page-window";
@@ -21,6 +24,7 @@ import { ADMIN_USER_ROWS, LONG_NAME_USER_ROW, WITHDRAWN_USER_ROWS } from "./list
 import { toUserListHref, USER_SCOPE } from "./query";
 import type { AdminUserRow } from "./row";
 import { WithdrawableUserList } from "./ui/withdrawable-list/withdrawable-list";
+import { UserWithdrawal, useUserWithdrawal } from "./ui/withdrawal/withdrawal";
 import { AdminUserListView } from "./view";
 
 const NAV_GROUPS: readonly AdminShellNavGroup[] = [
@@ -31,6 +35,9 @@ const NAV_GROUPS: readonly AdminShellNavGroup[] = [
 
 /** canvas では送らない。押した先で何も起きないことを、待ち続けない形で示す。 */
 const idle = () => Promise.resolve(idleActionState<{ readonly name: string }>());
+
+/** story では再取得の中身を持たない。押せることだけを見せる。 */
+const noop = () => {};
 
 /** 退会が成立した状態を作る。 */
 const succeeding = (name: string) => () =>
@@ -73,31 +80,59 @@ function withPageFrame(Story: () => React.ReactElement) {
   );
 }
 
-/** 一覧本体を組み立てる。story ごとに差し替えるのは行・ページ位置・送信先の 3 つだけ。 */
+/** 境界が、一覧の代わりに出す失敗。 */
+function ListFailure() {
+  return (
+    <ApiErrorAlert
+      error={{
+        kind: "server",
+        message: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
+        requestId: "2741564515",
+        retryable: true,
+      }}
+      onRetry={noop}
+      title="利用者の一覧を表示できませんでした"
+    />
+  );
+}
+
+/** 退会の結果が届いたら、一覧の取得が失敗した状態に替わる。 */
+function ListUntilAnswered({ children }: { children: ReactNode }) {
+  const { answer } = useUserWithdrawal();
+
+  return answer.result.status === "idle" ? children : <ListFailure />;
+}
+
+/** 一覧本体を組み立てる。story ごとに差し替えるのは、行・ページ位置・送信先と、一覧の囲み。 */
 function list({
   items = ADMIN_USER_ROWS,
   page = 1,
   pageCount = 4,
   withdrawAction = idle,
+  Frame = Fragment,
 }: {
   items?: readonly AdminUserRow[];
   page?: number;
   pageCount?: number;
   withdrawAction?: WithdrawUserAction;
+  Frame?: ComponentType<{ children: ReactNode }>;
 } = {}) {
   return (
-    <WithdrawableUserList
-      items={items}
-      pagination={
-        <OffsetPagination
-          label="利用者一覧のページ送り"
-          links={toPageLinks(page, pageCount, (target) =>
-            toUserListHref({ scope: USER_SCOPE.ALL, page: target }),
-          )}
+    <UserWithdrawal place={String(page)} withdrawAction={withdrawAction}>
+      <Frame>
+        <WithdrawableUserList
+          items={items}
+          pagination={
+            <OffsetPagination
+              label="利用者一覧のページ送り"
+              links={toPageLinks(page, pageCount, (target) =>
+                toUserListHref({ scope: USER_SCOPE.ALL, page: target }),
+              )}
+            />
+          }
         />
-      }
-      withdrawAction={withdrawAction}
-    />
+      </Frame>
+    </UserWithdrawal>
   );
 }
 
@@ -200,6 +235,42 @@ export const SinglePage: Story = {
 export const Empty: Story = {
   args: { scope: USER_SCOPE.WITHDRAWN, children: list({ items: [], pageCount: 1 }) },
   globals: { viewport: { value: "desktop", isRotated: false } },
+};
+
+/** 取得に失敗した状態。一覧の場所だけが失敗に替わり、見出しと絞り込みは残る。 */
+export const FetchError: Story = {
+  args: { children: <ListFailure /> },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+};
+
+/** 退会は成立し、その後の一覧の取得に失敗した状態。成立と、表示できなかった物を別々に伝える。 */
+export const WithdrawnThenFetchError: Story = {
+  args: {
+    children: list({ Frame: ListUntilAnswered, withdrawAction: succeeding("山田 太郎") }),
+  },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await openWithdrawDialog(canvasElement, "山田 太郎");
+    await submitWithdraw();
+    const canvas = within(canvasElement);
+    await canvas.findByText(/関連データの処理や一覧への反映/);
+    await canvas.findByText("利用者の一覧を表示できませんでした");
+    await waitFor(() => expect(canvas.getByRole("region", { name: "利用者一覧" })).toHaveFocus());
+  },
+};
+
+/** 退会が拒まれ、その後の一覧の取得にも失敗した状態。2 つの失敗を、それぞれの見出しで分ける。 */
+export const ConflictedThenFetchError: Story = {
+  args: { children: list({ Frame: ListUntilAnswered, withdrawAction: rejecting }) },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await openWithdrawDialog(canvasElement, "山田 太郎");
+    await submitWithdraw();
+    const canvas = within(canvasElement);
+    await canvas.findByText("山田 太郎 を退会させられませんでした");
+    await canvas.findByText("利用者の一覧を表示できませんでした");
+    await waitFor(() => expect(canvas.getByRole("region", { name: "利用者一覧" })).toHaveFocus());
+  },
 };
 
 /** 行ごとの操作を開いた状態。有効な利用者には退会だけが並ぶ。 */

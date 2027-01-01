@@ -52,16 +52,16 @@ describe("boundaryFeedback", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it("ほかの失敗では、その境界を描き直す", () => {
+  it("ほかの失敗では、渡された口をそのまま走らせる", () => {
     isUnrecognizedActionError.mockReturnValue(false);
-    const reset = vi.fn();
+    const retry = vi.fn();
 
-    const { error, onRetry } = boundaryFeedback(new Error("取得に失敗"), reset);
+    const { error, onRetry } = boundaryFeedback(new Error("取得に失敗"), retry);
 
     onRetry();
 
     expect(error.kind).toBe("server");
-    expect(reset).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   // ----- 異常系 -----

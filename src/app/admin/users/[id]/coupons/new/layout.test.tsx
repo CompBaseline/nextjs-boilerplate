@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
 
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { openedWith, sentView } from "@/components/recorded-submission.fixture";
 
 const readView = vi.hoisted(() => vi.fn());
 vi.mock("@/adapters/server/submission-record/submission-record", () => ({ readView }));
+// 区画は、要求の cookie を読む。
+vi.mock("@/app/personal-area", () => ({
+  PersonalArea: ({ viewedAs, children }: PersonalAreaProps) => (
+    <div data-testid={`personal-${viewedAs}`}>{children}</div>
+  ),
+}));
 vi.mock("./issue-actions", () => ({ issueActionsFor: (id: string) => ({ id }) }));
 
+import type { PersonalAreaProps } from "@/app/personal-area";
 import { COUPON_ISSUE } from "@/app/recorded-submission";
 
 import AdminUserCouponNewLayout from "./layout";
@@ -36,6 +43,14 @@ describe("AdminUserCouponNewLayout", () => {
     expect(readView).toHaveBeenCalledWith(COUPON_ISSUE);
     expect(screen.getByRole("heading", { level: 1, name: "クーポンの発行" })).toBeVisible();
     expect(screen.getByText("画面の中身")).toBeVisible();
+  });
+
+  it("記録と画面の中身を、管理者の中身として囲み、見出しは外に残す", async () => {
+    await renderLayout();
+    const area = within(screen.getByTestId("personal-admin"));
+
+    expect(area.getByText("画面の中身")).toBeVisible();
+    expect(area.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
   });
 
   it("結果の分からない発行があれば、画面の中身の上に案内を出す", async () => {

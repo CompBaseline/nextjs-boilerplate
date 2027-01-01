@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
-import { useFormStatus } from "react-dom";
+import type { RefObject } from "react";
 
 import { Button } from "@/components/design-system/action/button/button";
 import {
@@ -15,6 +14,8 @@ import {
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import { SubmissionNotice } from "@/components/patterns/submission-notice/submission-notice";
+import { useConfirmationDialog } from "@/components/use-confirmation-dialog";
+import { ViewerField } from "@/components/viewer-boundary";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { submissionFailureTitle } from "@/model/submission-title";
 
@@ -27,8 +28,14 @@ import { ISSUE_WORDS } from "../../submission-words";
 export type IssueConfirmDialogProps = {
   /** 確認を開いているか。 */
   open: boolean;
-  /** 確認を閉じる操作が選ばれたことを伝える。 */
-  onDismiss: () => void;
+  /** 応答待ちか。待つ間は、画面を離れるとき以外は確認を閉じさせない。 */
+  pending: boolean;
+  /** 確認を開く操作。開いたときに focus があった要素へ戻せなければ、閉じたときにここへ移す。 */
+  openerRef: RefObject<HTMLButtonElement | null>;
+  /** 送信を始めさせないか。前の発行の返事を待つ間に真にする。 */
+  disabled: boolean;
+  /** 確認が閉じたことを伝える。画面を離れて閉じたなら、引数が真になる。 */
+  onDismiss: (isForced?: boolean) => void;
   /** 発行を送る。受給者・内容・冪等キー・確認の合図を載せた値を受ける。 */
   formAction: (formData: FormData) => void;
   /** 受給者。名前を見出しに出し、識別子を hidden で載せる。 */
@@ -43,12 +50,10 @@ export type IssueConfirmDialogProps = {
   outcomeOpen: boolean;
 };
 
-/** 送信中は押せない、発行の送信ボタン。 */
-function IssueSubmit() {
-  const { pending } = useFormStatus();
-
+/** 確認の中で、発行を送るボタン。 */
+function IssueSubmit({ disabled, pending }: { disabled: boolean; pending: boolean }) {
   return (
-    <Button pending={pending} pendingLabel="発行しています…" type="submit">
+    <Button disabled={disabled} pending={pending} pendingLabel="発行しています…" type="submit">
       発行する
     </Button>
   );
@@ -65,20 +70,28 @@ function IssueSubmit() {
  */
 export function IssueConfirmDialog({
   confirmation,
+  disabled,
   failures,
   formAction,
   idempotencyKey,
   onDismiss,
   open,
+  openerRef,
   outcomeOpen,
+  pending,
   recipient,
 }: IssueConfirmDialogProps) {
-  const close = useCallback(() => onDismiss(), [onDismiss]);
+  const { failureRef, onCloseAutoFocus, onOpenAutoFocus, onOpenChange } = useConfirmationDialog({
+    onDismiss,
+    openerRef,
+    pending,
+  });
 
   return (
-    <AlertDialog onOpenChange={close} open={open}>
-      <AlertDialogContent>
+    <AlertDialog onOpenChange={onOpenChange} open={open}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
         <form action={formAction} className="grid gap-4">
+          <ViewerField />
           <input name={ISSUE_FORM_NAMES.userId} type="hidden" value={recipient.id} />
           {confirmation.fields.map(([name, value]) => (
             <input key={name} name={name} type="hidden" value={value} />
@@ -102,19 +115,25 @@ export function IssueConfirmDialog({
             ))}
           </dl>
           {failures.length === 0 ? null : (
-            <Alert variant="destructive">
-              <AlertTitle>{submissionFailureTitle(outcomeOpen, "発行できませんでした")}</AlertTitle>
-              <AlertDescription>
-                {failures.map((failure) => (
-                  <p key={failure}>{failure}</p>
-                ))}
-              </AlertDescription>
-            </Alert>
+            <div className="outline-hidden" ref={failureRef} tabIndex={-1}>
+              <Alert variant="destructive">
+                <AlertTitle>
+                  {submissionFailureTitle(outcomeOpen, "発行できませんでした")}
+                </AlertTitle>
+                <AlertDescription>
+                  {failures.map((failure) => (
+                    <p key={failure}>{failure}</p>
+                  ))}
+                </AlertDescription>
+              </Alert>
+            </div>
           )}
           <SubmissionNotice inDialog onDismiss={onDismiss} words={ISSUE_WORDS} />
           <AlertDialogFooter>
-            <AlertDialogCancel type="button">やめる</AlertDialogCancel>
-            <IssueSubmit />
+            <AlertDialogCancel disabled={pending} type="button">
+              やめる
+            </AlertDialogCancel>
+            <IssueSubmit disabled={disabled} pending={pending} />
           </AlertDialogFooter>
         </form>
       </AlertDialogContent>

@@ -1,10 +1,11 @@
 import type { ActionState } from "@/model/action-state";
+import type { ConflictMeaning } from "@/model/idempotency-key";
 
 /**
  * 配布を停止した結果。
  *
  * @remarks
- * 成功値に対象のコードを持ちます。結果は一覧の上に 1 つだけ出すため、どの行に対する結果かを
+ * 成功値に対象のコードを持ちます。結果は行から離れた一覧の上に出すため、どの行に対する結果かを
  * 文言へ織り込む必要があります。
  */
 export type SuspendCampaignState = ActionState<{ readonly code: string }>;
@@ -25,5 +26,12 @@ export type SuspendCampaignAction = (
 export const SUSPEND_TARGET_LOST_MESSAGE =
   "対象のキャンペーンが判りません。画面を開き直してください。";
 
+/** 結果が分からないまま送り直して 409 で断られたときの文言。どちらの理由かは見分けられない。コードの後ろに続ける。 */
+export const SUSPEND_RESEND_CONFLICT_MESSAGE =
+  "の前回の停止がまだ処理中か、すでに停止されています。";
+
 /** 既に停止されていて拒まれたときの文言。コードの後ろに続ける。 */
-export const SUSPEND_CONFLICT_MESSAGE = "すでに停止されています。一覧を最新の状態に更新しました。";
+export const SUSPEND_CONFLICT_MESSAGE = "すでに停止されています。";
+
+/** 停止の 409 の読み方。停止済みと、同じキーの停止が処理中であることの両方に充てられる。 */
+export const SUSPEND_CONFLICT: ConflictMeaning = "in-progress-on-resend";

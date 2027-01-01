@@ -380,10 +380,48 @@ describe("reserveIssueAction", () => {
     expect(verifySession).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["違えば", OTHER_PERSON.reference],
+    ["読めなければ", ""],
+  ])("入力を描いたときの人が、記録を開いた人と%s、記録を始めずに止める", async (_, author) => {
+    const form = issueForm();
+    form.set(VIEWER_FIELD, author);
+
+    expect(await reserveIssueAction(USER_ID, SCREEN, form)).toEqual({
+      status: "stopped",
+      stop: "person-changed",
+      view: null,
+    });
+    expect(await reserveIssueAction(USER_ID, SCREEN, issueForm())).toMatchObject({
+      status: "reserved",
+    });
+  });
+
   it("画面の前提を読めなければ、記録せずに止める", async () => {
     expect(await reserveIssueAction(USER_ID, JSON.parse("{}"), issueForm())).toMatchObject({
       stop: "record-missing",
     });
+  });
+
+  it("結果の分からない発行を押し直しても、記録が消えていれば送らずに止める", async () => {
+    await leaveOpen();
+    forgetRecords();
+    issueCoupon.mockClear();
+
+    expect(
+      await recordedReply(
+        {
+          reserve: reserveIssueAction.bind(null, USER_ID),
+          send: sendIssueAction.bind(null, USER_ID),
+        },
+        issueForm(),
+        { isResend: true },
+      ),
+    ).toMatchObject({
+      status: "stopped",
+      stop: "record-missing",
+    });
+    expect(issueCoupon).not.toHaveBeenCalled();
   });
 
   it("前の発行の結果が分からないあいだは、新しい発行を記録しない", async () => {
@@ -525,15 +563,59 @@ describe("sendIssueAction", () => {
     expect(issueCoupon).not.toHaveBeenCalled();
   });
 
-  it("記録した後に管理者でなくなっていれば、送らずに拒む", async () => {
+  it("記録した後に管理者でなくなっていれば、送らずに拒み、記録を片付ける", async () => {
     const beforeSend = () => {
       verifySession.mockResolvedValue(USER_SESSION);
     };
 
     expect(await reply(issueForm(), beforeSend)).toMatchObject({
       status: "failed",
+      state: { formError: getDefaultErrorMeta(ErrorKind.PERMISSION_DENIED).message },
+      settled: true,
+      view: null,
+    });
+    expect(await readView(COUPON_ISSUE)).toMatchObject({ view: { state: "none" } });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("結果の分からない発行を押し直したとき、記録した後に管理者でなくなっていれば、片付けた印を付けずに拒む", async () => {
+    await leaveOpen();
+    issueCoupon.mockClear();
+    const replied = await recordedReply(
+      {
+        reserve: reserveIssueAction.bind(null, USER_ID),
+        send: sendIssueAction.bind(null, USER_ID),
+      },
+      issueForm(),
+      {
+        beforeSend: () => {
+          verifySession.mockResolvedValue(USER_SESSION);
+        },
+        isResend: true,
+      },
+    );
+
+    expect(replied).toMatchObject({
+      status: "failed",
       state: { kind: ErrorKind.PERMISSION_DENIED },
       view: null,
+    });
+    expect(replied).not.toHaveProperty("settled");
+    expect(await readView(COUPON_ISSUE)).toMatchObject({ view: { state: "sent" } });
+    expect(issueCoupon).not.toHaveBeenCalled();
+  });
+
+  it("記録した後に管理者でなくなり、記録も無くなっていれば、理由だけを返して止める", async () => {
+    const beforeSend = () => {
+      verifySession.mockResolvedValue(USER_SESSION);
+      forgetRecords();
+    };
+
+    expect(await reply(issueForm(), beforeSend)).toEqual({
+      status: "stopped",
+      stop: "record-missing",
+      view: null,
+      viewerRefused: true,
     });
     expect(issueCoupon).not.toHaveBeenCalled();
   });
@@ -765,6 +847,19 @@ describe("sendIssueAction", () => {
     });
   });
 
+  it("対象を絞って 404 で拒まれ、読み直しが権限の理由で拒まれたら、どちらが失われたか判らない文言に、ログインの理由の印を付けて返す", async () => {
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.NOT_FOUND), "sent", "refused"),
+    );
+    getManagedUser.mockRejectedValue(createAppError(ErrorKind.PERMISSION_DENIED));
+
+    expect(await issue(issueForm(CATEGORY_SCOPE))).toMatchObject({
+      kind: ErrorKind.NOT_FOUND,
+      formError: ISSUE_TARGET_UNKNOWN_MESSAGE,
+      viewerRefused: true,
+    });
+  });
+
   it("404・409・422 以外の分類で拒まれたら、宛先を読み直さずに分類の既定の文言を返す", async () => {
     issueCoupon.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
@@ -882,8 +977,11 @@ describe("endIssueAction", () => {
     const ref = await leaveOpen();
     verifySession.mockResolvedValue(USER_SESSION);
 
-    expect(await endIssueAction(USER_ID, SCREEN.person, [ref])).toMatchObject({
+    expect(await endIssueAction(USER_ID, SCREEN.person, [ref])).toEqual({
+      status: "stopped",
       stop: "record-missing",
+      view: null,
+      viewerRefused: true,
     });
 
     verifySession.mockResolvedValue(ADMIN_SESSION);

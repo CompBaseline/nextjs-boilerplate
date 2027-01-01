@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   passThroughOrigin,
   serveJson,
+  serveJsonBy,
   serveNoResponseOnce,
   serveStatus,
   serveWrite,
@@ -67,6 +68,29 @@ describe("serveJson", () => {
 
     await expect(fetch(`${origin}/items`, { method: "POST" })).rejects.toThrow();
     expect(requests).toEqual([]);
+  });
+});
+
+describe("serveJsonBy", () => {
+  // ----- 正常系 -----
+  it("届いた要求ごとに作った本文を、JSON の応答として返す", async () => {
+    serveJsonBy(`${API}/items`, ({ url }) => ({ page: new URL(url).searchParams.get("page") }));
+
+    const first = await fetch(`${API}/items?page=1`);
+    const second = await fetch(`${API}/items?page=2`);
+
+    expect(await first.json()).toEqual({ page: "1" });
+    expect(await second.json()).toEqual({ page: "2" });
+  });
+
+  // ----- 異常系 -----
+  it("GET 以外の要求は受けず、本物の宛先が居ても届かせない", async () => {
+    const origin = await startServer();
+    const answer = vi.fn(() => ({}));
+    serveJsonBy(`${origin}/items`, answer);
+
+    await expect(fetch(`${origin}/items`, { method: "POST" })).rejects.toThrow();
+    expect(answer).not.toHaveBeenCalled();
   });
 });
 

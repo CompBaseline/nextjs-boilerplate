@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 
+import { isComposingKey } from "@/components/composing-key";
 import { SearchIcon, XIcon } from "@/components/icon";
 
 import {
@@ -197,7 +198,7 @@ export function SearchFieldClient({
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === "Enter") {
+      if (event.key === "Enter" && !isComposingKey(event)) {
         commitValue();
       }
     },
@@ -211,7 +212,6 @@ export function SearchFieldClient({
       </InputGroupAddon>
       <InputGroupInput
         aria-label={label}
-        data-slot="search-field-input"
         onChange={handleChange}
         onKeyDown={commit === SEARCH_FIELD_COMMIT.SUBMIT ? handleKeyDown : undefined}
         placeholder={placeholder}

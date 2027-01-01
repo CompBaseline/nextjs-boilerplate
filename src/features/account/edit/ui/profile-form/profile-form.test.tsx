@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Activity } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { ToastProvider } from "@/components/shell/toaster/toaster";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -35,6 +37,51 @@ const LABELS = [
   "建物名・部屋番号",
 ] as const;
 
+/** 登録済みの住所とは別の候補。補完が当たれば、欄の値が変わる。 */
+const OTHER_ADDRESS = { prefecture: "神奈川県", city: "横浜市西区", town: "みなとみらい" } as const;
+
+/** さらに別の候補。続けて引いたとき、どちらの応答が入ったかを見分ける。 */
+const ANOTHER_ADDRESS = { prefecture: "宮城県", city: "仙台市青葉区", town: "中央" } as const;
+
+/** 返していない保存の応答を返す操作。 */
+const heldSaves: (() => void)[] = [];
+
+/**
+ * 保存の応答を、返す操作を呼ぶまで待たせる。
+ *
+ * @returns 応答を返す操作
+ */
+function holdSave(): () => void {
+  let answer = () => {};
+
+  updateProfileAction.mockReturnValue(
+    new Promise((resolve) => {
+      answer = () => resolve(succeededActionState(undefined));
+    }),
+  );
+  heldSaves.push(() => answer());
+
+  return () => answer();
+}
+
+/**
+ * 住所の応答を 1 回だけ、返す操作を呼ぶまで待たせる。
+ *
+ * @param candidate - 返す候補
+ * @returns 応答を返す操作
+ */
+function holdAddress(candidate: typeof OTHER_ADDRESS | typeof ANOTHER_ADDRESS): () => void {
+  let answer = () => {};
+
+  fetchAddresses.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = () => resolve({ ...ADDRESS_LOOKUP, candidates: [candidate] });
+    }),
+  );
+
+  return () => answer();
+}
+
 function renderForm() {
   return render(
     <ToastProvider>
@@ -49,7 +96,31 @@ beforeEach(() => {
   updateProfileAction.mockReset().mockResolvedValue(succeededActionState(undefined));
 });
 
+// 応答の無い保存が残ると、後のケースの送信まで待たされる。途中で落ちても返す。
+afterEach(async () => {
+  await act(async () => {
+    for (const answer of heldSaves.splice(0)) {
+      answer();
+    }
+  });
+});
+
 describe("ProfileForm", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    updateProfileAction.mockResolvedValue(REFUSED_FOR_VIEWER);
+    render(
+      <ToastProvider>
+        <ProfileForm prefectures={PREFECTURES} profile={PROFILE} />
+      </ToastProvider>,
+      { wrapper },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "保存する" }));
+
+    await waitFor(() => expect(countRefusals()).toBe(1));
+  });
+
   it("プロフィールの 9 項目を表示する", () => {
     renderForm();
 
@@ -73,12 +144,14 @@ describe("ProfileForm", () => {
     }
   });
 
-  it("受け取った都道府県を選択肢にする", () => {
+  it("受け取った都道府県のすべてと、未選択を表す項目を選択肢にする", () => {
     renderForm();
 
-    expect(within(screen.getByLabelText("都道府県")).getAllByRole("option")).toHaveLength(
-      PREFECTURES.length,
-    );
+    expect(
+      within(screen.getByLabelText("都道府県"))
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["選択してください", ...PREFECTURES.map(({ name }) => name)]);
   });
 
   it("都道府県を検索つきの client island にせず、native の選択にする", () => {
@@ -143,6 +216,24 @@ describe("ProfileForm", () => {
     expect(await screen.findByText("プロフィールを保存しました")).toBeVisible();
   });
 
+  it("残されていた画面へ戻っても、同じ保存は 1 度だけ伝える", async () => {
+    const draw = (mode: "visible" | "hidden") => (
+      <ToastProvider>
+        <Activity mode={mode}>
+          <ProfileForm prefectures={PREFECTURES} profile={PROFILE} />
+        </Activity>
+      </ToastProvider>
+    );
+    const { rerender } = render(draw("visible"), { wrapper: ScreenPersonBoundary });
+    await userEvent.click(screen.getByRole("button", { name: "保存する" }));
+    expect(await screen.findAllByText("プロフィールを保存しました")).toHaveLength(1);
+
+    rerender(draw("hidden"));
+    rerender(draw("visible"));
+
+    expect(screen.getAllByText("プロフィールを保存しました")).toHaveLength(1);
+  });
+
   it("失敗したときは見出しと理由を表示する", async () => {
     const user = userEvent.setup();
 
@@ -173,15 +264,108 @@ describe("ProfileForm", () => {
     expect(updateProfileAction.mock.calls[1]?.[1].get("prefecture")).toBe("宮城県");
   });
 
+  it("送信した時点で取得中の補完を打ち切り、送った内容のあとに値を変えない", async () => {
+    const user = userEvent.setup();
+    const answerAddress = holdAddress(OTHER_ADDRESS);
+    const answerSave = holdSave();
+
+    renderForm();
+    await user.click(screen.getByRole("button", { name: "住所を検索" }));
+    await user.click(screen.getByRole("button", { name: "保存する" }));
+    await screen.findByRole("button", { name: "保存しています…" });
+    await act(async () => answerAddress());
+
+    expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
+
+    await act(async () => answerSave());
+
+    expect(updateProfileAction.mock.calls[0]?.[1].get("city")).toBe(PROFILE.city);
+    expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
+  });
+
+  it("郵便番号の欄から焦点が外れた直後に送っても、送った内容のあとに値を変えない", async () => {
+    fetchAddresses.mockResolvedValue({ ...ADDRESS_LOOKUP, candidates: [OTHER_ADDRESS] });
+    renderForm();
+
+    await act(async () => {
+      fireEvent.blur(screen.getByLabelText("郵便番号"));
+      fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+    });
+    await screen.findByText("プロフィールを保存しました");
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+    expect(updateProfileAction.mock.calls[0]?.[1].get("city")).toBe(PROFILE.city);
+    expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
+  });
+
+  it("作り直したフォームに、前の取得の応答を入れない", async () => {
+    const answerAddress = holdAddress(OTHER_ADDRESS);
+    const draw = (key: string) => (
+      <ToastProvider>
+        <ProfileForm key={key} prefectures={PREFECTURES} profile={PROFILE} />
+      </ToastProvider>
+    );
+    const { rerender } = render(draw("前"), { wrapper: ScreenPersonBoundary });
+    await userEvent.click(screen.getByRole("button", { name: "住所を検索" }));
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+
+    rerender(draw("後"));
+    await act(async () => answerAddress());
+
+    expect(screen.getByLabelText("都道府県")).toHaveValue(PROFILE.prefecture);
+    expect(screen.getByLabelText("市区町村")).toHaveValue(PROFILE.city);
+    expect(screen.queryByText(/郵便番号から住所を補完しました。/)).not.toBeInTheDocument();
+  });
+
+  it("郵便番号の欄から検索を直接押しても、欄を離れたときの 1 回だけで住所が入る", async () => {
+    const user = userEvent.setup();
+    const answerAddress = holdAddress(OTHER_ADDRESS);
+
+    renderForm();
+    const search = screen.getByRole("button", { name: "住所を検索" });
+    await user.click(screen.getByLabelText("郵便番号"));
+    await user.pointer({ keys: "[MouseLeft>]", target: search });
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+    expect(search).toHaveAttribute("aria-disabled", "true");
+
+    await user.pointer({ keys: "[/MouseLeft]", target: search });
+    await act(async () => answerAddress());
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("市区町村")).toHaveValue(OTHER_ADDRESS.city);
+    expect(screen.getByText(/郵便番号から住所を補完しました。/)).toBeInTheDocument();
+  });
+
+  it("検索を押し終える前に住所が届いても引き直さず、押し直したときだけ引き直す", async () => {
+    const user = userEvent.setup();
+    const answerFirst = holdAddress(OTHER_ADDRESS);
+    const answerSecond = holdAddress(ANOTHER_ADDRESS);
+
+    renderForm();
+    const search = screen.getByRole("button", { name: "住所を検索" });
+    await user.click(screen.getByLabelText("郵便番号"));
+    await user.pointer({ keys: "[MouseLeft>]", target: search });
+    await act(async () => answerFirst());
+
+    expect(screen.getByLabelText("市区町村")).toHaveValue(OTHER_ADDRESS.city);
+
+    await user.pointer({ keys: "[/MouseLeft]", target: search });
+
+    expect(fetchAddresses).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("市区町村")).toHaveValue(OTHER_ADDRESS.city);
+
+    await user.click(search);
+    await act(async () => answerSecond());
+
+    expect(fetchAddresses).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("市区町村")).toHaveValue(ANOTHER_ADDRESS.city);
+  });
+
   it("送信中は押せなくなり、進行中であることを文言で示す", async () => {
     const user = userEvent.setup();
-    let settle: (() => void) | undefined;
-
-    updateProfileAction.mockReturnValue(
-      new Promise((resolve) => {
-        settle = () => resolve(succeededActionState(undefined));
-      }),
-    );
+    const answerSave = holdSave();
 
     renderForm();
     await user.click(screen.getByRole("button", { name: "保存する" }));
@@ -191,7 +375,7 @@ describe("ProfileForm", () => {
     expect(pending).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("button", { name: "保存する" })).not.toBeInTheDocument();
 
-    settle?.();
+    await act(async () => answerSave());
     expect(await screen.findByRole("button", { name: "保存する" })).not.toHaveAttribute(
       "aria-disabled",
     );

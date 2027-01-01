@@ -2,6 +2,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -21,6 +22,44 @@ const STEPS = [
   },
   { id: "confirm", title: "確認", content: <p>この内容で申請します。</p> },
 ] satisfies WizardSteps;
+
+const LONG_STEPS = [
+  STEPS[0],
+  STEPS[1],
+  { id: "attachments", title: "添付", content: <p>添付の中身</p> },
+  STEPS[2],
+] satisfies WizardSteps;
+
+/** {@link LONG_STEPS} の申請内容と添付の間に、段階を 1 つ足す。 */
+function withExtra(overrides: { blocked?: boolean } = {}): WizardSteps {
+  const extra = {
+    id: "extra",
+    title: "追加",
+    content: <input aria-label="追加の内容" name="extra" />,
+    ...overrides,
+  };
+
+  return [LONG_STEPS[0], LONG_STEPS[1], extra, LONG_STEPS[2], LONG_STEPS[3]];
+}
+
+/** 隠したり戻したりできる画面に、入力の枠と、その外の操作を置く。 */
+function ActivityFixture({
+  mode,
+  ...props
+}: {
+  mode: "hidden" | "visible";
+  startIndex?: number;
+  steps: WizardSteps;
+}) {
+  return (
+    <>
+      <button type="button">外の操作</button>
+      <Activity mode={mode}>
+        <WizardFixture {...props} />
+      </Activity>
+    </>
+  );
+}
 
 function WizardFixture({
   steps = STEPS,
@@ -355,6 +394,145 @@ describe("WizardForm", () => {
     expect(screen.getByRole("group", { name: "申請者" })).toBeVisible();
   });
 
+  it("始める段階が並びの外なら、先頭から始める", () => {
+    render(<WizardFixture startIndex={STEPS.length} />);
+
+    expect(screen.getByRole("group", { name: "申請者" })).toBeVisible();
+    expect(screen.getAllByRole("listitem").map((item) => item.getAttribute("data-state"))).toEqual([
+      "current",
+      "upcoming",
+      "upcoming",
+    ]);
+  });
+
+  it("現在地より後ろに段階が足されたら、そこを終えるまで先へ行けず、終えると前に終えた先へ直接行ける", async () => {
+    const { rerender } = render(<WizardFixture steps={LONG_STEPS} />);
+
+    await next();
+    await next();
+    await next();
+    await userEvent.click(screen.getByRole("button", { name: "申請内容" }));
+    rerender(<WizardFixture steps={withExtra({ blocked: true })} />);
+
+    expect(screen.queryByRole("button", { name: "添付" })).not.toBeInTheDocument();
+
+    await next();
+
+    expect(screen.getByRole("group", { name: "追加" })).toBeVisible();
+    expect(screen.getByLabelText("追加の内容")).toBeVisible();
+    expect(screen.getByRole("listitem", { current: "step" })).not.toHaveTextContent("完了");
+    expect(screen.getByRole("button", { name: "次へ" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "添付" })).not.toBeInTheDocument();
+
+    rerender(<WizardFixture steps={withExtra()} />);
+    await next();
+    await userEvent.click(screen.getByRole("button", { name: "確認" }));
+
+    expect(screen.getByRole("group", { name: "確認" })).toBeVisible();
+  });
+
+  it("現在地より前に段階が足されたら、足された段階へ戻して focus を移し、送信の操作を出さない", async () => {
+    const { rerender } = render(<WizardFixture startIndex={3} steps={LONG_STEPS} />);
+
+    expect(screen.getByRole("button", { name: "申請する" })).toBeInTheDocument();
+
+    rerender(<WizardFixture startIndex={3} steps={withExtra()} />);
+
+    expect(screen.getByRole("group", { name: "追加" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "申請する" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").map((item) => item.getAttribute("data-state"))).toEqual([
+      "complete",
+      "complete",
+      "current",
+      "upcoming",
+      "upcoming",
+    ]);
+  });
+
+  it("足された段階が、いま居た段階と同じ位置に入っても focus を移す", async () => {
+    const { rerender } = render(<WizardFixture steps={LONG_STEPS} />);
+
+    await next();
+    await next();
+    rerender(<WizardFixture steps={withExtra()} />);
+
+    expect(screen.getByRole("group", { name: "追加" })).toHaveFocus();
+  });
+
+  it("前の段階が外れて位置だけが変わったら、入力中の欄から focus を奪わない", async () => {
+    const { rerender } = render(<WizardFixture />);
+
+    await next();
+    await userEvent.click(screen.getByRole("textbox", { name: "用途" }));
+    rerender(<WizardFixture steps={[STEPS[1], STEPS[2]]} />);
+
+    expect(screen.getByRole("textbox", { name: "用途" })).toHaveFocus();
+  });
+
+  it("隠れた画面が戻っただけでは、focus を移さない", async () => {
+    const { rerender } = render(<ActivityFixture mode="visible" steps={STEPS} />);
+
+    await next();
+    rerender(<ActivityFixture mode="hidden" steps={STEPS} />);
+    screen.getByRole("button", { name: "外の操作" }).focus();
+    rerender(<ActivityFixture mode="visible" steps={STEPS} />);
+
+    expect(screen.getByRole("group", { name: "申請内容" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "外の操作" })).toHaveFocus();
+  });
+
+  it("隠れている間に段階が変わっても、最初に見えたときは focus を奪わない", () => {
+    const { rerender } = render(
+      <ActivityFixture mode="hidden" startIndex={2} steps={LONG_STEPS} />,
+    );
+
+    rerender(<ActivityFixture mode="hidden" startIndex={2} steps={withExtra()} />);
+    screen.getByRole("button", { name: "外の操作" }).focus();
+    rerender(<ActivityFixture mode="visible" startIndex={2} steps={withExtra()} />);
+
+    expect(screen.getByRole("group", { name: "追加" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "外の操作" })).toHaveFocus();
+  });
+
+  it("終えた段階が外れた後に戻って来たら、もう一度そこを通らせる", async () => {
+    const { rerender } = render(<WizardFixture />);
+
+    await next();
+    await next();
+    rerender(<WizardFixture steps={[STEPS[0], STEPS[2]]} />);
+
+    expect(screen.getByRole("group", { name: "確認" })).toBeVisible();
+
+    rerender(<WizardFixture />);
+
+    expect(screen.getByRole("group", { name: "申請内容" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "申請する" })).not.toBeInTheDocument();
+  });
+
+  it("いま居る段階が途中から外れたら、後ろの段階へずれずに先頭から始め直す", async () => {
+    const { rerender } = render(<WizardFixture />);
+
+    await next();
+    rerender(<WizardFixture steps={[STEPS[0], STEPS[2]]} />);
+
+    expect(screen.getByRole("group", { name: "申請者" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "確認" })).not.toBeInTheDocument();
+  });
+
+  it("後ろの段階が外れて残りをすべて終えていても、終えた印は残る", async () => {
+    const { rerender } = render(<WizardFixture />);
+
+    await next();
+    await next();
+    await userEvent.click(screen.getByRole("button", { name: "申請者" }));
+    rerender(<WizardFixture steps={[STEPS[0], STEPS[1]]} />);
+
+    expect(screen.getAllByRole("listitem").map((item) => item.getAttribute("data-state"))).toEqual([
+      "current",
+      "complete",
+    ]);
+  });
+
   it("段階が減って現在地が並びの外へ出たら、先頭から始め直す", async () => {
     const { rerender } = render(<WizardFixture />);
 
@@ -466,6 +644,65 @@ describe("WizardForm", () => {
 
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "申請する" })).toBeInTheDocument();
+  });
+
+  it("最後の一つ手前で押した次へのボタンを、送信のボタンとして使い回さない", async () => {
+    render(<WizardFixture steps={[STEPS[0], STEPS[2]]} />);
+    const pressed = screen.getByRole("button", { name: "次へ" });
+
+    await userEvent.click(pressed);
+
+    expect(screen.getByRole("button", { name: "申請する" })).toBeInTheDocument();
+    expect(pressed).not.toBeInTheDocument();
+  });
+
+  it("最後の段階より前では、入力欄が 1 つだけでも Enter で送信しない", async () => {
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <WizardFixture steps={[{ ...STEPS[0], blocked: true }, STEPS[2]]} />
+      </form>,
+    );
+
+    await userEvent.type(screen.getByRole("textbox", { name: "氏名" }), "{Enter}");
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "申請者" })).toBeVisible();
+  });
+
+  it("途中の段階の中に送信のボタンがあっても、Enter では送信も移動もしない", async () => {
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    const content = (
+      <>
+        <input aria-label="氏名" name="name" />
+        <button type="submit">下書きを保存</button>
+      </>
+    );
+    render(
+      <form onSubmit={onSubmit}>
+        <WizardFixture steps={[{ ...STEPS[0], content }, STEPS[2]]} />
+      </form>,
+    );
+
+    await userEvent.type(screen.getByRole("textbox", { name: "氏名" }), "田中{Enter}");
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "申請者" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "次へ" })).toBeEnabled();
+  });
+
+  it("最後の段階では、入力欄の Enter で送信できる", async () => {
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <WizardFixture steps={[STEPS[0], STEPS[1]]} />
+      </form>,
+    );
+    await next();
+
+    await userEvent.type(screen.getByRole("textbox", { name: "用途" }), "{Enter}");
+
+    expect(onSubmit).toHaveBeenCalledOnce();
   });
 
   it("送信は呼び出し元が持つ", async () => {

@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import { type ReactNode, Suspense } from "react";
-
 import { readView } from "@/adapters/server/submission-record/submission-record";
 import { ContentBoundary } from "@/app/content-boundary";
+import { personalPage } from "@/app/personal-page";
 import { COUPON_BULK_ISSUE } from "@/app/recorded-submission";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
+import { BULK_ISSUE_HEADING_ID } from "@/features/admin/coupons/bulk-issue/focus-target";
 import { BulkIssuePageContent } from "@/features/admin/coupons/bulk-issue/page-content";
 import { BulkIssueRecord } from "@/features/admin/coupons/bulk-issue/ui/bulk-issue-record/bulk-issue-record";
 import { BulkIssueSkeleton } from "@/features/admin/coupons/bulk-issue/ui/skeleton/skeleton";
@@ -39,26 +39,36 @@ async function BulkIssueSubmission({ children }: { children: ReactNode }) {
   );
 }
 
-export default function AdminBulkIssuePage() {
+/** 一括発行の記録と、その内側で待つ発行の画面。 */
+function AdminBulkIssueContent() {
   return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>クーポン一括発行</PageHeaderTitle>
-          <PageHeaderDescription>
-            退会していない全利用者へ、同じ内容の販促クーポンを発行します。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<BulkIssueSkeleton />}>
-        <BulkIssueSubmission>
-          <ContentBoundary>
-            <Suspense fallback={<BulkIssueSkeleton />}>
-              <BulkIssuePageContent actions={BULK_ISSUE_ACTIONS} />
-            </Suspense>
-          </ContentBoundary>
-        </BulkIssueSubmission>
-      </Suspense>
-    </ContentContainer>
+    <BulkIssueSubmission>
+      <ContentBoundary>
+        <Suspense fallback={<BulkIssueSkeleton />}>
+          <BulkIssuePageContent actions={BULK_ISSUE_ACTIONS} />
+        </Suspense>
+      </ContentBoundary>
+    </BulkIssueSubmission>
   );
 }
+
+const AdminBulkIssuePage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle className="outline-hidden" id={BULK_ISSUE_HEADING_ID} tabIndex={-1}>
+          クーポン一括発行
+        </PageHeaderTitle>
+        <PageHeaderDescription>
+          退会していない全利用者へ、同じ条件のクーポンを 1
+          枚ずつ発行します。受給者は指定できません。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <BulkIssueSkeleton />,
+  content: AdminBulkIssueContent,
+});
+
+export default AdminBulkIssuePage;

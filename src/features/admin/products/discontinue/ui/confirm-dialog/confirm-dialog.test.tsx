@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { toProductId } from "@/model/product/product";
 import { SCREEN_PERSON } from "@/model/viewer.fixture";
@@ -18,6 +19,8 @@ const IDEMPOTENCY_KEY = "0195f0c2-0000-7000-8000-0000000000aa";
 function renderDialog(overrides: Partial<DiscontinueConfirmDialogProps> = {}) {
   const props: DiscontinueConfirmDialogProps = {
     open: true,
+    pending: false,
+    openerRef: { current: null },
     onDismiss: vi.fn(),
     formAction: vi.fn(),
     product: PRODUCT,
@@ -25,6 +28,7 @@ function renderDialog(overrides: Partial<DiscontinueConfirmDialogProps> = {}) {
     estimatedUserCount: 1_234,
     idempotencyKey: IDEMPOTENCY_KEY,
     failures: [],
+    outcomeOpen: false,
     ...overrides,
   };
 
@@ -96,15 +100,35 @@ describe("DiscontinueConfirmDialog", () => {
   });
 
   it("送っている間は、待っていることを操作自身の名前で伝えて押せなくする", async () => {
-    renderDialog({ formAction: () => new Promise<void>(() => undefined) });
+    renderDialog({ pending: true });
 
     const dialog = await screen.findByRole("alertdialog");
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "廃番にする" }));
+    expect(within(dialog).getByRole("button", { name: "廃番にしています…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
 
-    expect(
-      await within(dialog).findByRole("button", { name: "廃番にしています…" }),
-    ).toHaveAttribute("aria-disabled", "true");
+  it("送っている間は、やめる操作でも Escape でも閉じさせない", async () => {
+    const { props } = renderDialog({ pending: true });
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+
+    expect(props.onDismiss).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+  });
+
+  it("送っている間でも、画面を離れたら閉じたことを伝える", async () => {
+    const { props } = renderDialog({ pending: true });
+
+    await screen.findByRole("alertdialog");
+    act(() => overlayHistoryStore.dismissAll());
+
+    expect(props.onDismiss).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it("やめる操作は送らず、確認をやめたことだけを伝える", async () => {
@@ -135,6 +159,23 @@ describe("DiscontinueConfirmDialog", () => {
     expect(alert).toHaveTextContent("廃番にできませんでした");
     expect(within(alert).getByText("全体の文言")).toBeInTheDocument();
     expect(within(alert).getByText("値引き率は受け付けられませんでした。")).toBeInTheDocument();
+  });
+
+  it("結果が定まらない失敗の見出しでは、廃番にできなかったと言い切らない", async () => {
+    renderDialog({ failures: ["全体の文言"], outcomeOpen: true });
+
+    const alert = within(await screen.findByRole("alertdialog")).getByRole("alert");
+
+    expect(alert).toHaveTextContent("結果を確認できませんでした");
+    expect(alert).not.toHaveTextContent("廃番にできませんでした");
+  });
+
+  it("失敗を持って開くと、失敗の知らせへ focus を移す", async () => {
+    renderDialog({ failures: ["全体の文言"] });
+
+    const alert = await screen.findByRole("alert");
+
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
   });
 
   it("失敗を出した状態で a11y 検査を通る", async () => {

@@ -20,8 +20,10 @@ import { loginPath } from "@/features/auth/facade/paths";
 import { getLogger, reportQuietly } from "@/logging/logging.server";
 import {
   actionStateFromError,
+  carryViewerRefusal,
   failedActionState,
   succeededActionState,
+  withoutFailureKind,
 } from "@/model/action-state";
 import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
@@ -30,7 +32,12 @@ import type { ProfileField } from "@/model/user/profile-schema";
 import { REGISTRATION_ATTEMPT_FIELD } from "@/model/user/registration";
 import { readViewerField } from "@/model/viewer";
 import { MYPAGE_PATH, PROFILE_EDIT_PATH } from "./facade/paths/paths";
-import { PROFILE_TARGET, type ProfileFormState, type WithdrawFormState } from "./form-state";
+import {
+  PROFILE_TARGET,
+  type ProfileFormState,
+  WITHDRAW_TARGET,
+  type WithdrawFormState,
+} from "./form-state";
 import { REGISTER_OPERATION, RETURN_URL_FIELD } from "./onboarding/form-names";
 import {
   parseRegistrationForm,
@@ -182,10 +189,10 @@ async function handleRegistrationFailure(
       unstable_rethrow(cause);
 
       if (isUnauthenticated(cause)) redirect(loginPath(returnUrl));
-      return failedActionState({
-        formError: reportLookupFailure(cause),
-        kind: ErrorKind.UNAVAILABLE,
-      });
+      return carryViewerRefusal(
+        actionStateFromError(cause),
+        failedActionState({ formError: reportLookupFailure(cause), kind: ErrorKind.UNAVAILABLE }),
+      );
     }
     if (registered) redirect(ONBOARDING_PATH);
     if (kind === ErrorKind.CONFLICT) {
@@ -229,11 +236,19 @@ export async function registerAction(formData: FormData): Promise<HeldReply<void
     unstable_rethrow(error);
 
     if (isUnauthenticated(error)) redirect(loginPath(readRegistrationReturnUrl(formData)));
-    return failedActionState({ formError: reportLookupFailure(error) });
+    return carryViewerRefusal(
+      actionStateFromError(error),
+      failedActionState({ formError: reportLookupFailure(error) }),
+    );
   }
   if (status !== "eligible") redirect(ONBOARDING_PATH);
   if (held.kind === "expired") return { status: "expired" };
   if (held.kind === "mismatched") return failedActionState({ formError: BROKEN_REQUEST_MESSAGE });
+  if (held.kind === "person-mismatch") {
+    return withoutFailureKind(
+      failedActionState({ formError: BROKEN_REQUEST_MESSAGE, kind: ErrorKind.VIEWER_CHANGED }),
+    );
+  }
 
   const parsed = parseRegistrationForm(withHeldContent(held.content, formData, [RETURN_URL_FIELD]));
 
@@ -277,18 +292,37 @@ export async function registerAction(formData: FormData): Promise<HeldReply<void
  *
  * `409` にだけ専用の文言を当てます。
  *
- * @param _previous - 直前のフォーム状態。ここでは参照しない
+ * @param previous - 直前のフォーム状態
  * @param formData - 画面を開いた人の値を含む送信内容
  * @returns 失敗したときのフォーム状態。成立した場合は redirect するため戻らない
  */
 export async function withdrawAction(
-  _previous: WithdrawFormState,
+  previous: WithdrawFormState,
   formData: FormData,
+): Promise<WithdrawFormState> {
+  const submission = createSubmissionTally();
+  const state = await withdraw(formData, submission.onAttempt);
+
+  return carryOpenSubmissions(previous, state, formData, [
+    { target: WITHDRAW_TARGET, conclusion: submission.conclusion },
+  ]);
+}
+
+/**
+ * 退会し、成立したら次の画面へ送る。
+ *
+ * @param formData - 画面を開いた人の値を含む送信内容
+ * @param onAttempt - 退会の試行ごとに、分かったことを受け取る関数
+ * @returns 失敗したときのフォーム状態。成立した場合は redirect するため戻らない
+ */
+async function withdraw(
+  formData: FormData,
+  onAttempt: AttemptObserver,
 ): Promise<WithdrawFormState> {
   let destination: string | null;
 
   try {
-    destination = await withdrawMe(readViewerField(formData));
+    destination = await withdrawMe(readViewerField(formData), onAttempt);
   } catch (error) {
     if (isUnauthenticated(error)) redirect(loginPath(MYPAGE_PATH));
 

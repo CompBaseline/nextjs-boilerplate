@@ -43,6 +43,8 @@ Input field → /api/addresses (Route Handler) → adapters/server → GET /v1/a
   the screen treats it the same as "not found" and lets the user continue entering by hand
 - **The same postal code is not looked up twice.** Merely passing through the field without changing the value would issue a request. However,
   **when called by an operation, it looks up again** — an operation that does nothing when pressed is read as broken
+- **A postal code that is not in the required format is not looked up.** Only the field's own error is shown. Pressing the operation with
+  such a value shows that error
 
 ## Submission
 

@@ -34,7 +34,7 @@ Accepted
   - **生成物 drift ゲート**(型生成。[0038](0038-api-type-generation.ja.md))/ **カバレッジゲート**(100%。[0049](0049-testing-strategy.ja.md))。カバレッジの **PR レポート**は **octocov** で出力する。ほかの検査ログは下記 5 の PR コメント upsert 基盤で出力する
 - ただし、準備と起動の契機が同じで、1 分前後で終わる検査は 1 つの job に同居させてよい。private リポジトリの課金は job ごとに分へ切り上げられ、短い job を分けるほど費用と同時実行の枠を使うためである。同じ build の成果物を読む検査も、かかる時間に関わらず 1 つの job にまとめてよい。分けると、もう一度 build することになる。同居させるときは、結論を検査ごとの step で分け、1 つが落ちても残りを走らせる。PR のコードや install が動く job には書き込みの権限を渡さず、PR への投稿は、base を checkout する別の job が、投稿することがあるときだけ行う
 - DB マイグレーション / SQL lint のような、バックエンドが持つ関心の job は持たない([0006](0006-no-docker.ja.md) / [0036](0036-backend-role-separation.ja.md)。生成物 drift は上記の型生成 drift ゲートが担う)
-- **ワークフロー間で共有するものは composite action(`.github/actions/**`)に置く。reusable workflow(`workflow_call`)は、通知と、`ci.yaml` が軽い検査の後に始める重い検査だけ**。composite action は呼び出し元の job の中のステップとして走るため、スキャンしたばかりの依存ツリーと同じ runner に webhook を載せることになる。`workflow_call` は必ず自前の runner を得るので、通知はそちらで持ち、checkout を行わない
+- **ワークフロー間で共有するものは composite action(`.github/actions/**`)に置く。reusable workflow(`workflow_call`)は、通知と、`ci.yaml` が軽い検査の後に始める重い検査と、保護ブランチへの push でやり直すことがある比較だけ**。composite action は呼び出し元の job の中のステップとして走るため、スキャンしたばかりの依存ツリーと同じ runner に webhook を載せることになる。`workflow_call` は必ず自前の runner を得るので、通知はそちらで持ち、checkout を行わない
 
 ### 2. trigger 戦略
 
@@ -46,6 +46,7 @@ Accepted
 - **アクセシビリティ検査と Lighthouse の重いステップは、昇格 PR、保護ブランチへの push、日次実行、ラベル、手動実行で回す。** この判定は `.github/actions/check-trigger` が持つ。昇格 PR では配信判断に全体の結果を使う。[0054](0054-security-operations.ja.md) では脆弱性検査も同じ境界を取る。
 - **降ろし方は `on:` ではなく `if:`**。job は必ず起動して context を報告し、重いステップだけが降りる。required に登録した context が報告されない PR は永久に止まるため(下記 5)、`on:` から外す形は取れない。降りた理由は各 job が自分の PR コメントで答える
 - **アプリ、ジャーニー、画面の基準画像に影響しうる差分は、マージ前に E2E を実行する。** `diff-scope` は文書とエージェント設定を無視し、差分を取得できない場合は実行する。`e2e` は画面一覧の全体を比較し、撮り直せる画像を PR に報告する。
+- **merge の後、E2E と story の比較は、PR が同じ木で通していない限り、もう一度走らせる。** 省くのは、次のすべてを確かめられたときだけである。merge の後の git の木が、PR の head の木と同じである。その head が、merge 前のブランチの先頭を含んでいる。その head の PR が 1 つだけで、base を一度も変えていない。その head のいちばん新しい CI の実行で、比較が実際に走って通っている。降りた検査と、比べずに通った検査は数えない。読むのは、git の木と、GitHub が PR と自分の workflow の実行について持つ記録である。1 つでも確かめられなければ走らせる。木が変わらないのに結果が変わる揺れは、両方の日次の実行が見る
 
 - **Deferred Checks のコメントはアクセシビリティ検査と Lighthouse を対象とする。** 差分の構造を先に見て、行数を予備として使う。付与済みのラベルと、差分により自動で回る Lighthouse は勧めない。勧告は助言として扱う。
 

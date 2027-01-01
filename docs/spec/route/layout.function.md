@@ -23,6 +23,10 @@ It asks only when "the consent state has been read and nothing has been chosen y
 an "asked but not chosen" state would remain, and the same panel would appear on the next visit. To the user it only multiplies
 things that will not go away; to this side, whether consent was given is never settled.
 
+**It is not shown while the document it links to is open.** The panel covers the background, so showing it there would keep the
+user from reading what the choice depends on. Nothing has been chosen yet, so it asks again as soon as the user moves to another
+screen.
+
 **While asking, the background cannot be operated.** This keeps what can be operated the same for people who see the screen and people
 who use a screen reader.
 
@@ -70,6 +74,12 @@ point of wrapping it.
 **That something is loading is announced from one region outside this layout shell, too.** The region is there, empty, before anything
 loads, because a live region is only reliably read when it already exists when its content changes. A wait that ends quickly is not
 announced, and the end is announced only when the start was.
+
+## A person's content is removed when the viewer changes
+
+When a screen left open learns that someone else has signed in, that the person has signed out, or that the sign-in has expired, it removes that person's content, including what the outer frame shows and what was being entered, and tells what to do next. It does not reload by itself, and what was removed does not come back. The exception is a submission whose outcome is unknown: when the same person opens that form again, it returns so that it can be settled. If it can be confirmed that the same person has only signed in again, the content and the input stay. Content that is the same for everyone stays.
+
+When there is a sign that the viewer may have changed, the content is not shown while that is being confirmed, and nothing is said. A request that is refused because of who is signed in is such a sign. If it cannot be confirmed within a short time, that content is removed as well. Without such a sign, a screen still asks each time a person's content appears and each time it comes back to the front. Content that has not been hidden stays visible while it asks, and stays if no answer comes.
 
 ## Load nothing without consent
 

@@ -76,6 +76,21 @@ describe("AdminProductEditPageContent", () => {
     expect(screen.getByRole("status").textContent).toContain("ワイヤレスイヤホン");
   });
 
+  it("分類と状態のマスタを、それぞれの選択肢として渡す", async () => {
+    const element = await renderContent();
+
+    expect(element.props.categoryOptions).toEqual([{ value: "category-1", label: "電子機器" }]);
+    expect(element.props.statusOptions).toEqual([{ value: "status-1", label: "在庫あり" }]);
+  });
+
+  it("版が変われば画面を作り直すよう、版を鍵にする", async () => {
+    const before = await renderContent();
+    getProductIncludingUnpublished.mockResolvedValue({ ...PRODUCT, version: 5 });
+    const after = await renderContent();
+
+    expect([before.key, after.key]).toEqual(["4", "5"]);
+  });
+
   it("保存済みの画像を、表示 URL まで解決して渡す", async () => {
     render(await renderContent());
 

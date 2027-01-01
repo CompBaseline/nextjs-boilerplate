@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import type { FieldErrors } from "@/model/action-state";
 import type { Product } from "@/model/product/product";
+import { instantToWallClock } from "../wall-clock";
 import type { ProductFormSection } from "./form-sections";
 import { validatedFieldsOf } from "./form-sections";
 import type { ProductFormField } from "./form-state";
@@ -18,20 +19,6 @@ const PRODUCT_VALUE_FIELDS = [
   ...PRODUCT_VALIDATED_FIELD_ORDER,
   "description",
 ] as const satisfies readonly (keyof ProductValues)[];
-
-/**
- * `datetime-local` が受け取る形へ写す。秒より下は扱わない。
- *
- * @param value - 写す対象の日時。無ければ null
- * @returns `datetime-local` が受け取る形の文字列
- */
-function toLocalInputValue(value: Date | null): string {
-  if (value === null) return "";
-
-  const offset = value.getTimezoneOffset() * 60_000;
-
-  return new Date(value.getTime() - offset).toISOString().slice(0, 16);
-}
 
 /**
  * 何も無い状態から始めるときの値。
@@ -66,7 +53,7 @@ export function productValuesOf(product: Product): ProductValues {
       product.stockWarningThreshold === null ? "" : String(product.stockWarningThreshold),
     categoryId: product.category.id,
     statusId: product.status.id,
-    publishedAt: toLocalInputValue(product.publishedAt),
+    publishedAt: instantToWallClock(product.publishedAt?.toISOString() ?? ""),
     description: product.description ?? "",
   };
 }

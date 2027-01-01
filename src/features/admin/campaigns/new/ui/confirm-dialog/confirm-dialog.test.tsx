@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
 import type { CampaignConfirmation } from "../../campaign-summary";
 import { CampaignConfirmDialog, type CampaignConfirmDialogProps } from "./confirm-dialog";
 
@@ -15,23 +16,11 @@ const CONFIRMATION: CampaignConfirmation = {
   ],
 };
 
-let settlePending: (() => void) | undefined;
-
-function pendingAction() {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  settlePending = () => resolve();
-
-  return promise;
-}
-
-afterEach(async () => {
-  await act(async () => settlePending?.());
-  settlePending = undefined;
-});
-
 function renderDialog(overrides: Partial<CampaignConfirmDialogProps> = {}) {
   const props: CampaignConfirmDialogProps = {
     open: true,
+    pending: false,
+    openerRef: { current: null },
     onDismiss: vi.fn(),
     formAction: vi.fn(),
     confirmation: CONFIRMATION,
@@ -122,16 +111,35 @@ describe("CampaignConfirmDialog", () => {
 
   // ----- 送っている間 -----
   it("送っている間は、待っていることを操作自身の名前で伝えて押せなくする", async () => {
-    renderDialog({ formAction: pendingAction });
+    renderDialog({ pending: true });
 
     const dialog = await screen.findByRole("alertdialog");
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "定義する" }));
-
-    expect(await within(dialog).findByRole("button", { name: "定義しています…" })).toHaveAttribute(
+    expect(within(dialog).getByRole("button", { name: "定義しています…" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
+  });
+
+  it("送っている間は、やめる操作でも Escape でも閉じさせない", async () => {
+    const { props } = renderDialog({ pending: true });
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+
+    expect(props.onDismiss).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+  });
+
+  it("送っている間でも、画面を離れたら閉じたことを伝える", async () => {
+    const { props } = renderDialog({ pending: true });
+
+    await screen.findByRole("alertdialog");
+    act(() => overlayHistoryStore.dismissAll());
+
+    expect(props.onDismiss).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   // ----- 失敗を返されたとき -----
@@ -163,6 +171,14 @@ describe("CampaignConfirmDialog", () => {
 
     expect(alert).toHaveTextContent("結果を確認できませんでした");
     expect(alert).not.toHaveTextContent("定義できませんでした");
+  });
+
+  it("失敗を持って開くと、失敗の知らせへ focus を移す", async () => {
+    renderDialog({ failures: ["全体の文言"] });
+
+    const alert = await screen.findByRole("alert");
+
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
   });
 
   it("失敗を出した状態で a11y 検査を通る", async () => {

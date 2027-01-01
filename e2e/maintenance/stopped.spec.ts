@@ -10,6 +10,7 @@
 // を開いて見ている（`e2e/lib/screens.ts`）。
 import { expect, test } from "@playwright/test";
 
+import { CONSENT_BANNER_COPY } from "@/components/shell/consent-banner/consent-banner.definition"; // sample:line
 import { CONSENT_CHOICE, CONSENT_COOKIE_NAME, toConsentCookieValue } from "@/model/consent";
 
 /** 止めていても通る生存確認。 */
@@ -48,6 +49,24 @@ test("止めていても URL は動かない", async ({ page }) => {
 
   expect(new URL(page.url()).pathname).toBe(STOPPED_PATH);
 });
+
+// sample:begin
+test("止めているあいだ、同意を尋ねる面の導線を押すと、面の無い停止画面になる", async ({
+  context,
+  page,
+}) => {
+  await context.clearCookies();
+  await page.goto(STOPPED_PATH);
+
+  const asking = page.getByRole("dialog", { name: CONSENT_BANNER_COPY.title });
+
+  await asking.getByRole("link", { name: CONSENT_BANNER_COPY.policy }).click();
+
+  await expect(page).toHaveURL("/privacy");
+  await expect(page.getByRole("heading", { name: "ただいまメンテナンス中です" })).toBeVisible();
+  await expect(asking).toBeHidden();
+});
+// sample:end
 
 test("止めていても生存確認は通る", async ({ request }) => {
   const response = await request.get(HEALTH_PATH);

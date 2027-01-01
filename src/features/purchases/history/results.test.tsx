@@ -17,6 +17,8 @@ vi.mock("./ui/infinite-list/infinite-list", async (importOriginal) => {
   return { ...actual, PurchaseInfiniteList: vi.fn(actual.PurchaseInfiniteList) };
 });
 
+import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
+
 import { HISTORY_ENTRIES } from "../purchases.fixture";
 import { PURCHASE_PAGE_SIZE } from "./query";
 import { PurchaseHistoryResults } from "./results";
@@ -71,6 +73,51 @@ describe("PurchaseHistoryResults", () => {
       "href",
       `/purchases/${HISTORY_ENTRIES[0]?.code}`,
     );
+  });
+
+  it("取り直した先頭ページは、件数が同じでも中身が変わっていれば置き換える", async () => {
+    const [first, ...rest] = HISTORY_ENTRIES;
+    const added = { ...HISTORY_ENTRIES[0], code: "0195f0c2-0000-7000-9000-000000000099" };
+    const { rerender } = render(await PurchaseHistoryResults({ period: { kind: "all" } }));
+
+    getMyPurchases.mockResolvedValue({ items: [added, ...rest], nextCursor: null });
+    rerender(await PurchaseHistoryResults({ period: { kind: "all" } }));
+
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+
+    expect(hrefs).toHaveLength(HISTORY_ENTRIES.length);
+    expect(hrefs).toContain(`/purchases/${added.code}`);
+    expect(hrefs).not.toContain(`/purchases/${first?.code}`);
+  });
+
+  it("取り直した先頭ページは、同じ購入の状態だけが変わっていても置き換える", async () => {
+    const [first, ...rest] = HISTORY_ENTRIES;
+    const paid = {
+      ...HISTORY_ENTRIES[0],
+      statusCode: PURCHASE_STATUS.PAID,
+      statusName: "支払い済み",
+    };
+    const { rerender } = render(await PurchaseHistoryResults({ period: { kind: "all" } }));
+
+    expect(screen.getByText(first?.statusName ?? "")).toBeVisible();
+
+    getMyPurchases.mockResolvedValue({ items: [paid, ...rest], nextCursor: null });
+    rerender(await PurchaseHistoryResults({ period: { kind: "all" } }));
+
+    expect(screen.getByText("支払い済み")).toBeVisible();
+    expect(screen.queryByText(first?.statusName ?? "")).not.toBeInTheDocument();
+  });
+
+  it("取り直した先頭ページが同じでも、区間が変わっていれば一覧を作り直し、同じなら残す", async () => {
+    const { rerender } = render(await PurchaseHistoryResults({ period: { kind: "all" } }));
+    const [row] = screen.getAllByRole("listitem");
+
+    rerender(await PurchaseHistoryResults({ period: { kind: "all" } }));
+    expect(row).toBeInTheDocument();
+
+    rerender(await PurchaseHistoryResults({ period: { kind: "month", month: "2026-07" } }));
+    expect(row).not.toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(HISTORY_ENTRIES.length);
   });
 
   it("全期間に購入が 1 件も無ければ、空であることを表示する", async () => {

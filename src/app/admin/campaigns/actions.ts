@@ -32,6 +32,7 @@ import {
   actionStateFromError,
   failedActionState,
   succeededActionState,
+  withoutFailureKind,
 } from "@/model/action-state";
 import { toCampaignId } from "@/model/campaign/campaign";
 import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
@@ -114,7 +115,7 @@ export async function suspendCampaignAction(
  * キャンペーンを定義する。
  *
  * @remarks
- * **成立したら一覧を取り直させてから、一覧へ送ります。**
+ * **成立したら一覧を取り直させます。** 一覧へは画面が移します。
  *
  * **409 はコードの欄へ出します。** 422 は名指しされた欄があればそこへ、無ければ全体の文言に
  * まとめます。
@@ -147,6 +148,14 @@ export async function createCampaignAction(
     if (held.kind === "expired") return { status: "expired" };
     if (held.kind === "mismatched") {
       return failedActionState({ formError: CAMPAIGN_TARGET_LOST_MESSAGE });
+    }
+    if (held.kind === "person-mismatch") {
+      return withoutFailureKind(
+        failedActionState({
+          formError: CAMPAIGN_TARGET_LOST_MESSAGE,
+          kind: ErrorKind.VIEWER_CHANGED,
+        }),
+      );
     }
 
     const parsed = parseCampaignForm(

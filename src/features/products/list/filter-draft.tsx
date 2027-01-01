@@ -6,6 +6,7 @@ import {
   type ReactNode,
   use,
   useCallback,
+  useEffect,
   useMemo,
   useOptimistic,
   useState,
@@ -16,6 +17,7 @@ import {
   FILTER_KEY,
   type ProductListSelection,
   toProductListHref,
+  toSelectedValues,
 } from "../facade/list-url/list-url";
 
 /** 入力欄が受け持つ条件のキー。まとめて外す操作はこれだけを外す。 */
@@ -25,6 +27,12 @@ const FIELD_KEYS: readonly string[] = [
   FILTER_KEY.MAX_PRICE,
   FILTER_KEY.MIN_QUANTITY,
   FILTER_KEY.MAX_QUANTITY,
+];
+
+/** 上限と下限で 1 つの条件を表すキーの組。 */
+const RANGE_KEYS: readonly (readonly string[])[] = [
+  [FILTER_KEY.MIN_PRICE, FILTER_KEY.MAX_PRICE],
+  [FILTER_KEY.MIN_QUANTITY, FILTER_KEY.MAX_QUANTITY],
 ];
 
 /** 組み立て中の条件と、それを一覧へ反映する手段。 */
@@ -55,6 +63,55 @@ export type FilterDraft = {
   readonly applyInPlace: () => void;
 };
 
+/** 一覧へ反映した 1 回分の覚え。 */
+type SentConditions = {
+  /** 移る先の URL。 */
+  readonly href: string;
+  /** 反映した時点の下書き。 */
+  readonly draft: ProductListSelection;
+};
+
+/**
+ * 届いた条件に、反映した後で変えた条件だけを重ねる。
+ *
+ * @remarks
+ * 上限と下限は組で重ねます。片方だけを重ねると、どちらの操作でも選んでいない範囲になります。
+ *
+ * @param arrived - 一覧に効いた条件
+ * @param sentDraft - 反映した時点の下書き
+ * @param draft - いまの下書き
+ * @returns 新しい下書き
+ */
+function keepLaterChanges(
+  arrived: ProductListSelection,
+  sentDraft: ProductListSelection,
+  draft: ProductListSelection,
+): ProductListSelection {
+  const changedKeys = [...new Set([...Object.keys(sentDraft), ...Object.keys(draft)])].filter(
+    (key) =>
+      JSON.stringify(toSelectedValues(sentDraft, key)) !==
+      JSON.stringify(toSelectedValues(draft, key)),
+  );
+  const laterKeys = changedKeys.flatMap(
+    (key) => RANGE_KEYS.find((range) => range.includes(key)) ?? [key],
+  );
+
+  return { ...arrived, ...Object.fromEntries(laterKeys.map((key) => [key, draft[key] ?? ""])) };
+}
+
+/**
+ * アドレス欄の URL が表す条件を、一覧の URL として組む。
+ *
+ * @returns 読み進めた位置を除いた一覧の URL
+ */
+function hrefInAddressBar(): string {
+  const params = new URLSearchParams(window.location.search);
+
+  return toProductListHref(
+    Object.fromEntries([...params.keys()].map((key) => [key, params.getAll(key)])),
+  );
+}
+
 const FilterDraftContext = createContext<FilterDraft | null>(null);
 
 /** `ProductFilterDraftProvider` の props。 */
@@ -83,6 +140,10 @@ export type ProductFilterDraftProviderProps = {
  * 一覧に効いている条件が外から変わったら、下書きを捨ててそちらへ揃えます。条件の chip を外す
  * 操作や戻る操作は入力欄を通らないため、揃えないと画面の一覧と入力欄が違うものを指します。
  * 揃える判断を描画の中で行うのは、描画のあとで直すと一度古い姿が出てしまうためです。
+ *
+ * ここから反映した条件が届いたときも揃えますが、反映した後に変えた条件は残します。反映した覚えは、
+ * 届くか、待ち終わるか、戻る・進むで別の条件へ移るまで持ちます。移った先が反映した条件と同じでも、
+ * 応答ではないので、下書きを捨てて揃えます。
  */
 export function ProductFilterDraftProvider({
   selection,
@@ -95,19 +156,39 @@ export function ProductFilterDraftProvider({
   const appliedHref = toProductListHref(selection);
   const [knownHref, setKnownHref] = useState(appliedHref);
   const [draft, setDraft] = useState(selection);
+  const [sent, setSent] = useState<readonly SentConditions[]>([]);
   const [requested, showRequested] = useOptimistic(selection);
 
   if (knownHref !== appliedHref) {
+    const arrivedAt = sent.findLastIndex(({ href }) => href === appliedHref);
+    const arrived = sent[arrivedAt];
+
     setKnownHref(appliedHref);
-    setDraft(selection);
+    setSent(arrived === undefined ? [] : sent.slice(arrivedAt + 1));
+    setDraft(arrived === undefined ? selection : keepLaterChanges(selection, arrived.draft, draft));
+  } else if (!pending && sent.length > 0) {
+    setSent([]);
   }
 
+  useEffect(() => {
+    /** 戻る・進むで別の条件へ移ったら、反映した覚えを捨てる。 */
+    const forgetSent = () => {
+      if (hrefInAddressBar() !== appliedHref) setSent([]);
+    };
+
+    // ルーターが復元した一覧を描く前に捨てる。
+    window.addEventListener("popstate", forgetSent, { capture: true });
+
+    return () => window.removeEventListener("popstate", forgetSent, { capture: true });
+  }, [appliedHref]);
+
   const navigate = useCallback(
-    (next: ProductListSelection, inPlace = false) => {
+    (next: ProductListSelection, sentDraft: ProductListSelection, inPlace = false) => {
+      const href = toProductListHref(next);
+
+      setSent((current) => [...current, { href, draft: sentDraft }]);
       startTransition(() => {
         showRequested(next);
-
-        const href = toProductListHref(next);
 
         if (inPlace) {
           router.replace(href);
@@ -128,7 +209,7 @@ export function ProductFilterDraftProvider({
   const commit = useCallback(
     (next: ProductListSelection) => {
       setDraft(next);
-      navigate(next);
+      navigate(next, next);
     },
     [navigate],
   );
@@ -139,9 +220,9 @@ export function ProductFilterDraftProvider({
 
       const next = edit(requested);
 
-      if (toProductListHref(next) !== toProductListHref(requested)) navigate(next);
+      if (toProductListHref(next) !== toProductListHref(requested)) navigate(next, edit(draft));
     },
-    [navigate, requested],
+    [draft, navigate, requested],
   );
 
   const clear = useCallback(() => {
@@ -152,11 +233,11 @@ export function ProductFilterDraftProvider({
   }, []);
 
   const apply = useCallback(() => {
-    navigate(draft);
+    navigate(draft, draft);
   }, [draft, navigate]);
 
   const applyInPlace = useCallback(() => {
-    navigate(draft, true);
+    navigate(draft, draft, true);
   }, [draft, navigate]);
 
   const value = useMemo(

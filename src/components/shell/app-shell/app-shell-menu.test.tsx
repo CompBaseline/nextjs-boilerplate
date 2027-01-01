@@ -2,8 +2,20 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import type { ComponentProps } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+
+// 渡した `replace` は DOM に出ない。本物の Link を包み、受け取った値だけを属性に写す。
+vi.mock("next/link", async (importOriginal) => {
+  const { default: Link } = await importOriginal<typeof import("next/link")>();
+
+  return {
+    default: (props: ComponentProps<typeof Link>) => (
+      <Link {...props} data-replace={props.replace === true} />
+    ),
+  };
+});
 
 import { AppShellMenu } from "./app-shell-menu";
 
@@ -27,6 +39,16 @@ describe("AppShellMenu", () => {
 
     expect(screen.getByRole("link", { name: "レポート" })).toHaveAttribute("href", "/reports");
     expect(screen.getByRole("link", { name: "設定" })).toHaveAttribute("href", "/settings");
+  });
+
+  it("メニューの中の導線は、開いたときに積んだ履歴を置き換えて移る", async () => {
+    render(<AppShellMenu items={ITEMS} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
+
+    for (const { label } of ITEMS) {
+      expect(screen.getByRole("link", { name: label })).toHaveAttribute("data-replace", "true");
+    }
   });
 
   it("導線を押しただけでは閉じない", async () => {

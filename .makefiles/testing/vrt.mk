@@ -9,6 +9,7 @@
 .PHONY: vrt-retake ## story の基準画像を撮り直して置き場へ送る (手元からの撮り直しはこれ)
 .PHONY: vrt-update ## story の基準画像を撮り直す (置き場へは送らない)
 .PHONY: baseline-sync ## 基準画像の実体を、いま居るブランチが指す版へ合わせる (hook から呼ぶ)
+.PHONY: baseline-check ## 手元の基準画像が、いま居るブランチの指す版に沿うかを確かめる (撮り直しの前に呼ばれる)
 .PHONY: baseline-push ## 撮り直した基準画像を置き場へ送り、サブモジュールのポインタを進める
 .PHONY: a11y ## 全 story に axe を掛ける (コンテナ内で実行)
 .PHONY: a11y-record-verified ## axe が通った時点の入力のハッシュを記録する (全 story に掛けて緑のときだけ)
@@ -29,6 +30,9 @@ export VRT_ONLY
 # 外から来る値はレシピ行へ展開せず、環境変数として渡す（`.makefiles/README.md`）。
 VRT_ARGS ?=
 export VRT_ARGS
+# 空でなければ、絵を決める入力が前と同じでも比較を省かない。
+VRT_FORCE ?=
+export VRT_FORCE
 BASELINE_BRANCH ?=
 export BASELINE_BRANCH
 
@@ -110,7 +114,7 @@ vrt: build-storybook
 	@if [ -z "$$(ls -A baseline/images 2>/dev/null)" ]; then \
 		echo "❌ baseline/images が空です。git submodule update --init baseline/images を実行してください。"; exit 1; \
 	fi
-	@decision="$$(if [ -n "$$VRT_ONLY" ]; then echo run; else $(MAKE) --no-print-directory vrt-gate; fi)"; \
+	@decision="$$(if [ -n "$$VRT_ONLY$$VRT_FORCE" ]; then echo run; else $(MAKE) --no-print-directory vrt-gate; fi)"; \
 	echo "$(VRT_GATE_MARKER) $$decision"; \
 	if [ "$$decision" = "skip" ]; then \
 		echo "⏭️ 絵を決める入力が前に判定した時点と同じです。比較を省き、対応の検査だけを行います。"; \
@@ -152,6 +156,11 @@ vrt-update: build-storybook
 	@pnpm exec tsx scripts/vrt inputs > $(VRT_INPUTS_FILE)
 	@echo "🎞️ 撮影しました。置き場へ送るまでは手元だけの状態です。"
 
+# 確かめ終えてから build へ進む。vrt-update の前提に並べると、-j 付きの呼び出しで順序が付かない。
+ifneq ($(filter vrt-update,$(MAKECMDGOALS)),)
+build-storybook: baseline-check
+endif
+
 # 手元から撮り直す唯一の入口。撮って送らないと、親の gitlink が古いまま作業ツリーだけ新しい
 # 状態になり、手元の make vrt は通るのに CI だけ落ちる。
 # 順に走らせるのは、-j 付きで呼ばれても前提の順序を崩さないため。
@@ -167,6 +176,10 @@ vrt-retake:
 # 作業ツリーは撮影の前提検査が名指しで案内するので、ここは在るものを合わせるだけに留める。
 baseline-sync:
 	@if [ -e baseline/images/.git ]; then git submodule update baseline/images; fi
+
+# 撮り終えてから前の版だと分かると、撮影が無駄になる。build より前に確かめる。
+baseline-check:
+	@pnpm exec tsx scripts/baseline-store check
 
 # 撮り直した一式を置き場へ送るのはここだけ。手元でサブモジュール内を直接コミットすると
 # 撮り直しどうしが繋がり、掃除でどれも落とせなくなる。

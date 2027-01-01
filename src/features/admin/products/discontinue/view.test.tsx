@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
-
+import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { COUPON_DISCOUNT_RATE_INVALID_MESSAGE } from "../../coupon-discount";
@@ -19,6 +20,7 @@ import {
 } from "./discontinue.fixture";
 import {
   DISCONTINUE_CONFLICT_MESSAGE,
+  DISCONTINUE_RESEND_CONFLICT_MESSAGE,
   type DiscontinueProductAction,
   type DiscontinueProductState,
 } from "./form-state";
@@ -35,6 +37,26 @@ const idle: DiscontinueProductAction = () => Promise.resolve(idleActionState());
 function returning(state: DiscontinueProductState) {
   return vi.fn<DiscontinueProductAction>(() => Promise.resolve(state));
 }
+
+/** 答えを {@link answer} まで保留する送信先。 */
+function holding() {
+  const waiting = Promise.withResolvers<DiscontinueProductState>();
+  onTestFinished(() => waiting.resolve(idleActionState()));
+
+  return {
+    action: vi.fn<DiscontinueProductAction>(() => waiting.promise),
+    answer: (state: DiscontinueProductState) => act(async () => waiting.resolve(state)),
+  };
+}
+
+const UNAVAILABLE: DiscontinueProductState = failedActionState({
+  formError: "混み合っています。",
+  kind: ErrorKind.UNAVAILABLE,
+});
+const CONFLICTED: DiscontinueProductState = failedActionState({
+  formError: DISCONTINUE_CONFLICT_MESSAGE,
+  kind: ErrorKind.CONFLICT,
+});
 
 function props(
   overrides: Partial<AdminProductDiscontinueViewProps> = {},
@@ -79,6 +101,20 @@ async function submit(rate?: string, days?: string): Promise<HTMLElement> {
 }
 
 describe("AdminProductDiscontinueView", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    render(
+      <AdminProductDiscontinueView
+        {...props({ discontinueAction: returning(REFUSED_FOR_VIEWER) })}
+      />,
+      { wrapper },
+    );
+
+    await submit();
+
+    await waitFor(() => expect(countRefusals()).toBe(1));
+  });
+
   // ----- 実行できるとき -----
   it("見積もりと、空の条件の欄と、実行の入口を出す", () => {
     renderView();
@@ -474,6 +510,123 @@ describe("AdminProductDiscontinueView", () => {
 
     expect(third).toEqual(first);
     expect(first).toContainEqual(["couponDiscountRate", "10"]);
+  });
+
+  it("送っているあいだは確認を閉じさせず、条件も変えさせず、止めた理由は出さない", async () => {
+    const { action } = holding();
+    renderView({ discontinueAction: action });
+
+    const dialog = await submit("10", "30");
+
+    expect(
+      await within(dialog).findByRole("button", { name: "廃番にしています…" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(within(dialog).getByRole("button", { name: "やめる" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+    expect(screen.getByRole("textbox", { name: "値引き率（%）", hidden: true })).toHaveAttribute(
+      "readonly",
+    );
+    expect(screen.queryByText(LOCKED_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("画面を離れた後に失敗が届いたら確認を開き直し、やめると廃番の入口へ戻す", async () => {
+    const { action, answer } = holding();
+    renderView({ discontinueAction: action });
+
+    await submit();
+    act(() => overlayHistoryStore.dismissAll());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await answer(UNAVAILABLE);
+
+    const dialog = await screen.findByRole("alertdialog");
+    const alert = within(dialog).getByRole("alert");
+
+    expect(alert).toHaveTextContent("結果を確認できませんでした");
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "廃番にする" })).toHaveFocus());
+  });
+
+  it("結果が定まらない失敗の送り直しが 409 なら、確認を閉じてどちらとも読める文言を画面に出し、同じ鍵で送り直させる", async () => {
+    const action = vi.fn<DiscontinueProductAction>(() => Promise.resolve(idleActionState()));
+
+    action.mockResolvedValueOnce(UNAVAILABLE).mockResolvedValueOnce(CONFLICTED);
+    renderView({ discontinueAction: action });
+
+    const dialog = await submit("10", "30");
+
+    await within(dialog).findByText("混み合っています。");
+    await userEvent.click(within(dialog).getByRole("button", { name: "廃番にする" }));
+
+    const feedback = await screen.findByText(DISCONTINUE_RESEND_CONFLICT_MESSAGE);
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(feedback.closest("[role='alert']")).toHaveTextContent("結果を確認できませんでした");
+    expect(screen.queryByText(DISCONTINUE_CONFLICT_MESSAGE)).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "代替クーポンの条件" })).toHaveAccessibleDescription(
+      LOCKED_MESSAGE,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "廃番にする" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "廃番にする" }),
+    );
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+
+    const [first, , third] = action.mock.calls.map(([, sent]) => [...sent.entries()]);
+
+    expect(third).toEqual(first);
+  });
+
+  it("結果が定まらないまま立ち位置が替わって戻っても、条件を止めたままにする", async () => {
+    const action = returning(UNAVAILABLE);
+    const { rerender } = renderView({ discontinueAction: action });
+    const show = (impact: typeof OPEN_IMPACT) =>
+      rerender(
+        <AdminProductDiscontinueView
+          {...props({ discontinueAction: action, standing: { kind: "open", impact } })}
+        />,
+      );
+
+    const dialog = await submit("10", "30");
+
+    await within(dialog).findByText("混み合っています。");
+    show(BLOCKED_IMPACT);
+    show(OPEN_IMPACT);
+
+    expect(screen.getByRole("textbox", { name: "値引き率（%）", hidden: true })).toHaveValue("10");
+    expect(screen.getByRole("textbox", { name: "値引き率（%）", hidden: true })).toHaveAttribute(
+      "readonly",
+    );
+  });
+
+  it("送っているあいだに購入が残る姿へ替わったら失敗を画面に出し、実行できる姿へ戻ると確認の中にだけ出す", async () => {
+    const { action, answer } = holding();
+    const { rerender } = renderView({ discontinueAction: action });
+    const show = (impact: typeof OPEN_IMPACT) =>
+      rerender(
+        <AdminProductDiscontinueView
+          {...props({ discontinueAction: action, standing: { kind: "open", impact } })}
+        />,
+      );
+
+    await submit();
+    show(BLOCKED_IMPACT);
+    await answer(UNAVAILABLE);
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("混み合っています。");
+
+    show(OPEN_IMPACT);
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(within(dialog).getByText("混み合っています。")).toBeInTheDocument();
+    expect(screen.getAllByText("混み合っています。")).toHaveLength(1);
   });
 
   it("条件を拒まれたあとは、打ち直した条件を別の鍵で送る", async () => {

@@ -1,25 +1,39 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { MEDIA_IMAGE_PRIORITY } from "@/components/design-system/display/media-image/media-image.definition";
+import { AddToCartFailures } from "@/features/cart/facade/add-to-cart/add-to-cart-failures";
+import type { AddToCartState } from "@/features/cart/facade/add-to-cart/form-state";
 import { INQUIRY_PATH } from "@/features/inquiry/facade/paths/paths";
-import type { ActionState } from "@/model/action-state";
 import type { ProductListItem } from "@/model/product/product";
 import { toProductId } from "@/model/product/product";
 import { useCartStore } from "@/stores/cart-store";
 
 const { addToCartAction } = vi.hoisted(() => ({
   addToCartAction:
-    vi.fn<(previous: ActionState<void>, formData: FormData) => Promise<ActionState<void>>>(),
+    vi.fn<(previous: AddToCartState, formData: FormData) => Promise<AddToCartState>>(),
 }));
 
 vi.mock("@/features/cart/facade/add-to-cart/add-to-cart", () => ({ addToCartAction }));
 
 import { ProductCard } from "./card";
+
+const FAILED: AddToCartState = {
+  status: "error",
+  formError: "いまは追加できません。",
+  sentBy: {
+    viewer: "guest",
+    viewedAs: "guest",
+    attempt: null,
+    pair: "x",
+    renderId: "render-1",
+    startsHidden: true,
+  },
+};
 
 const ITEM: ProductListItem = {
   id: toProductId("0195f0c2-0000-7000-8000-000000000001"),
@@ -111,6 +125,23 @@ describe("ProductCard", () => {
     const formData = addToCartAction.mock.calls.at(-1)?.[1];
 
     expect(formData?.get("productId")).toBe(ITEM.id);
+  });
+
+  it("カードが無くなった後に届いた追加の失敗に、その商品の名前を添える", async () => {
+    const { promise, resolve } = Promise.withResolvers<AddToCartState>();
+    onTestFinished(() => resolve({ status: "idle" }));
+    addToCartAction.mockReturnValue(promise);
+    const { rerender } = render(
+      <AddToCartFailures place="a">
+        <ProductCard item={ITEM} />
+      </AddToCartFailures>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "カートに追加" }));
+    rerender(<AddToCartFailures place="b">{null}</AddToCartFailures>);
+    await act(async () => resolve(FAILED));
+
+    expect(screen.getByText("スタンドライト をカートに追加できませんでした")).toBeVisible();
   });
 
   it("在庫が無ければ在庫なしを添える", () => {

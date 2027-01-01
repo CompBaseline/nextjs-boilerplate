@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, type RenderOptions, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -9,6 +9,7 @@ import {
   ATTACHMENT_STATE,
   type AttachmentState,
 } from "@/components/app-starter/attachment/attachment.definition";
+import { hideableArea } from "@/components/personal-layer.fixture";
 
 import { UploadPreview } from "./upload-preview";
 
@@ -40,9 +41,10 @@ const FAILED_ITEMS = [
  * 送れなかった 1 件を、状態を動かせる形で描画する。
  *
  * @param options - 取り消しを出すか。
+ * @param rendering - 描画の指定。
  * @returns 状態を動かす関数と、再試行を受け取るモック。
  */
-function renderRetry({ removable = true } = {}) {
+function renderRetry({ removable = true } = {}, rendering: RenderOptions = {}) {
   const onRetry = vi.fn();
   const onRemove = vi.fn();
   const view = (state: AttachmentState | undefined, pending = false) => (
@@ -56,7 +58,7 @@ function renderRetry({ removable = true } = {}) {
       />
     </>
   );
-  const { rerender } = render(view(ATTACHMENT_STATE.ERROR));
+  const { rerender } = render(view(ATTACHMENT_STATE.ERROR), rendering);
 
   return {
     move: (state: AttachmentState | undefined, pending = false) => rerender(view(state, pending)),
@@ -174,9 +176,22 @@ describe("UploadPreview", () => {
   });
 
   it("送信中は操作を止めるが、一覧は残す", () => {
-    render(<UploadPreview items={ITEMS} onRemove={vi.fn()} pending />);
+    render(
+      <UploadPreview
+        items={[...FAILED_ITEMS, { id: "2", name: "handbook.pdf" }]}
+        onMoveDown={vi.fn()}
+        onMoveUp={vi.fn()}
+        onRemove={vi.fn()}
+        onReplace={vi.fn()}
+        onRetry={vi.fn()}
+        pending
+      />,
+    );
 
-    for (const button of screen.getAllByRole("button")) {
+    const buttons = screen.getAllByRole("button");
+
+    expect(buttons).toHaveLength(9);
+    for (const button of buttons) {
       expect(button).toBeDisabled();
     }
     expect(screen.getByText("cover.png")).toBeInTheDocument();
@@ -365,6 +380,34 @@ describe("UploadPreview", () => {
     move(ATTACHMENT_STATE.UPLOADING);
     act(() => screen.getByRole("textbox").focus());
     move(ATTACHMENT_STATE.DONE);
+
+    expect(screen.getByRole("textbox")).toHaveFocus();
+  });
+
+  it("中身が隠れている間に送り終わったら、見えた後に、focus を同じ件の取り消しへ移す", async () => {
+    const { hide, show, wrapper } = hideableArea();
+    const { move } = renderRetry({}, { wrapper });
+    await retryByKeyboard();
+    move(ATTACHMENT_STATE.UPLOADING);
+    act(hide);
+    move(ATTACHMENT_STATE.DONE);
+    expect(document.body).toHaveFocus();
+
+    act(show);
+
+    expect(screen.getByRole("button", { name: "cover.png を取り消す" })).toHaveFocus();
+  });
+
+  it("中身が隠れている間に送り終わり、見えたときに focus がほかに在れば、奪わない", async () => {
+    const { hide, show, wrapper } = hideableArea();
+    const { move } = renderRetry({}, { wrapper });
+    await retryByKeyboard();
+    move(ATTACHMENT_STATE.UPLOADING);
+    act(hide);
+    move(ATTACHMENT_STATE.DONE);
+    act(() => screen.getByRole("textbox").focus());
+
+    act(show);
 
     expect(screen.getByRole("textbox")).toHaveFocus();
   });

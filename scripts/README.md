@@ -174,6 +174,11 @@ so they are declared in `SUBJECTLESS_TESTS` in [`lib/untested-modules.ts`](lib/u
 - **`git ls-files` is the index, not the tree.** In the tree after stripping, there are files that are in the index but gone,
   so only those that exist are taken. The lower bound watches for collapse.
 
+- **`viewer-content.gate.test.ts` checks that every entry point under `src/app` is classified, and that those holding a person's content are
+  wrapped.** It checks the shape only, and cannot tell when a heading, or an entry point classified as public, reads a person's value
+  deeper down. The one-line reason beside each public classification is what a reviewer checks, and the failure output says so.
+  Whether the content is really hidden is checked in the browser ([e2e](../e2e/README.md)).
+
 ## What Is Excluded from Checks
 
 The declarations are owned by [`lib/untested-modules.ts`](lib/untested-modules.ts), and the coverage denominator and the 1:1 gate read
@@ -251,13 +256,10 @@ an addition to `SAMPLE_PATHS`). **If the word may stay on the surviving side, re
 These measurements describe the bundled sample. Threshold rules live in [ADR 0052](../docs/adr/0052-performance-budget.md)
 and CI reads the values in [`performance-budget.yaml`](../performance-budget.yaml).
 
-- Measuring 23 screens three times in sequence took about 16 minutes.
-- With a simulated 150 ms round trip, a screen with little layout or client code took 2.16 s for LCP.
-- Across ten runs, TBT ranged from 11 to 50 ms on `not-found` and from 60 to 179 ms on heavier screens. The screens'
-  timings rose and fell together by a factor of 3 to 4.5. Across four releases, three screens exceeded 200 ms in
-  different runs and measured less than half their respective peaks in other runs.
-- The sample screen with the most client islands had median TBT values of 92, 179 and 234 ms over three runs,
-  with individual attempts ranging from 89 to 252 ms.
+- Measuring 35 screens three times took about 11 minutes on each of four machines, and about 18 minutes on each of two.
+- With the network and CPU slowed while measuring, LCP was 1.7 to 2.1 s on every screen.
+- TBT on `not-found` ranged from 74 to 229 ms across 21 machines. After subtracting it, the difference stayed at or
+  below 96 ms on every screen over six runs, and moved by at most 87 ms on the same screen.
 - The sample measurements exclude assets served by `MEDIA_ORIGIN`, which is unset in the test environment.
 - In a CPU-throttled interaction comparison, repeating the same build changed timings by +12% to +63%.
   The candidate's difference of −9% to −11% was within that variation.

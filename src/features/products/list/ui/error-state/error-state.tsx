@@ -1,40 +1,20 @@
 "use client";
 
-import { Button } from "@/components/design-system/action/button/button";
-import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
+import type { ComponentProps } from "react";
 
-/** `ProductListError` の props。 */
-export type ProductListErrorProps = {
-  /** 表示する文言。境界で正規化済みのものを渡す。 */
-  message: string;
-  /** サーバログとの突合に使う識別子。 */
-  digest?: string;
-  /** 押したときの処理。境界が再描画または再読み込みを指定する。 */
-  onRetry: () => void;
-};
+import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-error-feedback";
+
+/** `ProductListError` の props。エラー境界が組んだものをそのまま受け取る。 */
+export type ProductListErrorProps = Pick<
+  ComponentProps<typeof ApiErrorAlert>,
+  "error" | "onRetry" | "retryPending" | "retryRef"
+>;
 
 /**
  * 商品一覧または詳細の取得に失敗したときの表示。
  *
- * @remarks
- * 画面へ出す文言と再試行の処理は、呼び出し元のエラー境界が渡します。
- * `digest` を受け取ったときだけ、ログとの突合に使える問い合わせ番号を表示します。
+ * @param props - 境界が組んだ失敗と、再試行の操作
  */
-export function ProductListError({ message, digest, onRetry }: ProductListErrorProps) {
-  return (
-    <Alert variant="destructive">
-      <AlertTitle>商品を取得できませんでした</AlertTitle>
-      <AlertDescription className="space-y-3">
-        <p>{message}</p>
-        {digest === undefined ? null : (
-          <p className="text-xs">
-            問い合わせ番号: <code>{digest}</code>
-          </p>
-        )}
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          再試行
-        </Button>
-      </AlertDescription>
-    </Alert>
-  );
+export function ProductListError(props: ProductListErrorProps) {
+  return <ApiErrorAlert {...props} title="商品を取得できませんでした" />;
 }

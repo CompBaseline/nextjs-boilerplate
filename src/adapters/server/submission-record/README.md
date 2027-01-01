@@ -22,13 +22,14 @@ operation. The verification requirement is therefore `unit`.
 | Module | Role |
 | --- | --- |
 | [`record-state.ts`](record-state.ts) | The rules. From the records that are present, decides whether to send and which records to add and remove. Knows neither cookies nor the clock |
-| [`record-cookie.ts`](record-cookie.ts) | Seals records into cookies and reads them back |
+| [`record-cookie.ts`](record-cookie.ts) | Seals records, and the names kept with them, into cookies and reads them back |
 | [`completion-proof.ts`](completion-proof.ts) | Seals and opens the proof that a submission went through, for a success shown on another page |
 | [`submission-record.ts`](submission-record.ts) | The entry point. Joins the three with the person signed in, and makes the `RecordedSend` an endpoint asks for |
 
 ## How to Record an Operation
 
-1. Declare the operation in the app layer with its name, and with whether a success in another tab stops an outdated screen (`stopsOutdated`).
+1. Declare the operation in the app layer with its name, and with whether a success in another tab stops an outdated screen (`stopsOutdated`). When the
+   screen shows what was sent, also give `disclosure`: how to tell that the content can be read, and that two contents are the same.
 2. Make the endpoint in `server/api` take a `RecordedSend` instead of the key, and pass its `onAttempt` to the request.
 3. Write three Server Actions: one that calls `reserve` (or `reserveResend`), one that calls `sendRecorded`, and one that calls `endRecord`. Each
    checks authorization itself.
@@ -40,8 +41,10 @@ operation. The verification requirement is therefore `unit`.
 - **The name of an operation is part of the cookie.** Renaming it makes the records already in browsers unreadable, and the submissions they
   hold can no longer be settled
 - **A record holds at most 1,000 bytes, and all records together 3,500**, counted as the sealed cookies. Browsers limit one cookie to 4,096 bytes,
-  and servers limit the whole header. Content that can grow is replaced by a digest
-- **What a record holds is sealed but stays in the browser for up to 30 days.** Record no secret and nothing the resend does not need
+  and servers limit the whole header. Content that can grow is replaced by a digest. Names count toward the total but not
+  toward the 1,000, and are dropped first when the total is exceeded
+- **What a record holds is sealed but stays in the browser for up to 30 days.** Record no secret, and nothing the resend does not
+  need except the names (`labels`) that show the content again
 - **Only a reply to the person who made the record may carry it**
 
 ## Related ADRs

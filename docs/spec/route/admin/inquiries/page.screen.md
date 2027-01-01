@@ -29,6 +29,14 @@ contains neither the sort key nor the other columns. Replacing rows locally woul
 
 The list is refetched when a notification arrives. The refetch's loading applies only inside the list, and the receiving status stays.
 
+**When the connection keeps being refused before it opens, a message and a button appear right under the receiving
+status**: 「新しい問い合わせを受け取れていません。」 and 「最新の問い合わせを読み込む」. Repeated refusals alone do not
+trigger a refetch. Because updates may have been missed, they stay after the connection opens, until a refetch the
+operator asked for after that is drawn. A refetch for another reason does not remove them. While connected, the message
+is 「受け取れていない問い合わせがあるかもしれません。」 (some inquiries may not have been received). They are not shown
+while offline or after receiving has stopped. If the button had the focus when it disappeared, the focus moves to the
+receiving status.
+
 ## Loading and Empty
 
 The loading UI lines up frames of row height. How many rows exist is unknown until fetched, so the count is kept to what fits

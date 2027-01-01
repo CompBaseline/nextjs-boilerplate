@@ -17,8 +17,8 @@ function Body() {
     <ContentContainer className="space-y-4 py-8">
       <h1 className="text-2xl font-semibold">画面の本文</h1>
       <p>
-        器は幅を絞りません。読み幅と左右余白は `ContentContainer` が持ちます。全幅の背景や図を
-        置く画面も、器を剥がさずに済みます。
+        器は幅を絞りません。読み幅と左右余白は `ContentContainer`
+        が持ちます。全幅の背景や図を置く画面も、器を剥がさずに済みます。
       </p>
     </ContentContainer>
   );

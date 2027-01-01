@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@/components/cn";
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "@/components/icon";
+import { usePersonalLayer } from "@/components/personal-layer";
 import { KbdGroup } from "../../display/kbd/kbd";
 import { MENUBAR_ITEM_VARIANT, type MenubarItemVariant } from "./menubar.definition";
 
@@ -89,7 +90,9 @@ function MenubarGroup({ ...props }: ComponentProps<typeof MenubarPrimitive.Group
  * @see Storybook `Navigation/Menubar`
  */
 function MenubarPortal({ ...props }: ComponentProps<typeof MenubarPrimitive.Portal>) {
-  return <MenubarPrimitive.Portal data-slot="menubar-portal" {...props} />;
+  return (
+    <MenubarPrimitive.Portal container={usePersonalLayer()} data-slot="menubar-portal" {...props} />
+  );
 }
 
 /**

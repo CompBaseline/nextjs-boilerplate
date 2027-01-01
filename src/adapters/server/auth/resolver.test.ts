@@ -74,6 +74,7 @@ describe("getSessionResolver", () => {
     getSessionResolver();
 
     expect(taintUniqueValue).toHaveBeenCalledWith(expect.any(String), config, config.sessionSecret);
+    expect(taintUniqueValue.mock.calls[0]?.[1]).toBe(config);
   });
 
   // sample:begin
@@ -113,6 +114,16 @@ describe("getSessionResolver", () => {
     getSessionResolver();
 
     expect(createDefaultSessionResolver).toHaveBeenCalledOnce();
+  });
+
+  it("署名鍵の登録は、組み立てる前に 1 度だけ行う", async () => {
+    const { getSessionResolver } = await importResolver();
+
+    getSessionResolver();
+    getSessionResolver();
+
+    expect(taintUniqueValue).toHaveBeenCalledOnce();
+    expect(taintUniqueValue).toHaveBeenCalledBefore(createDefaultSessionResolver);
   });
 
   // ----- 異常系 -----

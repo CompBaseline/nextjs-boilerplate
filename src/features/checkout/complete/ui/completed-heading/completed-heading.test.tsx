@@ -8,7 +8,7 @@ const { reportShown } = vi.hoisted(() => ({ reportShown: vi.fn() }));
 
 vi.mock("@/adapters/client/api/submissions", () => ({ reportShown }));
 
-import { knownCompletions } from "@/components/known-completions";
+import { shownCompletions } from "@/components/known-completions";
 import { SeenObserver } from "@/components/recorded-submission.fixture";
 
 import { COMPLETION_PROOF_PARAM, purchaseCompletePath } from "../../../paths";
@@ -18,7 +18,7 @@ const NOTICE = { operation: "order", ref: "ref", proof: "sealed" };
 
 beforeEach(() => {
   reportShown.mockReset().mockResolvedValue(undefined);
-  knownCompletions.clear();
+  shownCompletions.clear();
   vi.stubGlobal("IntersectionObserver", SeenObserver);
   window.history.replaceState(null, "", purchaseCompletePath("PURCHASE-CODE", "sealed"));
 });
@@ -33,7 +33,7 @@ describe("CompletedHeading", () => {
     render(<CompletedHeading notice={NOTICE}>できました</CompletedHeading>);
 
     await waitFor(() => expect(reportShown).toHaveBeenCalledExactlyOnceWith(NOTICE));
-    expect(knownCompletions.has(NOTICE.ref)).toBe(true);
+    expect(shownCompletions.has(NOTICE.ref)).toBe(true);
     const { searchParams } = new URL(window.location.href);
     expect(searchParams.has(COMPLETION_PROOF_PARAM)).toBe(false);
     expect(searchParams.get("purchase")).toBe("PURCHASE-CODE");

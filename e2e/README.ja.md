@@ -67,7 +67,7 @@ story 単位の検査（[`vrt/`](../vrt/README.ja.md)）とは**見ている対�
 ### フォーカス
 
 見るのは 3 点 —— 開いたときに焦点が面へ入る・開いている間 `Tab` が背面へ抜けない・閉じたら
-開いた導線へ戻る。網羅はせず、**機構（ドロワー / モーダル / メニュー）ごとに 1 本**の形を残す。
+開いた導線へ戻る。網羅はせず、**機構（ドロワー / モーダル / メニュー / ドロワーの上に開いた確認）ごとに 1 本**の形を残す。
 
 - **入ると戻るは 1 本にまとめる。**順序そのものが検査で、焦点が入っていない状態で戻り先を見ても、
   戻ったのか一度も動いていないのかが区別できない
@@ -245,6 +245,9 @@ make e2e-metadata   # 索引させる設定で build して起動し、公開面
 操作の前に対象を待つので、この宣言は要らない。a11y が待つ理由は撮影と逆向きで、届く前に評価すると
 `Suspense` の fallback（skeleton）を画面として見る。skeleton は landmark も見出しも持たないことが
 多く、**違反が出ない方向へ倒れる**ので、待ち漏れは結果からは判らない。
+
+開いたときにブラウザの側で末尾まで送る枠を持つ画面には、その枠の CSS 選択子を `scrolledToEnd` に書く。
+待つのは撮影だけで、枠が末尾に着くまで待つ。
 
 ## 落ちたときにどれをやるか
 
@@ -490,8 +493,8 @@ landmark・`main`・h1（`region` / `landmark-one-main` / `page-has-heading-one`
 
 外してよいのは**開く手段が無い**画面だけである。「まだ書けていない」は理由にならない。
 
-宣言 1 つは、開く画面なら `route` / `name` / `path` に、要るときだけ `signedIn` / `mask` / `settled` を
-添える。開かない route は `route` と `skip`（理由と、その理由が消える撤去条件）を持つ。
+宣言 1 つは、開く画面なら `route` / `name` / `path` に、要るときだけ `signedIn` / `mask` / `settled` /
+`scrolledToEnd` を添える。開かない route は `route` と `skip`（理由と、その理由が消える撤去条件）を持つ。
 
 - **保護された画面は撮れないのではなく、開き方が違うだけである。**session を持たずに開くとログインへ
   送られ、撮れるのはログイン画面になる。`signedIn` に**役割まで**宣言するのは、認証だけでは足りない
@@ -578,10 +581,10 @@ E2E の報告が無い commit では画面を 1 枚も撮り直さない。1 対
 | `a11y/` | 画面単位の a11y。1 つのエンジンで回る |
 | `maintenance/` | 配信を止めた状態の成立。**別の起動で回る**（前述） |
 | `metadata/` | インデックスさせる側の公開面。**別の build で回る**（前述） |
-| `submissions/` | 送信が二重に成立しないこと、結果の分からない送信が送った本人にだけ戻ること、開いたままの画面が、その後にログインした別の人として書き込まないこと、送信を待つ間に戻ったり別の画面へ移ったりしても、移動も失敗の知らせも失われないこと。成立と書き込みを数える受け手へ繋いだ**別の起動で**、3 つのエンジンで回る。ベースライン画像は撮らない。受け手の判定は `backend.ts` が持つ <!-- sample:line --> |
+| `submissions/` | 送信が二重に成立しないこと、結果の分からない送信が送った本人にだけ戻ること、開いたままの画面が、その後にログインした別の人として書き込まず、前の人の内容を消すこと、送信を待つ間に戻ったり別の画面へ移ったりしても、移動も失敗の知らせも失われないこと。成立と書き込みを数える受け手へ繋いだ**別の起動で**、3 つのエンジンで回る。ベースライン画像は撮らない。受け手の判定は `backend.ts` が持つ <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | 実行環境と比較条件 |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | 別の起動・別の build で回る側の設定。ベースライン画像を撮らないのでエンジンは 1 つ |
-| [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | 成立を数える受け手へ繋ぐ側の設定。3 つのエンジンで回り、ベースライン画像は撮らない <!-- sample:line --> |
+| [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | 成立を数える受け手へ繋ぐ側の設定。3 つのエンジンで回り、人の内容を持つ画面を全部開く照合だけは 1 つで回す。ベースライン画像は撮らない <!-- sample:line --> |
 | [`../.makefiles/testing/e2e.mk`](../.makefiles/testing/e2e.mk) | build・起動・後片付け。画面ごとの Core Web Vitals（`make lighthouse`）も同じ起動に相乗りする |
 
 ## spec が指す経路は、実在する route でなければならない

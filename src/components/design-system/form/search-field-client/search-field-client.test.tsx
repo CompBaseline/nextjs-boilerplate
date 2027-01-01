@@ -203,6 +203,38 @@ describe("SearchFieldClient", () => {
     expect(onSearch).toHaveBeenCalledWith("本");
   });
 
+  it("虫眼鏡を押すと検索欄へ focus が移る", () => {
+    const { container } = render(<SearchFieldClient label="項目を検索" onSearch={noop} />);
+    const addon = container.querySelector("[data-slot='input-group-addon']");
+    if (addon === null) throw new Error("addon が見つかりません");
+
+    fireEvent.click(addon);
+
+    expect(screen.getByRole("searchbox", { name: "項目を検索" })).toHaveFocus();
+  });
+
+  it.each([
+    ["変換中と名乗る Enter", { key: "Enter", keyCode: 13, isComposing: true }],
+    ["IME が処理した Enter", { key: "Enter", keyCode: 229 }],
+  ])("%s では確定せず、変換を終えた後の Enter で確定する", (_, composing) => {
+    const onSearch = vi.fn();
+    render(
+      <SearchFieldClient
+        commit={SEARCH_FIELD_COMMIT.SUBMIT}
+        label="項目を検索"
+        onSearch={onSearch}
+      />,
+    );
+    const input = screen.getByRole("searchbox", { name: "項目を検索" });
+
+    type("本");
+    fireEvent.keyDown(input, composing);
+    expect(onSearch).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+    expect(onSearch).toHaveBeenCalledExactlyOnceWith("本");
+  });
+
   it("Enter でも確定する", () => {
     const onSearch = vi.fn();
     render(

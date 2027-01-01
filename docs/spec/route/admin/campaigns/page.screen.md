@@ -86,16 +86,21 @@ row's confirmation was opened meanwhile, that one stays open.
 
 ## Results stay above the list
 
-**Both success and failure appear above the table, in one place for the whole list.** The confirmation closes, so they cannot stay
-inside it; one per row would leave it unclear which result is the latest.
+**Both success and failure appear above the table, in one place for the whole list, the latest first.** The confirmation closes, so
+they cannot stay inside it; one per row would leave it unclear which result is the latest. **A result stays, below later results,
+until that row is sent again and answered**, so that no answer goes unnoticed. An earlier failure is
+removed when the refetched list shows its row as suspended; moving to another page removes them all. **A result that arrives after
+moving to another page appears above the list moved to.** It has not been seen yet, so moving does not discard it.
+The same holds for one that arrives while the screen moves by itself to the last page, or on a page whose list is not shown.
 
 | Outcome | What is shown |
 | --- | --- |
 | Success | 「{code} の配布を停止しました」 (distribution of {code} stopped), and that coupons already distributed stay usable |
-| Already suspended | That it could not be suspended, naming the code, saying it is already suspended and that the list has been updated |
+| Already suspended | That it could not be suspended, naming the code, saying it is already suspended |
+| A conflict on a resend while the outcome is open | That the result could not be confirmed, naming the code, saying the earlier suspension may still be processing or it is already suspended |
 | The target was not sent | That it could not be suspended, asking to open the screen again |
-| The outcome is not known | That the result could not be confirmed, with the catalog's wording for that category |
-| Any other failure | That it could not be suspended, with the catalog's wording for that category |
+| The outcome is not known | That the result could not be confirmed, naming the code, with the catalog's wording for that category |
+| Any other failure | That it could not be suspended, naming the code, with the catalog's wording for that category |
 
 **The success message repeats that coupons already distributed stay usable.** What was read in the confirmation stays, in the
 same words, after it closes.
@@ -125,8 +130,7 @@ the moment content renders and moves the pagination placed below.
 
 ## How Failure Looks
 
-**When the list cannot be fetched, the main content, heading included, is replaced.** The layout shell stays, as
-[`../layout.screen.md`](../layout.screen.md) promises.
+**When the list cannot be fetched, only the list is replaced, with a failure headed 「キャンペーンの一覧を表示できませんでした」 (the campaign list could not be shown) and a retry.** The heading, the note on the distribution period, the action to create a campaign, and the results of suspensions stay. Whether a suspension went through can still be read, and the heading of the failure says that what failed is the list, not the suspension.
 
 ## Breadcrumbs
 
@@ -135,7 +139,7 @@ the moment content renders and moves the pagination placed below.
 ## Checking in the Catalog
 
 Storybook's `Page/Admin/Campaigns/List` holds: every status mixed with a fully distributed row (with tablet and smartphone), no
-campaigns, loading, a fetch failure, a middle page, the last page, a single page only, the row actions opened, the suspension
+campaigns, loading, a fetch failure (alone, after a success, and after a rejection), a middle page, the last page, a single page only, the row actions opened, the suspension
 confirmation, success, already suspended, another failure, and a long code. Sending is held by
 `Features/Admin/Campaigns/List/SuspendDialog/Submitting`.
 

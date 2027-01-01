@@ -11,6 +11,7 @@ import {
   SheetTrigger,
 } from "@/components/design-system/overlay/sheet/sheet";
 import { MenuIcon } from "@/components/icon";
+import { useShellMenu } from "@/components/shell/shell-menu";
 
 import type { AppShellNavItem } from "./app-shell.definition";
 import { AppShellNavLink } from "./app-shell-nav-link";
@@ -33,14 +34,16 @@ export type AppShellMenuProps = {
  * @see Storybook `Layout/AppShell`
  */
 export function AppShellMenu({ items, navSlot }: AppShellMenuProps) {
+  const { open, onOpenChange, onCloseAutoFocus } = useShellMenu();
+
   return (
-    <Sheet>
+    <Sheet onOpenChange={onOpenChange} open={open}>
       <SheetTrigger asChild>
         <Button variant="ghost" size="sm" className="md:hidden" aria-label="メニューを開く">
           <MenuIcon aria-hidden="true" />
         </Button>
       </SheetTrigger>
-      <SheetContent side="left" className="w-72">
+      <SheetContent className="w-72" onCloseAutoFocus={onCloseAutoFocus} side="left">
         <SheetHeader>
           <SheetTitle>メニュー</SheetTitle>
         </SheetHeader>

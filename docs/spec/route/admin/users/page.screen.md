@@ -55,6 +55,10 @@ keeps the loaded rows until the user reloads. After the reload reflects the clos
 
 **The failure message includes the target's name.** Which row the result is for remains clear even after the row disappears.
 
+**A result that arrives after moving to another page appears above the list moved to.** It has not been seen yet, so moving does not discard it. The same holds for one that arrives while the screen moves by itself to the last page, or on a page whose list is not shown.
+
+**Results for different accounts that have not been seen yet are all shown, newest first.** A later result does not hide an earlier one. Sending again for the same account replaces its earlier result.
+
 ## Pagination
 
 **Below the table, place pagination that can jump to any page.** Show the first, the last, and the neighbors of the current page, and
@@ -69,6 +73,10 @@ same spot cannot be aimed at.
 
 **Keep the table's shape, and convey only that there are none.**
 
+## How Failure Looks
+
+**When the list cannot be fetched, only the list is replaced, with a failure headed 「利用者の一覧を表示できませんでした」 (the user list could not be shown) and a retry.** The heading, the filter, and the results of closing accounts stay.
+
 ## Breadcrumbs
 
 **None.** The sidebar list points directly to this screen, with no level in between.
@@ -76,7 +84,7 @@ same spot cannot be aimed at.
 ## Checking in the Catalog
 
 Storybook's `Page/Admin/Users/List` holds: the first page, active only, closed only, a middle page, the last page, a single page only, no
-matches, the row actions opened, the closure confirmation, success, the rejected state, a full name of the contract's maximum length,
+matches, the row actions opened, the closure confirmation, success, the rejected state, a fetch failure (alone, after a success, and after a rejection), a full name of the contract's maximum length,
 tablet and smartphone.
 
 ## Related

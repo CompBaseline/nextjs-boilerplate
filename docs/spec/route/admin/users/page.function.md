@@ -29,6 +29,10 @@ value the contract rejects as is yields only a rejection, leaving the person who
 the same way** — the contract caps page numbers, and sending a value beyond it without falling back shows an error page instead of
 the list.
 
+**A page number past the last page moves to the last page.** Rows can leave the list while someone is on its last page, and an
+empty table would say that there are none.
+The loading frames are shown until it gets there, and the page number that was past the end is not left in the history. The move needs JavaScript; without it, the frames stay.
+
 **Default values are not put in the URL.** It would give the same list two addresses.
 
 ## Issuing starts from a row
@@ -63,6 +67,7 @@ continues. Closing one's own account ends that account holder's session.
 | Rejected because in-progress purchases remain | Treated as not closable until the purchases finish or are cancelled. **Does not assume asynchronous cancellation or stock restoration** |
 | No target was sent | Treated as something to fix by reopening the screen |
 | Insufficient role | Does not appear on this screen, because the layout shell stops it at the entry point |
+| The list cannot be fetched | Only the list is replaced by a failure with a retry; the rest of the screen, the results of closing accounts included, stays ([0046](../../../../adr/0046-error-handling.md)) |
 
 ## Related
 

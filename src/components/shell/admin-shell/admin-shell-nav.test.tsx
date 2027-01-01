@@ -2,12 +2,24 @@
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 const { usePathname } = vi.hoisted(() => ({ usePathname: vi.fn(() => "/admin/reports") }));
 
 vi.mock("next/navigation", () => ({ usePathname }));
+
+// 渡した `replace` は DOM に出ない。本物の Link を包み、受け取った値だけを属性に写す。
+vi.mock("next/link", async (importOriginal) => {
+  const { default: Link } = await importOriginal<typeof import("next/link")>();
+
+  return {
+    default: (props: ComponentProps<typeof Link>) => (
+      <Link {...props} data-replace={props.replace === true} />
+    ),
+  };
+});
 
 import type { AdminShellNavGroup } from "./admin-shell.definition";
 import { AdminShellNav } from "./admin-shell-nav";
@@ -38,6 +50,22 @@ describe("AdminShellNav", () => {
     renderNav();
 
     expect(screen.getAllByRole("link")).toHaveLength(3);
+  });
+
+  it("指定しなければ、どの導線も履歴を積んで移る", () => {
+    renderNav();
+
+    for (const link of screen.getAllByRole("link")) {
+      expect(link).toHaveAttribute("data-replace", "false");
+    }
+  });
+
+  it("履歴を積まない指定は、まとまりをまたいで全部の導線へ渡す", () => {
+    render(<AdminShellNav groups={GROUPS} label="管理メニュー" replace />);
+
+    for (const link of screen.getAllByRole("link")) {
+      expect(link).toHaveAttribute("data-replace", "true");
+    }
   });
 
   it("いま開いている画面に印を付ける", () => {

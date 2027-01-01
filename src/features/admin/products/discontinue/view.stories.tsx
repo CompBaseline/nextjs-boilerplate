@@ -360,6 +360,27 @@ export const Conflicted: Story = {
   },
 };
 
+/** 待っている間に進行中の購入が入り、結果も一時的な失敗だった状態。出す先の確認が無いので、残っている購入の上に理由が出る。 */
+export const UnavailableWhileBlocked: Story = {
+  render: (args) => (
+    <RefetchingView
+      {...args}
+      outcome={failedActionState({
+        formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+        kind: ErrorKind.UNAVAILABLE,
+      })}
+      remainingAfter={remaining({ status: "ready", items: REMAINING_PURCHASES, partial: false })}
+      standingAfter={BLOCKED}
+    />
+  ),
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await openConfirmation(canvasElement);
+    await submitDiscontinue();
+    await within(canvasElement).findByText(/現在サービスを利用できません/);
+  },
+};
+
 /** 一時的に受け付けられない状態。確認は開いたまま、中に理由が出る。 */
 export const Unavailable: Story = {
   args: {
@@ -429,6 +450,35 @@ export const ResendRefused: Story = {
     await userEvent.click(within(dialog).getByRole("button", { name: "廃番にする" }));
     await within(dialog).findByText(/実行する権限がありません/);
     within(dialog).getByRole("button", { name: "廃番にする" }).focus();
+  },
+};
+
+/** 結果が分からないまま送り直し、処理中か進行中の購入のどちらかで断られた状態。条件は止まったままで、もう一度送れる。 */
+export const ResendConflicted: Story = {
+  args: {
+    discontinueAction: (previous) =>
+      Promise.resolve(
+        previous.status === "error"
+          ? failedActionState({
+              formError: DISCONTINUE_CONFLICT_MESSAGE,
+              kind: ErrorKind.CONFLICT,
+            })
+          : failedActionState({
+              formError: "現在サービスを利用できません。しばらくしてから再試行してください。",
+              kind: ErrorKind.UNAVAILABLE,
+            }),
+      ),
+  },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await openConfirmation(canvasElement);
+    await submitDiscontinue();
+
+    const dialog = within(document.body).getByRole("alertdialog");
+
+    await within(dialog).findByText(/現在サービスを利用できません/);
+    await userEvent.click(within(dialog).getByRole("button", { name: "廃番にする" }));
+    await within(canvasElement).findByText(/前回の廃番がまだ処理中/);
   },
 };
 

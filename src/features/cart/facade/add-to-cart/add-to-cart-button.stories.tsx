@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { mocked, userEvent, within } from "storybook/test";
 
-import { failedActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { EARPHONE_LINE } from "../../cart.fixture";
 import { addToCartAction } from "./add-to-cart";
+import { failedAddition } from "./add-to-cart.fixture";
 import { AddToCartButton } from "./add-to-cart-button";
 import { ADD_TO_CART_OPEN_MESSAGE } from "./form-state";
 
@@ -24,7 +24,11 @@ const meta = {
       },
     },
   },
-  args: { productId: EARPHONE_LINE.productId, stockQuantity: 12 },
+  args: {
+    productId: EARPHONE_LINE.productId,
+    productName: "ワイヤレスイヤホン",
+    stockQuantity: 12,
+  },
 } satisfies Meta<typeof AddToCartButton>;
 
 export default meta;
@@ -46,11 +50,7 @@ export const OutOfStock: Story = {
 /** 入ったか分からない場合の答え。 */
 const openOutcome = () => {
   mocked(addToCartAction).mockResolvedValue(
-    withOpenSubmission(
-      failedActionState({ formError: ADD_TO_CART_OPEN_MESSAGE }),
-      EARPHONE_LINE.productId,
-      "",
-    ),
+    withOpenSubmission(failedAddition(ADD_TO_CART_OPEN_MESSAGE), EARPHONE_LINE.productId),
   );
 };
 

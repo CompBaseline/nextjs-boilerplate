@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell/app-shell";
 
 import { SITE_NAME } from "../site";
+import { ViewerChangeNotice } from "../viewer-watch";
 
 /**
  * 認証まわりの画面の外枠。
@@ -14,6 +15,7 @@ import { SITE_NAME } from "../site";
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <AppShell siteName={SITE_NAME} navItems={[]}>
+      <ViewerChangeNotice />
       {children}
     </AppShell>
   );

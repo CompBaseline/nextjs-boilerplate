@@ -1,4 +1,5 @@
 import { browserAttemptContext, verifySession } from "@/adapters/server/auth/session";
+import { PersonalArea } from "@/app/personal-area";
 import { MypageLogoutForm } from "@/features/account/mypage/header";
 
 /** マイページのログアウト操作。 */
@@ -7,5 +8,9 @@ export async function MypageLogout() {
 
   const context = await browserAttemptContext();
 
-  return <MypageLogoutForm formKey={context?.formKey} />;
+  return (
+    <PersonalArea viewedAs="person">
+      <MypageLogoutForm formKey={context?.formKey} />
+    </PersonalArea>
+  );
 }

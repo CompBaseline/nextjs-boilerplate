@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  parseViewedAs,
   parseViewer,
   readViewerField,
   type ScreenViewer,
+  toViewerPair,
   toViewerValue,
   VIEWER_FIELD,
 } from "./viewer";
@@ -42,6 +44,44 @@ describe("parseViewer", () => {
     ["照合値の短いゲスト", `guest.${REFERENCE.slice(1)}`],
   ])("%s は、ゲストとして扱わず、読めない人とする", (_, value) => {
     expect(parseViewer(value)).toEqual({ kind: "unreadable" });
+  });
+});
+
+describe("parseViewedAs", () => {
+  // ----- 正常系 -----
+  it.each([
+    "person",
+    "admin",
+    "guest", // sample:line
+    "registration",
+  ])("%s を、その立場として読む", (value) => {
+    expect(parseViewedAs(value)).toBe(value);
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["届いていない値", null],
+    ["空の値", ""],
+    ["知らない立場", "owner"],
+    ["大文字の立場", "Person"],
+  ])("%s は、どの立場としても読まない", (_, value) => {
+    expect(parseViewedAs(value)).toBeNull();
+  });
+});
+
+describe("toViewerPair", () => {
+  it("2 つの値を、決まった順でまとめる", () => {
+    const values = new Map([
+      ["auth_last_turn", "last"],
+      ["auth_turn", "now"],
+    ]);
+
+    expect(toViewerPair((name) => values.get(name))).toBe("now.last");
+  });
+
+  it("片方だけのときも、どちらの値かが分かる", () => {
+    expect(toViewerPair((name) => (name === "auth_turn" ? "k" : ""))).toBe("k.");
+    expect(toViewerPair((name) => (name === "auth_last_turn" ? "k" : undefined))).toBe(".k");
   });
 });
 

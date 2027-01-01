@@ -15,6 +15,7 @@ import {
 } from "react";
 
 import { cn } from "@/components/cn";
+import { isComposingKey } from "@/components/composing-key";
 import { EyeIcon, LinkIcon, UnlinkIcon } from "@/components/icon";
 import { SanitizedRichText } from "@/model/rich-text/sanitized-rich-text";
 import { Button } from "../../action/button/button";
@@ -184,15 +185,17 @@ function RichTextEditorHint({
  */
 function RichTextEditorToggle({
   action,
+  disabled,
   editor,
 }: {
   /** toolbar に並べる操作。 */
   action: RichTextEditorToggleAction;
+  /** 押せなくするか。 */
+  disabled: boolean;
   /** 操作対象の editor。 */
   editor: Editor;
 }) {
   const isActive = useEditorState({ editor, selector: (state) => action.isActive(state.editor) });
-  const isEditable = useEditorState({ editor, selector: (state) => state.editor.isEditable });
   const handleClick = useCallback(() => action.run(editor), [action, editor]);
 
   return (
@@ -201,7 +204,7 @@ function RichTextEditorToggle({
         aria-label={action.label}
         className={TOOLBAR_BUTTON_CLASS_NAME}
         data-slot="rich-text-editor-toggle"
-        disabled={!isEditable}
+        disabled={disabled}
         onClick={handleClick}
         pressed={isActive}
       >
@@ -216,16 +219,19 @@ function RichTextEditorToggle({
  */
 function RichTextEditorCommand({
   action,
+  disabled,
   editor,
 }: {
   /** toolbar に並べる操作。 */
   action: RichTextEditorCommandAction;
+  /** 押せなくするか。 */
+  disabled: boolean;
   /** 操作対象の editor。 */
   editor: Editor;
 }) {
   const isEnabled = useEditorState({
     editor,
-    selector: (state) => state.editor.isEditable && action.isEnabled(state.editor),
+    selector: (state) => action.isEnabled(state.editor),
   });
   const handleClick = useCallback(() => action.run(editor), [action, editor]);
 
@@ -235,7 +241,7 @@ function RichTextEditorCommand({
         aria-label={action.label}
         className={TOOLBAR_BUTTON_CLASS_NAME}
         data-slot="rich-text-editor-command"
-        disabled={!isEnabled}
+        disabled={disabled || !isEnabled}
         onClick={handleClick}
         size={BUTTON_SIZE.SMALL}
         type="button"
@@ -252,10 +258,13 @@ function RichTextEditorCommand({
  */
 function RichTextEditorFrame({
   className,
+  disabled,
   editor,
 }: {
   /** 外枠へ追加する class。 */
   className?: string;
+  /** 読み取り専用か。 */
+  disabled: boolean;
   /** 操作対象の editor。 */
   editor: Editor;
 }) {
@@ -269,7 +278,6 @@ function RichTextEditorFrame({
     editor,
     selector: (state) => state.editor.isActive("link"),
   });
-  const isEditable = useEditorState({ editor, selector: (state) => state.editor.isEditable });
   // toolbar は state で受ける。付く前の描画が 1 度あり、その回は揃える相手が無い。
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const activeToolbarButtonRef = useRef<HTMLButtonElement | undefined>(undefined);
@@ -352,7 +360,7 @@ function RichTextEditorFrame({
 
   const handleLinkKeyDown = useCallback(
     (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.key !== "Enter") {
+      if (event.key !== "Enter" || isComposingKey(event)) {
         return;
       }
 
@@ -365,7 +373,12 @@ function RichTextEditorFrame({
   const commandActions = isPreviewing
     ? null
     : RICH_TEXT_EDITOR_COMMAND_ACTIONS.map((action) => (
-        <RichTextEditorCommand action={action} editor={editor} key={action.id} />
+        <RichTextEditorCommand
+          action={action}
+          disabled={disabled}
+          editor={editor}
+          key={action.id}
+        />
       ));
 
   const linkErrorMessage = hasLinkError ? (
@@ -375,7 +388,7 @@ function RichTextEditorFrame({
   ) : null;
 
   const linkForm =
-    isLinkFormOpen && !isPreviewing ? (
+    isLinkFormOpen && !isPreviewing && !disabled ? (
       <div className="flex flex-col gap-2 border-border border-b px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <Label htmlFor={linkInputId}>リンク先</Label>
@@ -429,21 +442,31 @@ function RichTextEditorFrame({
           {isPreviewing
             ? null
             : RICH_TEXT_EDITOR_MARK_ACTIONS.map((action) => (
-                <RichTextEditorToggle action={action} editor={editor} key={action.id} />
+                <RichTextEditorToggle
+                  action={action}
+                  disabled={disabled}
+                  editor={editor}
+                  key={action.id}
+                />
               ))}
           {isPreviewing
             ? null
             : RICH_TEXT_EDITOR_BLOCK_ACTIONS.map((action) => (
-                <RichTextEditorToggle action={action} editor={editor} key={action.id} />
+                <RichTextEditorToggle
+                  action={action}
+                  disabled={disabled}
+                  editor={editor}
+                  key={action.id}
+                />
               ))}
           {isPreviewing ? null : (
             <RichTextEditorHint label="リンク">
               <Toggle
-                aria-expanded={isLinkFormOpen}
+                aria-expanded={isLinkFormOpen && !disabled}
                 aria-label="リンク"
                 className={TOOLBAR_BUTTON_CLASS_NAME}
                 data-slot="rich-text-editor-link"
-                disabled={!isEditable}
+                disabled={disabled}
                 onClick={toggleLinkForm}
                 pressed={isLinkActive}
               >
@@ -512,6 +535,7 @@ export type RichTextEditorProps = {
   id?: string;
   /**
    * `true` の間は読み取り専用になり、書式の操作が効かなくなる（プレビューの切り替えは効く）。
+   * 表示した後でも切り替えられる。
    *
    * @defaultValue `false`
    */
@@ -602,9 +626,13 @@ export function RichTextEditor({
     onUpdate: ({ editor: updated }) => onChange(updated.getHTML()),
   });
 
+  useEffect(() => {
+    editor?.setEditable(!disabled, false);
+  }, [disabled, editor]);
+
   if (editor === null) {
     return null;
   }
 
-  return <RichTextEditorFrame className={className} editor={editor} />;
+  return <RichTextEditorFrame className={className} disabled={disabled} editor={editor} />;
 }

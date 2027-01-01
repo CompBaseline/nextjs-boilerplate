@@ -27,7 +27,7 @@ const PHASES: Readonly<Record<string, HeldPhase>> = {
 const EVENTS: Readonly<Record<string, HeldEvent["type"]>> = {
   現れる: "appear",
   "隠れる・離れる": "leave",
-  組が替わったと分かる: "pair-changed",
+  隠す: "conceal",
   "押す:送る": "press-send",
   "押す:もう一度確かめる": "press-recheck",
   "押す:入力を修正してやり直す": "press-revise",
@@ -57,6 +57,7 @@ const ACTIONS: Readonly<Record<string, HeldAction["type"]>> = {
   断りを見せる: "show-refusal",
   送れなかったと見せる: "show-unsent",
   結果が分からないと見せる: "show-unanswered",
+  途中でやめたと見せる: "show-interrupted",
   欄を開く: "open-fields",
   順番を取る: "take-slot",
   順番を返す: "return-slot",
@@ -192,7 +193,7 @@ const neverPairs = Object.entries(NEVER_IN).flatMap(([event, phases]) =>
 
 const variedFor = (phase: string, event: string): readonly Condition[] => [
   "保存値",
-  ...(["無し", "預けている", "送っている", "戻した", "確かめられない"].includes(phase)
+  ...(["休み", "無し", "預けている", "送っている", "戻した", "確かめられない"].includes(phase)
     ? (["戻した中身"] as const)
     : []),
   ...(/^(確かめ|封|押す):/.test(event) ? (["番号"] as const) : []),
@@ -283,6 +284,7 @@ const sceneOf = (phaseName: string, eventName: string, scene: Scene) => {
     seal: handlesSeal ? MINE : null,
     round: handlesSeal && scene.画面の回 !== "開け直して未設定" ? lastRound : 0,
     keepsContent: scene.戻した中身 === "ある",
+    keepsCompleted: false,
   };
 
   return { screen, event: eventAs(eventName, scene, MINE), stored: storedAs(scene.保存値, MINE) };
@@ -293,6 +295,7 @@ const play = (phaseName: string, eventName: string, scene: Scene) => {
 
   return stepHeldScreen(screen, event, {
     pair: PAIR,
+    isShown: true,
     stored,
     slotFree: scene.順番 === "空き",
   });
@@ -345,8 +348,6 @@ const actionOf = (name: string, eventName: string, scene: Scene): HeldAction => 
   switch (type) {
     case undefined:
       throw new Error(`知らないこと: ${name}`);
-    case "remove-broken":
-      return { type, failure: "remove-broken-failed" };
     case "request-seal":
       return { type, revision: REVISION + 1 };
     case "request-open":
@@ -374,7 +375,8 @@ const expectedOf = (phaseName: string, eventName: string, scene: Scene) => {
   const { screen, event, stored } = sceneOf(phaseName, eventName, scene);
   const { outcome, names } = outcomeOf(phaseName, eventName, scene);
   const actions = names.map((name) => actionOf(name, eventName, scene));
-  if (outcome === "変えない") return [screen, actions];
+  const isKept = screen.keepsContent && !names.includes("中身を捨てる");
+  if (outcome === "変えない") return [{ ...screen, keepsContent: isKept }, actions];
 
   const phase = PHASES[outcome.replace("→ ", "")];
   const isSealed = event.type === "sealed";
@@ -389,7 +391,6 @@ const expectedOf = (phaseName: string, eventName: string, scene: Scene) => {
     sending: isSealed ? 1 : resentRound,
     restored: screen.round,
   };
-  const isKept = screen.keepsContent && !names.includes("中身を捨てる");
 
   return [
     {
@@ -399,6 +400,7 @@ const expectedOf = (phaseName: string, eventName: string, scene: Scene) => {
       seal: seals[phase ?? ""] ?? null,
       round: rounds[phase ?? ""] ?? 0,
       keepsContent: names.includes("中身を見せる") || isKept,
+      keepsCompleted: false,
     },
     actions,
   ];
@@ -406,6 +408,7 @@ const expectedOf = (phaseName: string, eventName: string, scene: Scene) => {
 
 const calmSurroundings: HeldSurroundings = {
   pair: PAIR,
+  isShown: true,
   stored: { kind: "none" },
   slotFree: true,
 };
@@ -417,17 +420,30 @@ const restored: HeldScreen = {
   seal: "mine",
   round: 0,
   keepsContent: true,
+  keepsCompleted: false,
 };
 
-const CLEARED_FOR_NEXT: HeldScreen = {
-  phase: "clear",
+const CONCEALED: HeldScreen = {
+  phase: "resting",
   revision: REVISION + 1,
-  pair: "next-person",
+  pair: PAIR,
   seal: null,
   round: 0,
   keepsContent: false,
+  keepsCompleted: false,
 };
-const CHECKING_FOR_NEXT: HeldScreen = { ...CLEARED_FOR_NEXT, phase: "checking", seal: "theirs" };
+const clear: HeldScreen = {
+  ...restored,
+  phase: "clear",
+  seal: null,
+  keepsContent: false,
+};
+
+/** 描き直しの知らせより先に、出来事の側で気づく食い違い。 */
+const OUT_OF_SIGHT: readonly (readonly [string, Partial<HeldSurroundings>])[] = [
+  ["中身が見えていなければ", { isShown: false }],
+  ["組が違えば", { pair: "another-pair" }],
+];
 
 describe("createHeldScreen", () => {
   // ----- 正常系 -----
@@ -530,31 +546,65 @@ describe("stepHeldScreen", () => {
       seal: "mine",
       round: 0,
       keepsContent: false,
+      keepsCompleted: false,
     });
     expect(actions).toEqual([{ type: "request-open", revision: 1, seal: "mine" }]);
   });
 
-  it("前の人が送った物の成立は、いまの人に知らせず、覚えるだけにする", () => {
-    const sending: HeldScreen = { ...restored, phase: "sending", round: 1 };
-
+  it.each(OUT_OF_SIGHT)("%s、届いた成立は知らせず、覚えるだけにして隠す", (_, apart) => {
     const [next, actions] = stepHeldScreen(
-      sending,
+      { ...restored, phase: "sending", round: 1 },
+      { type: "completed", seal: "mine", round: 1, pair: PAIR, isTold: false },
+      { ...calmSurroundings, stored: item("mine"), ...apart },
+    );
+
+    expect(next).toEqual(CONCEALED);
+    expect(actions).toEqual([
+      { type: "drop-notice" },
+      { type: "drop-content" },
+      { type: "remember-completed", seal: "mine" },
+    ]);
+  });
+
+  it.each(["leave", "conceal"] as const)("成立しても残した中身は、次の %s で捨てる", (type) => {
+    const [kept, actions] = stepHeldScreen(
+      { ...restored, phase: "sending", round: 1, keepsContent: false },
       {
         type: "completed",
         seal: "mine",
         round: 1,
         pair: PAIR,
         isTold: false,
+        keepsContent: true,
       },
-      { ...calmSurroundings, pair: "next-person" },
+      { ...calmSurroundings, stored: item("mine") },
     );
 
-    expect(next).toEqual(CLEARED_FOR_NEXT);
+    expect(kept).toMatchObject({ phase: "clear", keepsContent: true, keepsCompleted: true });
     expect(actions).toEqual([
-      { type: "drop-notice" },
-      { type: "drop-content" },
       { type: "remember-completed", seal: "mine" },
+      { type: "show-completed", seal: "mine" },
+      { type: "remove-completed", seal: "mine" },
     ]);
+
+    const [next, afterwards] = stepHeldScreen(kept, { type }, calmSurroundings);
+
+    expect(next).toMatchObject({ keepsContent: false, keepsCompleted: false });
+    expect(afterwards).toContainEqual({ type: "drop-content" });
+  });
+
+  it.each([
+    { situation: "戻しただけで、送り直していない", phase: "restored", isTold: false },
+    { situation: "成立をもう知らせた", phase: "sending", isTold: true },
+  ] as const)("$situation送信の成立では、残すよう求めても中身を捨てる", ({ phase, isTold }) => {
+    const [next, actions] = stepHeldScreen(
+      { ...restored, phase, round: 1 },
+      { type: "completed", seal: "mine", round: 1, pair: PAIR, isTold, keepsContent: true },
+      { ...calmSurroundings, stored: item("mine") },
+    );
+
+    expect(next.keepsContent).toBe(false);
+    expect(actions).toContainEqual({ type: "drop-content" });
   });
 
   it.each(["checking", "sending", "restored"] as const)(
@@ -593,64 +643,155 @@ describe("stepHeldScreen", () => {
     },
   );
 
-  it.each([
-    "checking",
-    "clear",
-    "sealing",
-    "sending",
-    "restored",
-    "unverifiable",
-    "uncleared",
-  ] as const)("%s の画面は、組が替わると、いまの組と新しい番号で読み直す", (phase) => {
+  it.each(
+    OUT_OF_SIGHT.flatMap(([situation, apart]) =>
+      (
+        [
+          "checking",
+          "clear",
+          "sealing",
+          "sending",
+          "restored",
+          "unverifiable",
+          "uncleared",
+        ] as const
+      ).map((phase) => ({ situation, apart, phase })),
+    ),
+  )("$situation、$phase の画面は、答えを受けても控えを開けずに隠す", ({ apart, phase }) => {
     const [next, actions] = stepHeldScreen(
-      { ...restored, phase, round: 3 },
+      { ...restored, phase, keepsContent: false },
       { type: "not-opened", revision: REVISION },
-      { ...calmSurroundings, pair: "next-person", stored: item("theirs") },
+      { ...calmSurroundings, stored: item("theirs"), ...apart },
     );
 
-    expect(next).toEqual(CHECKING_FOR_NEXT);
-    expect(actions).toContainEqual({
-      type: "request-open",
-      revision: REVISION + 1,
-      seal: "theirs",
-    });
+    expect(next).toEqual(CONCEALED);
+    expect(actions.map(({ type }) => type)).not.toContain("request-open");
+  });
+
+  it("現れると、いまの組で読み直す", () => {
+    const [next, actions] = stepHeldScreen(
+      CONCEALED,
+      { type: "appear" },
+      { ...calmSurroundings, pair: "another-pair", stored: item("theirs") },
+    );
+
+    expect(next).toMatchObject({ phase: "checking", pair: "another-pair", seal: "theirs" });
+    expect(actions).toEqual([{ type: "request-open", revision: next.revision, seal: "theirs" }]);
+  });
+
+  it("現れたと届いても、中身が見えていなければ、休んだままにする", () => {
+    expect(
+      stepHeldScreen(
+        CONCEALED,
+        { type: "appear" },
+        { ...calmSurroundings, isShown: false, stored: item("mine") },
+      ),
+    ).toEqual([CONCEALED, []]);
+  });
+
+  it("隠れている間に掃除が控えを消していれば、現れた後に、新しい送信を受ける", () => {
+    const [swept] = stepHeldScreen(CONCEALED, { type: "swept" }, calmSurroundings);
+    const [shown] = stepHeldScreen(swept, { type: "appear" }, calmSurroundings);
+    const [next, actions] = stepHeldScreen(
+      shown,
+      { type: "press-send", revision: shown.revision },
+      calmSurroundings,
+    );
+
+    expect(shown.phase).toBe("clear");
+    expect(next.phase).toBe("sealing");
+    expect(actions).toContainEqual({ type: "request-seal", revision: next.revision });
+  });
+
+  it("成立した後に残した中身で次の送信を始めたら、隠しても捨てず、送っていないと伝える", () => {
+    const [sealing] = stepHeldScreen(
+      { ...clear, keepsContent: true, keepsCompleted: true },
+      { type: "press-send", revision: REVISION },
+      calmSurroundings,
+    );
+    const [concealed, actions] = stepHeldScreen(sealing, { type: "conceal" }, calmSurroundings);
+
+    expect(sealing.phase).toBe("sealing");
+    expect(concealed.keepsContent).toBe(true);
+    expect(actions).toEqual([
+      { type: "drop-notice" },
+      { type: "return-slot" },
+      { type: "show-interrupted" },
+    ]);
+  });
+
+  it("直している文は、隠しても捨てず、そのままページを離れたら捨てる", () => {
+    const [concealed, first] = stepHeldScreen(
+      { ...clear, keepsContent: true },
+      { type: "conceal" },
+      calmSurroundings,
+    );
+    const [left, second] = stepHeldScreen(concealed, { type: "leave" }, calmSurroundings);
+
+    expect(concealed).toEqual({ ...CONCEALED, keepsContent: true });
+    expect(first).toEqual([{ type: "drop-notice" }]);
+    expect(left).toEqual(CONCEALED);
+    expect(second).toEqual([{ type: "drop-content" }]);
   });
 
   // ----- 異常系 -----
-  it("組が替わった後の押下は、読み直すだけで送らない", () => {
+  it.each(OUT_OF_SIGHT)("%s、送り直しの押下は、送らずに隠すだけにする", (_, apart) => {
     const [next, actions] = stepHeldScreen(
       restored,
       { type: "press-send", revision: REVISION },
-      { ...calmSurroundings, pair: "next-person" },
+      { ...calmSurroundings, stored: item("mine"), ...apart },
     );
 
-    expect(next).toEqual(CLEARED_FOR_NEXT);
+    expect(next).toEqual(CONCEALED);
     expect(actions).toEqual([{ type: "drop-notice" }, { type: "drop-content" }]);
   });
 
-  it("戻した中身も控えも無い画面なら、組が替わった後の送る押下を、いまの組で受ける", () => {
-    const clear: HeldScreen = {
-      ...restored,
-      phase: "clear",
-      seal: null,
-      round: 0,
-      keepsContent: false,
-    };
+  it.each(
+    OUT_OF_SIGHT.flatMap(([situation, apart]) =>
+      (["clear", "uncleared"] as const).map((phase) => ({ situation, apart, phase })),
+    ),
+  )(
+    "$situation、$phase の画面で押した新しい送信は、送らずに欄を残し、送っていないと伝える",
+    ({ apart, phase }) => {
+      const [next, actions] = stepHeldScreen(
+        { ...clear, phase, keepsContent: true },
+        { type: "press-send", revision: REVISION },
+        { ...calmSurroundings, ...apart },
+      );
 
+      expect(next).toEqual({ ...CONCEALED, keepsContent: true });
+      expect(actions).toEqual([{ type: "drop-notice" }, { type: "show-interrupted" }]);
+    },
+  );
+
+  it("描き直す前のボタンなら、隠すだけで、送っていないとは伝えない", () => {
     const [next, actions] = stepHeldScreen(
       clear,
-      { type: "press-send", revision: REVISION },
-      { ...calmSurroundings, pair: "next-person", stored: { kind: "none" } },
+      { type: "press-send", revision: REVISION - 1 },
+      { ...calmSurroundings, isShown: false },
     );
 
-    expect(next).toMatchObject({ phase: "sealing", pair: "next-person", keepsContent: false });
-    expect(next.revision).toBeGreaterThan(REVISION);
-    expect(actions).toEqual([
-      { type: "drop-notice" },
-      { type: "take-slot" },
-      { type: "request-seal", revision: next.revision },
-    ]);
+    expect(next).toEqual(CONCEALED);
+    expect(actions).toEqual([{ type: "drop-notice" }]);
   });
+
+  it.each(OUT_OF_SIGHT)(
+    "%s、封が届いても送らず、直している文を残して、送っていないと伝える",
+    (_, apart) => {
+      const [next, actions] = stepHeldScreen(
+        { ...clear, phase: "sealing", keepsContent: true },
+        { type: "sealed", revision: REVISION, seal: "fresh" },
+        { ...calmSurroundings, slotFree: false, ...apart },
+      );
+
+      expect(next).toEqual({ ...CONCEALED, keepsContent: true });
+      expect(actions).toEqual([
+        { type: "drop-notice" },
+        { type: "return-slot" },
+        { type: "show-interrupted" },
+      ]);
+    },
+  );
 
   it.each([
     {
@@ -671,13 +812,13 @@ describe("stepHeldScreen", () => {
       situation: "壊れた控えが残る画面",
       phase: "clear",
       stored: { kind: "broken" },
-      tidying: { type: "remove-broken", failure: "remove-failed" },
-      failure: { type: "remove-failed" },
+      tidying: { type: "remove-broken" },
+      failure: { type: "remove-broken-failed" },
     },
   ] as const)(
-    "$situationでは、組が替わった後の送る押下を、残りを片付けてから受け、片付けられなければ送らない",
+    "$situationでは、送る押下を、残りを片付けてから受け、片付けられなければ送らない",
     ({ phase, stored, tidying, failure }) => {
-      const around: HeldSurroundings = { ...calmSurroundings, pair: "next-person", stored };
+      const around: HeldSurroundings = { ...calmSurroundings, stored };
 
       const [sealing, actions] = stepHeldScreen(
         { ...restored, phase, seal: phase === "uncleared" ? "mine" : null, keepsContent: false },
@@ -687,7 +828,6 @@ describe("stepHeldScreen", () => {
 
       expect(sealing.phase).toBe("sealing");
       expect(actions).toEqual([
-        { type: "drop-notice" },
         tidying,
         { type: "take-slot" },
         { type: "request-seal", revision: sealing.revision },
@@ -701,33 +841,6 @@ describe("stepHeldScreen", () => {
       }
     },
   );
-
-  it.each<{
-    readonly situation: string;
-    readonly screen?: Partial<HeldScreen>;
-    readonly around?: Partial<HeldSurroundings>;
-    readonly revision?: number;
-  }>([
-    { situation: "戻した中身が欄に残っている", screen: { keepsContent: true } },
-    { situation: "控えが見つかった", around: { stored: item("theirs") } },
-    {
-      situation: "成立したがまだ知らせていない控えがある",
-      around: { stored: { kind: "settled", seal: "theirs", round: 1 } },
-    },
-    { situation: "新しい版の控えがある", around: { stored: { kind: "newer" } } },
-    { situation: "保存値を読めない", around: { stored: { kind: "unreadable" } } },
-    { situation: "ほかの画面が送信を始めている", around: { slotFree: false } },
-    { situation: "描き直す前のボタンを押した", revision: REVISION - 1 },
-  ])("組が替わった後の送る押下は、$situationなら、封を頼まない", ({ screen, around, revision }) => {
-    const [, actions] = stepHeldScreen(
-      { ...restored, phase: "clear", seal: null, round: 0, keepsContent: false, ...screen },
-      { type: "press-send", revision: revision ?? REVISION },
-      { ...calmSurroundings, pair: "next-person", stored: { kind: "none" }, ...around },
-    );
-
-    expect(actions.map(({ type }) => type)).not.toContain("request-seal");
-    expect(actions.map(({ type }) => type)).not.toContain("send");
-  });
 
   it.each([
     { situation: "答えを待っていた送信", phase: "sending", seal: "mine", told: "show-completed" },
@@ -762,68 +875,46 @@ describe("stepHeldScreen", () => {
   );
 
   it.each([
-    { situation: "同じ組のまま", pair: PAIR, failure: "remove-broken-failed", dropped: [] },
     {
-      situation: "組が替わって",
-      pair: "next-person",
-      failure: "remove-failed",
-      dropped: [{ type: "drop-content" }],
+      situation: "もう一度確かめた",
+      phase: "unverifiable",
+      event: { type: "press-recheck", revision: REVISION },
     },
+    { situation: "現れた", phase: "resting", event: { type: "appear" } },
   ] as const)(
-    "$situation、確かめられない画面が読み直し、壊れた控えを消せなければ、$failure として受ける",
-    ({ pair, failure, dropped }) => {
-      const around: HeldSurroundings = { ...calmSurroundings, pair, stored: { kind: "broken" } };
-      const [cleared, actions] = stepHeldScreen(
-        { ...restored, phase: "unverifiable", seal: null, keepsContent: false },
-        pair === PAIR ? { type: "press-recheck", revision: REVISION } : { type: "pair-changed" },
+    "$situation画面が、壊れた控えを消せなければ、欄の中身を残して、確かめられないとする",
+    ({ phase, event }) => {
+      const around: HeldSurroundings = { ...calmSurroundings, stored: { kind: "broken" } };
+      const [cleared, actions] = stepHeldScreen({ ...clear, phase }, event, around);
+
+      expect(cleared.phase).toBe("clear");
+      expect(actions).toEqual([{ type: "remove-broken" }]);
+
+      const [next, afterFailure] = stepHeldScreen(
+        cleared,
+        { type: "remove-broken-failed" },
         around,
       );
 
-      expect(cleared.phase).toBe("clear");
-      expect(actions).toContainEqual({ type: "remove-broken", failure });
-      expect(actions.filter(({ type }) => type === "drop-content")).toEqual(dropped);
-
-      const [next, afterFailure] = stepHeldScreen(cleared, { type: failure }, around);
-
       expect(next.phase).toBe("unverifiable");
-      expect(afterFailure).toEqual(dropped);
+      expect(afterFailure).toEqual([]);
     },
   );
 
-  it("封を頼んでいる間に組が替われば、替わるたびに 1 回だけ頼み直し、前の頼みの答えは使わない", () => {
-    const first: HeldScreen = { ...restored, phase: "sealing", seal: null, keepsContent: false };
-    const nextPerson: HeldSurroundings = {
-      ...calmSurroundings,
-      pair: "next-person",
-      slotFree: false,
-    };
-
-    const [second, actions] = stepHeldScreen(first, { type: "pair-changed" }, nextPerson);
-
-    expect(second).toEqual({ ...first, pair: "next-person", revision: first.revision + 1 });
-    expect(actions).toEqual([
-      { type: "drop-notice" },
-      { type: "request-seal", revision: second.revision },
-    ]);
-    for (const late of [
-      { type: "sealed", revision: first.revision, seal: "late" },
-      { type: "seal-failed", revision: first.revision },
-    ] as const) {
-      expect(stepHeldScreen(second, late, nextPerson)).toEqual([second, []]);
-    }
-
-    const back: HeldSurroundings = { ...nextPerson, pair: PAIR };
-    const [third, again] = stepHeldScreen(
-      second,
-      { type: "sealed", revision: second.revision, seal: "late" },
-      back,
+  it("封を頼んでいる間に隠したら、現れた後に届いた封も使わない", () => {
+    const [concealed] = stepHeldScreen(
+      { ...clear, phase: "sealing" },
+      { type: "conceal" },
+      { ...calmSurroundings, slotFree: false },
     );
+    const [shown] = stepHeldScreen(concealed, { type: "appear" }, calmSurroundings);
 
-    expect(third).toEqual({ ...second, pair: PAIR, revision: second.revision + 1 });
-    expect(again).toEqual([
-      { type: "drop-notice" },
-      { type: "request-seal", revision: third.revision },
-    ]);
+    for (const late of [
+      { type: "sealed", revision: REVISION, seal: "late" },
+      { type: "seal-failed", revision: REVISION },
+    ] as const) {
+      expect(stepHeldScreen(shown, late, calmSurroundings)).toEqual([shown, []]);
+    }
   });
 
   it("次の封を頼んでいる間に、知らせ終えた成立がもう一度届き、控えを消せなければ、いまの送信をやめて、送っていないと伝える", () => {
@@ -850,20 +941,19 @@ describe("stepHeldScreen", () => {
     expect(afterFailure).toEqual([{ type: "return-slot" }, { type: "show-unsent" }]);
   });
 
-  it("組が替わった後に届いた中身は、見せない", () => {
-    const checking: HeldScreen = { ...restored, phase: "checking", keepsContent: false };
-
+  it.each(
+    OUT_OF_SIGHT.flatMap(([situation, apart]) =>
+      (["opened", "found-completed"] as const).map((type) => ({ situation, apart, type })),
+    ),
+  )("$situation、控えの答え（$type）を見せず、知らせず、控えも消さない", ({ apart, type }) => {
     const [next, actions] = stepHeldScreen(
-      checking,
-      { type: "opened", revision: REVISION },
-      { ...calmSurroundings, pair: "next-person", stored: item("theirs") },
+      { ...restored, phase: "checking", keepsContent: false },
+      { type, revision: REVISION },
+      { ...calmSurroundings, stored: item("mine"), ...apart },
     );
 
-    expect(next).toEqual(CHECKING_FOR_NEXT);
-    expect(actions).toEqual([
-      { type: "drop-notice" },
-      { type: "request-open", revision: REVISION + 1, seal: "theirs" },
-    ]);
+    expect(next).toEqual(CONCEALED);
+    expect(actions).toEqual([{ type: "drop-notice" }]);
   });
 
   it("見える物が変わらなければ、受け取った画面をそのまま返す", () => {

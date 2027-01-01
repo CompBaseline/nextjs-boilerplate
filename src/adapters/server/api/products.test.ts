@@ -771,6 +771,21 @@ describe("discontinueProduct", () => {
     expect(lost[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
     expect(answered[0]?.headers.get("Idempotency-Key")).toBe("idempotency-key");
   });
+
+  it("自動の再送が 409 を受けても、結果の定まらない失敗として返す", async () => {
+    const fresh = await loadWithFreshClient();
+    const { findAppError: findFreshAppError } = await import("@/errors/app-error");
+    const conflicts = serveStatus("post", DISCONTINUE_URL, 409);
+    const lost = serveNoResponseOnce("post", DISCONTINUE_URL);
+
+    const error = await fresh
+      .discontinueProduct(SCREEN_PERSON, ID, conditions, "idempotency-key", ignoreAttempts)
+      .catch((cause: unknown) => cause);
+
+    expect(findFreshAppError(error)?.kind).toBe(ErrorKind.UNAVAILABLE);
+    expect(lost).toHaveLength(1);
+    expect(conflicts).toHaveLength(1);
+  });
 });
 
 const wireRanking = {

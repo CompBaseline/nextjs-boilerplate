@@ -10,6 +10,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useSubmissionRecord } from "@/components/use-recorded-submission";
 import { useSingleSubmission } from "@/components/use-single-submission";
 import type { CartLine } from "@/model/cart/cart";
 import type { CartCoupon, CouponId } from "@/model/coupon/coupon";
@@ -27,6 +28,8 @@ export type PlaceOrderState = {
   readonly formAction: (payload: FormData) => void;
   /** 送信の応答を待っているか。 */
   readonly isPending: boolean;
+  /** 前の注文を確かめるか終わらせる操作の返事を待っているか。待つあいだは確定を送れない。 */
+  readonly isChecking: boolean;
   /** この画面の確定 1 回ぶんを表す鍵。 */
   readonly idempotencyKey: string;
   /** 冪等キーを載せる隠し項目に付ける ref。 */
@@ -41,9 +44,11 @@ export type PlaceOrderState = {
   readonly selectCoupon: (couponId: CouponId | null) => void;
   /** いまクーポンを選び直せないか。送信中と、結果の定まらない送信が残っているあいだ。 */
   readonly couponLocked: boolean;
+  /** 選んでいたクーポンが、拒まれたのではなく外れたか。候補から消えた描画で true になる。 */
+  readonly couponDropped: boolean;
   /** 確定に載せる、画面で見せた明細。 */
   readonly shownLines: string;
-  /** 送ったときに見せていた内容と、いま見せている内容との違い。違いで止まっていなければ空。 */
+  /** 送ったときに見せていた内容と、いま見せている内容との違い。確かめ直してもらう結果でなければ空。 */
   readonly lineChanges: readonly LineChange[];
   /** 確定できる明細があるか。 */
   readonly orderable: boolean;
@@ -88,19 +93,29 @@ export function PlaceOrderStateProvider({
 }: PlaceOrderStateProviderProps) {
   const submission = usePlaceOrderSubmission();
   const { submit, isPending, outcomeOpen, couponSelection, chooseCoupon, dropCoupon } = submission;
-  const { contentChanged, sentLines } = submission;
+  const { couponErrors, recheck, sentLines } = submission;
+  const { isPending: isChecking } = useSubmissionRecord();
   const send = useCallback(
     (formData: FormData) => {
       submit(formData, shownLinesOf(lines));
     },
     [submit, lines],
   );
-  const formAction = useSingleSubmission(send, isPending);
+  const sendOnce = useSingleSubmission(send, isPending);
+  const formAction = useCallback(
+    (formData: FormData) => {
+      // sendOnce に渡す関数の中で断ると、送信が始まらないまま、次からの送信もすべて捨てられる。
+      if (!isChecking) sendOnce(formData);
+    },
+    [isChecking, sendOnce],
+  );
   const [priceCheckOpen, setPriceCheckOpen] = useState(false);
 
   const couponLocked = isPending || outcomeOpen;
   const coupon = coupons?.find((candidate) => candidate.id === couponSelection) ?? null;
   const couponGone = !couponLocked && typeof couponSelection === "string" && coupon === null;
+
+  const couponDropped = submission.couponDropped || (couponGone && couponErrors === undefined);
 
   useEffect(() => {
     if (couponGone) {
@@ -115,6 +130,7 @@ export function PlaceOrderStateProvider({
     () => ({
       formAction,
       isPending,
+      isChecking,
       idempotencyKey: submission.idempotencyKey,
       keyRef: submission.keyRef,
       coupon,
@@ -126,8 +142,9 @@ export function PlaceOrderStateProvider({
         }
       },
       couponLocked,
+      couponDropped,
       shownLines: encodeShownLines(lines),
-      lineChanges: contentChanged === null ? [] : changesSinceShown(sentLines, lines),
+      lineChanges: recheck === null ? [] : changesSinceShown(sentLines, lines),
       orderable: shownLinesOf(lines).length > 0,
       priceCheckOpen,
       setPriceCheckOpen,
@@ -135,6 +152,7 @@ export function PlaceOrderStateProvider({
     [
       formAction,
       isPending,
+      isChecking,
       submission.idempotencyKey,
       submission.keyRef,
       coupon,
@@ -142,9 +160,10 @@ export function PlaceOrderStateProvider({
       couponGone,
       couponSelection,
       couponLocked,
+      couponDropped,
       chooseCoupon,
       lines,
-      contentChanged,
+      recheck,
       sentLines,
       priceCheckOpen,
     ],

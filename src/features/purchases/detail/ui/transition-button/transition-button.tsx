@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useFormStatus } from "react-dom";
+import { useCallback, useRef } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
@@ -17,8 +17,12 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/design-system/overlay/alert-dialog/alert-dialog";
-import { ViewerField } from "@/components/viewer-boundary";
+import { useConfirmationDialog } from "@/components/use-confirmation-dialog";
+import { useSubmissionConfirmation } from "@/components/use-submission-confirmation";
+import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { ErrorKind } from "@/errors/error-kind";
+import { hasOpenSubmission } from "@/model/open-submission";
+import { submissionFailureTitle } from "@/model/submission-title";
 import { PURCHASE_TRANSITION_FORM_NAMES } from "../../../form-names";
 import type { PurchaseTransitionState } from "../../../form-state";
 
@@ -28,6 +32,8 @@ export type PurchaseTransitionButtonProps = {
   purchaseCode: string;
   /** 送信先。結果は外側が受ける。 */
   formAction: (formData: FormData) => void;
+  /** 応答待ちか。待つ間は、画面を離れるとき以外は確認を閉じさせない。 */
+  pending: boolean;
   /** 操作の名前。確認を開くボタンと、確認の中の実行ボタンが同じ名前を持つ。 */
   label: string;
   /** 待っているあいだの名前。 */
@@ -60,22 +66,27 @@ export type PurchaseTransitionButtonProps = {
 };
 
 /**
- * 確認の中の実行ボタン。
+ * 結果が返ったときに確認を閉じるか。
  *
- * @remarks
- * `useFormStatus` は `form` の子でしか送信状態を読めないため、別の部品に切り出しています。
+ * @param state - 返った結果
+ * @returns 成立したなら true
  */
+function isSettled(state: PurchaseTransitionState): boolean {
+  return state.status === "success";
+}
+
+/** 確認の中の実行ボタン。 */
 function TransitionSubmit({
   label,
+  pending,
   pendingLabel,
   variant,
 }: {
   label: string;
+  pending: boolean;
   pendingLabel: string;
   variant: ButtonVariant;
 }) {
-  const { pending } = useFormStatus();
-
   return (
     <Button pending={pending} pendingLabel={pendingLabel} type="submit" variant={variant}>
       {label}
@@ -103,6 +114,7 @@ export function PurchaseTransitionButton({
   purchaseCode,
   formAction,
   label,
+  pending,
   pendingLabel,
   confirmTitle,
   confirmDescription,
@@ -112,14 +124,35 @@ export function PurchaseTransitionButton({
   variant = BUTTON_VARIANT.DEFAULT,
   confirmVariant = variant,
 }: PurchaseTransitionButtonProps) {
-  const failed = state.status === "error" && state.formError !== null;
+  const viewer = useViewerValue();
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const confirmation = useSubmissionConfirmation({ state, closes: isSettled });
+  const { failureRef, onCloseAutoFocus, onOpenAutoFocus, onOpenChange } = useConfirmationDialog({
+    onDismiss: confirmation.close,
+    onOpen: confirmation.open,
+    openerRef,
+    pending,
+  });
+  const { markSent } = confirmation;
+  const submit = useCallback(
+    (formData: FormData) => {
+      markSent();
+      formAction(formData);
+    },
+    [formAction, markSent],
+  );
+  const failed =
+    !confirmation.isResultDismissed && state.status === "error" && state.formError !== null;
+
   return (
-    <AlertDialog>
+    <AlertDialog onOpenChange={onOpenChange} open={confirmation.isOpen}>
       <AlertDialogTrigger asChild>
-        <Button variant={variant}>{label}</Button>
+        <Button ref={openerRef} variant={variant}>
+          {label}
+        </Button>
       </AlertDialogTrigger>
-      <AlertDialogContent>
-        <form action={formAction}>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={onOpenAutoFocus}>
+        <form action={submit}>
           <ViewerField />
           <input
             name={PURCHASE_TRANSITION_FORM_NAMES.purchaseCode}
@@ -131,10 +164,13 @@ export function PurchaseTransitionButton({
             <AlertDialogDescription>{confirmDescription}</AlertDialogDescription>
           </AlertDialogHeader>
           {failed ? (
-            <div className="mt-4">
+            <div className="mt-4 outline-hidden" ref={failureRef} tabIndex={-1}>
               <FormFeedback
                 description={state.formError}
-                title={failureTitle}
+                title={submissionFailureTitle(
+                  hasOpenSubmission(state, viewer, purchaseCode),
+                  failureTitle,
+                )}
                 variant="destructive"
               >
                 {state.kind === ErrorKind.CONFLICT ? (
@@ -146,8 +182,15 @@ export function PurchaseTransitionButton({
             </div>
           ) : null}
           <AlertDialogFooter className="mt-6">
-            <AlertDialogCancel type="button">やめる</AlertDialogCancel>
-            <TransitionSubmit label={label} pendingLabel={pendingLabel} variant={confirmVariant} />
+            <AlertDialogCancel disabled={pending} type="button">
+              やめる
+            </AlertDialogCancel>
+            <TransitionSubmit
+              label={label}
+              pending={pending}
+              pendingLabel={pendingLabel}
+              variant={confirmVariant}
+            />
           </AlertDialogFooter>
         </form>
       </AlertDialogContent>

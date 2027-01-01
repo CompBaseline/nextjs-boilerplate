@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import Link from "next/link";
-import type { ReactElement, ReactNode } from "react";
-import { userEvent, within } from "storybook/test";
+import { type ComponentType, Fragment, type ReactElement, type ReactNode } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
+import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-error-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 import { AdminShell } from "@/components/shell/admin-shell/admin-shell";
 import type { AdminShellNavGroup } from "@/components/shell/admin-shell/admin-shell.definition";
@@ -22,7 +23,6 @@ import {
   ADMIN_PRODUCT_LIST_PATH,
   ADMIN_USER_LIST_PATH,
 } from "../../paths";
-import { AdminScreenError } from "../../ui/error-state/error-state";
 import { OffsetPagination } from "../../ui/offset-pagination/offset-pagination";
 import { SUSPEND_CONFLICT_MESSAGE, type SuspendCampaignAction } from "./form-state";
 import {
@@ -34,6 +34,7 @@ import { toCampaignListHref } from "./query";
 import type { AdminCampaignRow } from "./row";
 import { AdminCampaignListSkeleton } from "./ui/skeleton/skeleton";
 import { SuspendableCampaignList } from "./ui/suspendable-list/suspendable-list";
+import { CampaignSuspension, useCampaignSuspension } from "./ui/suspension/suspension";
 import { AdminCampaignListView } from "./view";
 
 const NAV_GROUPS: readonly AdminShellNavGroup[] = [
@@ -104,29 +105,57 @@ function PageBody({ children }: { children: ReactNode }) {
   );
 }
 
-/** 一覧本体を組み立てる。story ごとに差し替えるのは行・ページ位置・送信先の 3 つだけ。 */
+/** 境界が、一覧の代わりに出す失敗。 */
+function ListFailure() {
+  return (
+    <ApiErrorAlert
+      error={{
+        kind: "server",
+        message: getDefaultErrorMeta(ErrorKind.INTERNAL).message,
+        requestId: "2741564515",
+        retryable: true,
+      }}
+      onRetry={noop}
+      title="キャンペーンの一覧を表示できませんでした"
+    />
+  );
+}
+
+/** 停止の結果が届いたら、一覧の取得が失敗した状態に替わる。 */
+function ListUntilAnswered({ children }: { children: ReactNode }) {
+  const { answer } = useCampaignSuspension();
+
+  return answer.result.status === "idle" ? children : <ListFailure />;
+}
+
+/** 一覧本体を組み立てる。story ごとに差し替えるのは、行・ページ位置・送信先と、一覧の囲み。 */
 function list({
   items = ADMIN_CAMPAIGN_ROWS,
   page = 1,
   pageCount = 4,
   suspendAction = idle,
+  Frame = Fragment,
 }: {
   items?: readonly AdminCampaignRow[];
   page?: number;
   pageCount?: number;
   suspendAction?: SuspendCampaignAction;
+  Frame?: ComponentType<{ children: ReactNode }>;
 } = {}) {
   return (
-    <SuspendableCampaignList
-      items={items}
-      pagination={
-        <OffsetPagination
-          label="キャンペーン一覧のページ送り"
-          links={toPageLinks(page, pageCount, (target) => toCampaignListHref({ page: target }))}
+    <CampaignSuspension place={String(page)} suspendAction={suspendAction}>
+      <Frame>
+        <SuspendableCampaignList
+          items={items}
+          pagination={
+            <OffsetPagination
+              label="キャンペーン一覧のページ送り"
+              links={toPageLinks(page, pageCount, (target) => toCampaignListHref({ page: target }))}
+            />
+          }
         />
-      }
-      suspendAction={suspendAction}
-    />
+      </Frame>
+    </CampaignSuspension>
   );
 }
 
@@ -218,14 +247,45 @@ export const Loading: Story = {
   globals: { viewport: { value: "desktop", isRotated: false } },
 };
 
-/** 取得に失敗した状態。`/admin` の error 境界が見出しごと置き換え、器だけが残る。 */
+/** 取得に失敗した状態。一覧の場所だけが失敗に替わり、見出しと配布期間の補足は残る。 */
 export const FetchError: Story = {
-  render: () => (
-    <ContentContainer className="py-8">
-      <AdminScreenError message={getDefaultErrorMeta(ErrorKind.INTERNAL).message} onRetry={noop} />
-    </ContentContainer>
-  ),
+  args: { children: <ListFailure /> },
   globals: { viewport: { value: "desktop", isRotated: false } },
+};
+
+/** 停止は成立し、その後の一覧の取得に失敗した状態。成立と、表示できなかった物を別々に伝える。 */
+export const SuspendedThenFetchError: Story = {
+  args: { children: list({ Frame: ListUntilAnswered, suspendAction: succeeding }) },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await suspend({ canvasElement });
+    const canvas = within(canvasElement);
+    await canvas.findByText(`${TARGET_CODE} の配布を停止しました`);
+    await canvas.findByText("キャンペーンの一覧を表示できませんでした");
+    await waitFor(() =>
+      expect(canvas.getByRole("region", { name: "キャンペーン一覧" })).toHaveFocus(),
+    );
+  },
+};
+
+/** 停止が拒まれ、その後の一覧の取得にも失敗した状態。2 つの失敗を、それぞれの見出しで分ける。 */
+export const ConflictedThenFetchError: Story = {
+  args: {
+    children: list({
+      Frame: ListUntilAnswered,
+      suspendAction: rejecting(`${TARGET_CODE} は${SUSPEND_CONFLICT_MESSAGE}`, ErrorKind.CONFLICT),
+    }),
+  },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await suspend({ canvasElement });
+    const canvas = within(canvasElement);
+    await canvas.findByText(`${TARGET_CODE} は${SUSPEND_CONFLICT_MESSAGE}`);
+    await canvas.findByText("キャンペーンの一覧を表示できませんでした");
+    await waitFor(() =>
+      expect(canvas.getByRole("region", { name: "キャンペーン一覧" })).toHaveFocus(),
+    );
+  },
 };
 
 /** 途中のページ。前後のどちらへも進め、離れた範囲は省略記号で畳まれる。 */

@@ -8,7 +8,7 @@ import { axe } from "vitest-axe";
 const { reportShown } = vi.hoisted(() => ({ reportShown: vi.fn() }));
 
 vi.mock("@/adapters/client/api/submissions", () => ({
-  submissionRecordPorts: { reportShown, isStillSignedIn: vi.fn() },
+  submissionRecordPorts: { reportShown },
 }));
 
 import {
@@ -23,10 +23,10 @@ import {
 } from "@/components/recorded-submission.fixture";
 import { ToastProvider } from "@/components/shell/toaster/toaster";
 import type { SubmissionView } from "@/model/submission-record";
-
 import { ClaimStage, claimAnswer } from "../../../claim-stage.fixture";
 import { CLAIM_CODE_FIELD } from "../../../form-names";
 import { CLAIM_CONFLICT } from "../../../form-state";
+import { WALLET_HEADING_ID } from "../../focus-target";
 import { ClaimForm } from "../claim-form/claim-form";
 
 const treeOf = (view?: SubmissionView) => (
@@ -114,6 +114,21 @@ describe("ClaimRecord", () => {
     expect(screen.getByText("クーポンの一覧で確かめてください。")).toBeVisible();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getByText("画面の中身")).toBeVisible();
+  });
+
+  it("案内の操作で案内が消えたら、画面の見出しへ focus を移す", async () => {
+    render(
+      <>
+        <h1 id={WALLET_HEADING_ID} tabIndex={-1}>
+          クーポン
+        </h1>
+        {treeOf(sentView())}
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "確かめたので、新しく始める" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("a11y 自動検査に違反しない", async () => {

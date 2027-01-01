@@ -3,8 +3,18 @@ import type { Page, Request } from "@playwright/test";
 import type { SessionRole } from "@/model/session";
 import { SCREEN_VIEWER_HEADER, VIEWER_FIELD } from "@/model/viewer";
 
+import { changeNotice, comeBack, FILLED_REGION, VIEWER_CHANGED } from "../lib/test";
 import { HISTORY_PAGE_SIZE } from "./backend";
-import { expect, noticeOf, test, visibleButton } from "./test";
+import {
+  actConfirmed,
+  expect,
+  holdChecks,
+  noticeOf,
+  openConfirmed,
+  pauseClock,
+  test,
+  visibleButton,
+} from "./test";
 
 const CHANGED = "ログインしている人が変わったため、送っていません。";
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
@@ -18,8 +28,12 @@ type WriteScreen = {
   readonly path: string;
   readonly role: SessionRole;
   readonly submit: (page: Page) => Promise<void>;
+  /** ログインを入れ替える前に開いておく物があれば、開く。 */
+  readonly open?: (page: Page) => Promise<void>;
   /** 送信が起こす書き込み。 */
   readonly write: RegExp;
+  /** 断られても中身を外さず、理由だけを出すか。だれが見ても同じ中身の画面が使う。 */
+  readonly keepsContent?: boolean;
 };
 
 const PROFILE_SCREEN: WriteScreen = {
@@ -37,6 +51,8 @@ const PROFILE_SCREEN: WriteScreen = {
 
 const STEP = { name: /を 1 つ(?:増やす|減らす)$/, disabled: false };
 
+const cartPanelOf = (page: Page) => page.getByRole("complementary", { name: "カート" });
+
 const CART_SCREEN: WriteScreen = {
   noun: "カートの数量",
   path: "/cart",
@@ -51,21 +67,17 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
     ...CART_SCREEN,
     noun: "外枠のカートの数量",
     path: "/products",
-    submit: async (page) => {
-      const panel = page.getByRole("complementary", { name: "カート" });
+    open: async (page) => {
+      const opener = page
+        .getByRole("button", { name: /^カート \d+ 点を開く$/ })
+        .filter({ visible: true });
 
       await expect(async () => {
-        if (!(await panel.isVisible())) {
-          await page
-            .getByRole("button", { name: /^カート \d+ 点を開く$/ })
-            .filter({ visible: true })
-            .click();
-        }
-
-        await expect(panel).toBeVisible({ timeout: 1_000 });
+        if (!(await cartPanelOf(page).isVisible())) await opener.click({ timeout: 1_000 });
+        await expect(cartPanelOf(page)).toBeVisible({ timeout: 1_000 });
       }).toPass();
-      await panel.getByRole("button", STEP).first().click();
     },
+    submit: (page) => cartPanelOf(page).getByRole("button", STEP).first().click(),
   },
   {
     noun: "商品一覧からの追加",
@@ -78,6 +90,7 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
         .first()
         .click(),
     write: /^PUT \/v1\/carts\/me\/items\//,
+    keepsContent: true,
   },
   PROFILE_SCREEN,
   {
@@ -99,10 +112,63 @@ const WRITE_SCREENS: readonly WriteScreen[] = [
   },
 ];
 
-for (const { noun, path, role, submit, write } of WRITE_SCREENS) {
+/**
+ * 商品一覧から追加し、いまの人を確かめている間は人ごとの中身だけが隠れ、押した商品の操作と失敗の理由が残ることを確かめる。
+ *
+ * @param page - 商品一覧を開いたページ
+ * @param submit - 先頭の、押せる商品を追加する操作
+ */
+async function expectAdditionKept(
+  page: Page,
+  submit: (page: Page) => Promise<void>,
+): Promise<void> {
+  const enabled = { name: /カートに追加/, disabled: false };
+  const productId = await page
+    .locator("main form")
+    .filter({ has: page.getByRole("button", enabled) })
+    .first()
+    .locator('input[name="productId"]')
+    .inputValue();
+  const form = page.locator(`main form:has(input[name="productId"][value="${productId}"])`);
+  const addition = form.getByRole("button", enabled);
+  const reason = form.getByRole("alert").filter({ hasText: CHANGED, visible: true });
+  // 追加するとカートが開き、名前の終わりが「閉じる」に変わる。
+  const cartToggle = page
+    .getByRole("button", { name: /^カート \d+ 点を(?:開く|閉じる)$/ })
+    .filter({ visible: true });
+  await expect(cartToggle).toHaveCount(1);
+  const checks = await holdChecks(page);
+  await pauseClock(page);
+
+  try {
+    await submit(page);
+    await expect.poll(checks.count).toBeGreaterThan(0);
+    await expect(cartToggle).toHaveCount(0);
+    await expect(addition).toBeVisible();
+    await expect(reason).toBeVisible();
+    await checks.release();
+    await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
+  } finally {
+    await checks.release();
+    await page.clock.resume();
+  }
+
+  await expect(noticeOf(page, CHANGED)).toBeVisible();
+  await expect(reason).toBeVisible();
+  await expect(addition).toBeVisible();
+}
+
+/** 人ごとの中身が画面から無くなり、人が替わったと案内していることを確かめる。 */
+async function expectContentRemoved(page: Page): Promise<void> {
+  await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
+  await expect(page.locator(FILLED_REGION)).toHaveCount(0);
+}
+
+for (const { noun, path, role, open, submit, write, keepsContent = false } of WRITE_SCREENS) {
   test(`${noun}: 別の人がログインした後の古い画面からは書き込まず、同じ人がログインし直せば書き込む`, async ({
     page,
     backend,
+    replaceSession,
     signInAs,
     subject,
   }) => {
@@ -115,15 +181,19 @@ for (const { noun, path, role, submit, write } of WRITE_SCREENS) {
       );
     };
     await signInAs(role);
-    await page.goto(path);
+    await openConfirmed(page, path, open);
 
-    await signInAs(role, other);
-    await submit(page);
-    await expect(noticeOf(page, CHANGED)).toBeVisible();
+    await replaceSession(role, other);
+    if (keepsContent) await expectAdditionKept(page, submit);
+    else {
+      await submit(page);
+      await expectContentRemoved(page);
+    }
     expect(await writesOf(other)).toEqual([]);
     expect(await writesOf(subject)).toEqual([]);
 
     await signInAs(role);
+    if (!keepsContent) await openConfirmed(page, path, open);
     await submit(page);
     await expect.poll(() => writesOf(subject)).toHaveLength(1);
     expect(await writesOf(other)).toEqual([]);
@@ -222,9 +292,68 @@ for (const { row, productId, keepsRow } of [
   }
 }
 
+test("会員情報: 画面の準備ができる前に送って断られた理由が、描き直した画面に出る。返す先は区画を描いた回で決まり、人の値で決めると出ない", async ({
+  page,
+  backend,
+  signInAs,
+  subject,
+}) => {
+  const { path, role, submit } = PROFILE_SCREEN;
+  const other = `${subject}-other`;
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  let heldCount = 0;
+  await page.route(CLIENT_SCRIPTS, async (route) => {
+    heldCount += 1;
+    await released;
+    await route.fallback();
+  });
+  await signInAs(role);
+  await page.goto(path, { waitUntil: "commit" });
+  await expect.poll(() => heldCount).toBeGreaterThan(0);
+
+  await signInAs(role, other);
+  await actConfirmed(page, async () => {
+    try {
+      const [answered] = await Promise.all([
+        page.waitForResponse((response) => {
+          const request = response.request();
+
+          return request.method() === "POST" && request.isNavigationRequest();
+        }),
+        submit(page),
+      ]);
+
+      expect(await answered.text()).toContain(CHANGED);
+      await expect(noticeOf(page, CHANGED)).toBeVisible();
+    } finally {
+      release();
+    }
+  });
+  const form = page.locator(`main ${FILLED_REGION} form`);
+  const checks = await holdChecks(page);
+  await pauseClock(page);
+  try {
+    await signInAs(role, other);
+    await expect(async () => {
+      await comeBack(page);
+      await expect(form).toHaveCSS("visibility", "hidden", { timeout: 1_000 });
+    }).toPass();
+    await checks.release();
+    await expect(form).toBeVisible();
+  } finally {
+    await checks.release();
+    await page.clock.resume();
+  }
+  await expect(page.locator(FILLED_REGION).filter({ has: noticeOf(page, CHANGED) })).toBeVisible();
+  await expect(changeNotice(page, VIEWER_CHANGED)).toHaveCount(0);
+  expect((await backend.report(other)).written).toEqual([]);
+  expect((await backend.report()).written).toEqual([]);
+});
+
 test("カートに戻す: 別の人がログインした後の古い画面からは書き込まず、同じ人がログインし直せば書き込む", async ({
   page,
   backend,
+  replaceSession,
   signInAs,
   subject,
 }) => {
@@ -232,23 +361,34 @@ test("カートに戻す: 別の人がログインした後の古い画面から
   const restore = page.getByRole("button", { name: /カートに戻す/ }).filter({ visible: true });
   const restored = async (as?: string) =>
     (await backend.report(as)).written.filter((written) => CART_SCREEN.write.test(written));
-  await backend.plan({ firstLine: { productId: OTHER_PRODUCT_ID } });
-  await signInAs("user");
-  await page.goto(CART_SCREEN.path);
-  await backend.plan({});
-  await page
-    .getByRole("button", { name: /を削除する$/ })
-    .first()
-    .click();
-  await expect(restore).toBeVisible();
+  const countRemovals = async () =>
+    (await backend.report()).written.filter((written) =>
+      written.startsWith("DELETE /v1/carts/me/items/"),
+    ).length;
+  const openRemoved = async () => {
+    await backend.plan({ firstLine: { productId: OTHER_PRODUCT_ID } });
+    await signInAs("user");
+    await openConfirmed(page, CART_SCREEN.path);
+    await backend.plan({});
+    const before = await countRemovals();
+    await actConfirmed(page, async () => {
+      await page
+        .getByRole("button", { name: /を削除する$/ })
+        .first()
+        .click();
+      await expect(restore).toBeVisible();
+      await expect.poll(countRemovals).toBe(before + 1);
+    });
+  };
+  await openRemoved();
 
-  await signInAs("user", other);
+  await replaceSession("user", other);
   await restore.click();
-  await expect(noticeOf(page, CHANGED)).toBeVisible();
+  await expectContentRemoved(page);
   expect(await restored(other)).toEqual([]);
   expect(await restored()).toEqual([]);
 
-  await signInAs("user");
+  await openRemoved();
   await restore.click();
   await expect.poll(() => restored()).toHaveLength(1);
 });
@@ -256,6 +396,7 @@ test("カートに戻す: 別の人がログインした後の古い画面から
 test("別の人として読み込み直した画面に、前の人の入力と値を残さず、その人として書き込む", async ({
   page,
   backend,
+  replaceSession,
   signInAs,
   subject,
 }) => {
@@ -263,13 +404,12 @@ test("別の人として読み込み直した画面に、前の人の入力と�
   const other = `${subject}-other`;
   const viewer = page.locator(`main input[name="${VIEWER_FIELD}"]`).first();
   await signInAs(role);
-  await page.goto(path);
+  await openConfirmed(page, path);
   const before = await viewer.inputValue();
 
-  await signInAs(role, other);
+  await replaceSession(role, other);
   await submit(page);
-  await expect(noticeOf(page, CHANGED)).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "丁目・番地" })).toHaveValue("前の人の入力");
+  await expectContentRemoved(page);
   await page.reload();
 
   await expect(viewer).not.toHaveValue(before);
@@ -296,9 +436,10 @@ test("ログインの前に開いた商品の画面からは、ログインし�
     .toEqual([expect.stringMatching(/^PUT \/v1\/carts\/me\/items\//)]);
 });
 
-test("購入履歴の画面は、画面を開いた人のときだけ続きを足す", async ({
+test("購入履歴の画面は、画面を開いた人のときだけ続きを足し、別の人なら中身を捨てて続きを取りに行かない", async ({
   page,
   backend,
+  replaceSession,
   signInAs,
   subject,
 }) => {
@@ -329,7 +470,7 @@ test("購入履歴の画面は、画面を開いた人のときだけ続きを�
     });
   await backend.plan({ endlessHistory: true });
   await signInAs("user");
-  await page.goto("/purchases");
+  await openConfirmed(page, "/purchases");
   await expect(orders.first()).toBeVisible();
   const opened = await shownOrders();
   expect(opened).toEqual(pageFrom(0));
@@ -344,20 +485,17 @@ test("購入履歴の画面は、画面を開いた人のときだけ続きを�
     expect(statuses).toHaveLength(started);
     expect(await orders.count()).toBe((started + 1) * HISTORY_PAGE_SIZE);
   }).toPass();
-  const own = await shownOrders();
 
-  await signInAs("user", `${subject}-other`);
+  await replaceSession("user", `${subject}-other`);
   await expect(async () => {
     await reachEnd();
     expect(statuses.at(-1)).toBe(412);
   }).toPass();
-  await expect(
-    page.getByText("ログインしている人が変わりました。画面を読み込み直してください。"),
-  ).toBeVisible();
+  await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
+  await expect(orders).toHaveCount(0);
   const asked = started;
 
   await reachEnd();
-  expect(await shownOrders()).toEqual(own);
   expect(started).toBe(asked);
 });
 

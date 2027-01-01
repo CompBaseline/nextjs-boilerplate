@@ -19,10 +19,10 @@ describe("CheckoutCompleteSkeleton", () => {
     expect(screen.getAllByRole("listitem", { hidden: true })).toHaveLength(3);
   });
 
-  it("控えと内訳を合わせた待機表示に 15 個の枠を出す", () => {
+  it("見出し、控え、内訳を合わせた待機表示に 17 個の枠を出す", () => {
     const { container } = render(<CheckoutCompleteSkeleton />);
 
-    expect(container.querySelectorAll("[data-slot='skeleton']")).toHaveLength(15);
+    expect(container.querySelectorAll("[data-slot='skeleton']")).toHaveLength(17);
   });
 
   it("a11y 自動検査に違反しない", async () => {

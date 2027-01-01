@@ -41,9 +41,9 @@ export async function PurchaseHistoryResults({ period }: PurchaseHistoryResultsP
   return (
     <PurchaseInfiniteList
       initial={first}
-      // 取り直した結果で積み上げを捨てるための鍵。読み進めた分は island の state にあり、
-      // props が変わっても入れ替わらない。
-      key={JSON.stringify(first.items)}
+      // 取り直した結果か区間が変わったら、積み上げを捨てるための鍵。読み進めた分と続きの印は
+      // island の state にあり、props が変わっても入れ替わらない。
+      key={JSON.stringify([window, first.items])}
       pageSize={PURCHASE_PAGE_SIZE}
       window={window}
     />

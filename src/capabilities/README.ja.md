@@ -116,7 +116,8 @@ doc に「常に X を返す」と、なぜその側かを書く。選ぶのは�
 | [`use-online-status`](use-online-status.ts) | 回線が繋がっているか（`navigator.onLine` の購読） |
 | [`use-scroll-direction`](use-scroll-direction.ts) | 直近の scroll がどちらへ向いたか |
 | [`use-on-visible`](use-on-visible.ts) | 要素が見えたこと（`IntersectionObserver` の購読） |
-| [`use-viewer-pair`](use-viewer-pair.ts) | ログインとログアウトのたびに替わる印の組と、それが替わったこと。まだ読んでいないことと、読んだら無かったことは、別の値にする。誰がログインしているかは分からない |
+| [`use-replaced-query`](use-replaced-query.ts) | いまの URL の検索条件を 1 つ、履歴を増やさず、画面を作り直さずに書くこと |
+| [`use-viewer-pair`](use-viewer-pair.ts) | ログインとログアウトのたびに替わる印の組と、それが替わったこと。まだ読んでいないことと、読んだら無かったことは、別の値にする。変わるきっかけは聞かず、印が読み直されたときに従う。誰がログインしているかは分からない |
 
 hook ではなく、イベントか effect から呼ぶもの:
 

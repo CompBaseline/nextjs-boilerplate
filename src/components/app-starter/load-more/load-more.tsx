@@ -56,6 +56,9 @@ export type LoadMoreProps = {
  * 項目が届いたときのレイアウトのずれを抑えるため、届く項目の大きさに合わせた
  * `placeholder` を呼び出し元が渡します。
  *
+ * 読み直しが始まると、読み直す操作は消えます。focus の行き先は、呼び出し元が `useLoadMoreFocus` で
+ * つなぎます。
+ *
  * 前後へ 1 ページずつ動く一覧には
  * [`CursorPagination`](../cursor-pagination/README.md) を使います。同じ cursor 方式でも、
  * こちらは**読み進めて積み増す**一覧のためのものです。
@@ -82,7 +85,11 @@ export function LoadMore({
   }
 
   return (
-    <div className="flex min-h-12 flex-col items-center gap-3" ref={sentinelRef}>
+    <div
+      className="flex min-h-12 flex-col items-center gap-3 outline-hidden"
+      ref={sentinelRef}
+      tabIndex={-1}
+    >
       {state.status === "failed" ? (
         <>
           <p className="text-destructive text-sm">{failureMessage}</p>

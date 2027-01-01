@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 
+import { INTERRUPTED_MESSAGE } from "@/components/held-desk";
 import { failedActionState, idleActionState } from "@/model/action-state";
 
 import { HeldNotice } from "./held-notice";
@@ -41,6 +42,13 @@ export const EarlierCompleted: Story = { args: { held: { ...NOTHING, earlierComp
 
 /** 送信は成立しなかった。 */
 export const Failed: Story = { args: { held: { ...NOTHING, state: FAILED } } };
+
+/** 送る前に中身が見えなくなり、送らなかった。 */
+export const Interrupted: Story = {
+  args: {
+    held: { ...NOTHING, state: failedActionState({ formError: INTERRUPTED_MESSAGE }) },
+  },
+};
 
 /** 送信が届いたか分からない。 */
 export const OutcomeOpen: Story = {

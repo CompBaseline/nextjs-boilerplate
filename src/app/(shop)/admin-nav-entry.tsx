@@ -1,4 +1,5 @@
 import { verifySession } from "@/adapters/server/auth/session";
+import { PersonalArea } from "@/app/personal-area";
 import { AppShellNavLink } from "@/components/shell/app-shell/app-shell-nav-link";
 import { ADMIN_PRODUCT_LIST_PATH } from "@/features/admin/paths";
 import { isAdmin } from "@/model/authz";
@@ -24,6 +25,8 @@ export type AdminNavEntryProps = {
  */
 export async function AdminNavEntry({ replace }: AdminNavEntryProps) {
   return isAdmin(await verifySession()) ? (
-    <AppShellNavLink item={ADMIN_NAV_ITEM} replace={replace} />
+    <PersonalArea viewedAs="admin">
+      <AppShellNavLink item={ADMIN_NAV_ITEM} replace={replace} />
+    </PersonalArea>
   ) : null;
 }

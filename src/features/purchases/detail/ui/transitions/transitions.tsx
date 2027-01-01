@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { idleActionState } from "@/model/action-state";
 import type { Purchase } from "@/model/purchase/purchase";
 
@@ -45,23 +46,29 @@ export type PurchaseTransitionsProps = {
  * @see Storybook `Features/Purchases/Detail/Transitions`
  */
 export function PurchaseTransitions({ purchase }: PurchaseTransitionsProps) {
-  const [payState, payFormAction] = useActionState<PurchaseTransitionState, FormData>(
+  const [payState, payFormAction, isPaying] = useActionState<PurchaseTransitionState, FormData>(
     payPurchaseAction,
     idleActionState(),
   );
-  const [cancelState, cancelFormAction] = useActionState<PurchaseTransitionState, FormData>(
-    cancelPurchaseAction,
-    idleActionState(),
-  );
+  const [cancelState, cancelFormAction, isCanceling] = useActionState<
+    PurchaseTransitionState,
+    FormData
+  >(cancelPurchaseAction, idleActionState());
+  useRefusedResultRecheck(payState);
+  useRefusedResultRecheck(cancelState);
 
   const submissions: Readonly<
     Record<
       PurchaseTransition,
-      { state: PurchaseTransitionState; formAction: (formData: FormData) => void }
+      { state: PurchaseTransitionState; formAction: (formData: FormData) => void; pending: boolean }
     >
   > = {
-    [PURCHASE_TRANSITION.PAY]: { state: payState, formAction: payFormAction },
-    [PURCHASE_TRANSITION.CANCEL]: { state: cancelState, formAction: cancelFormAction },
+    [PURCHASE_TRANSITION.PAY]: { state: payState, formAction: payFormAction, pending: isPaying },
+    [PURCHASE_TRANSITION.CANCEL]: {
+      state: cancelState,
+      formAction: cancelFormAction,
+      pending: isCanceling,
+    },
   };
 
   const available = availablePurchaseTransitions(purchase.statusCode);
@@ -88,6 +95,7 @@ export function PurchaseTransitions({ purchase }: PurchaseTransitionsProps) {
               formAction={submissions[transition].formAction}
               key={transition}
               label={PRESENTATIONS[transition].label}
+              pending={submissions[transition].pending}
               pendingLabel={PRESENTATIONS[transition].pendingLabel}
               purchaseCode={purchase.code}
               reloadHref={reloadHref}

@@ -21,6 +21,10 @@ export type PurchaseLoadMoreListProps = {
   loadMore: LoadMoreState;
   /** 末尾到達を見張る目印を置く先。scroll で読み進める側が渡す。 */
   sentinelRef?: RefObject<HTMLDivElement | null>;
+  /** 一覧の並びに付ける ref。足された項目へ focus を移す側が渡す。 */
+  listRef?: RefObject<HTMLUListElement | null>;
+  /** 件数の文に付ける ref。読み終えた後に focus を移す側が渡す。 */
+  countRef?: RefObject<HTMLParagraphElement | null>;
 };
 
 /**
@@ -30,7 +34,7 @@ export type PurchaseLoadMoreListProps = {
  * 取得を持ちません。読み込み済みの件数と並びだけを描き、続きの読み込みの見え方は
  * [`LoadMore`](../../../../../components/app-starter/load-more/README.md) が持ちます。
  *
- * 総数は出さない（契約が返さない）。`aria-live` で件数を伝え、読み込み中の報告は同じ文へ含めない
+ * 総数は出さない（契約が返さない）。`role="status"` で件数を伝え、読み込み中の報告は同じ文へ含めない
  * （読み込みのたびに件数が読み直される。
  * [画面要件](../../../../../../docs/spec/route/shop/purchases/page.screen.md#loading-more)）。
  *
@@ -38,13 +42,18 @@ export type PurchaseLoadMoreListProps = {
  */
 export const PurchaseLoadMoreList = withPartSpan(
   "features/purchases/history/ui/purchase-list/purchase-list",
-  ({ entries, loadMore, sentinelRef }: PurchaseLoadMoreListProps) => {
+  ({ entries, loadMore, sentinelRef, listRef, countRef }: PurchaseLoadMoreListProps) => {
     return (
       <div className="flex flex-col gap-4">
-        <p aria-live="polite" className="text-muted-foreground text-sm">
+        <p
+          className="text-muted-foreground text-sm outline-hidden"
+          ref={countRef}
+          role="status"
+          tabIndex={-1}
+        >
           {`${entries.length} 件を表示中`}
         </p>
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg border" ref={listRef}>
           {entries.map((entry) => (
             <PurchaseRow href={entry.href} key={entry.purchase.code} purchase={entry.purchase} />
           ))}

@@ -38,6 +38,8 @@ This layout shell declares the admin theme (`data-surface`). The components unde
 
 It does not know the contents of `headerActions` and `navFooter`. A link back to the user-facing screens is one such content; the layout shell holds no destination.
 
+`enclose` wraps what belongs to the person viewing. The layout shell passes the side list and the contents of the header through it, each on its own, and keeps the frame itself outside, so the frame does not collapse when the contents are hidden or removed. `breadcrumb` and the body are not passed through it; the passing side wraps them. Without it, nothing is wrapped.
+
 The layout shell is not printed.
 
 `AdminShell` stays a Server Component. The open state, the side list, the toggle control and the overlay are client islands that need hydration.

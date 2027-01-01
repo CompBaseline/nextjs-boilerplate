@@ -9,7 +9,7 @@ The screen where the user checks the cart's contents full-screen, changes quanti
 | Area | Content |
 | --- | --- |
 | Line items | Thumbnail, product name (a link to the detail), unit price, quantity increase / decrease, removal, and the conditions flagged on that row |
-| Summary | Subtotal, a note on what the amount sums, and the link to checkout |
+| Summary | Subtotal, a note on what the amount leaves out, and the link to checkout |
 | Undo | A notice for returning a removed line item, inserted where the vanished row used to be |
 
 The unit price is shown as the amount per item.
@@ -34,6 +34,8 @@ remembering which products to put back, so the cost of a mispress grows with the
 and the dialog does not close when pressed (otherwise the in-flight display and the failure text would appear where the user is not
 looking).
 
+**While sending, the confirmation cannot be closed.** If the user has moved to another screen and it fails, the confirmation is open with the reason when they come back.
+
 **A state that cannot proceed is not left as a link.** A link always navigates when pressed, and a link that does not navigate is, to
 assistive technology, a broken link. When no line item is buyable, it becomes an unpressable button.
 
@@ -54,6 +56,7 @@ A removed row is replaced in place by 「〈商品名〉 を削除しました �
   are added or removed, and drifts when items are removed in succession
 - **As many appear as were removed in succession.** If a later removal replaced the earlier notice, the way back would be lost for the earlier one alone
 - **It does not remove itself when pressed.** If it collapsed itself mid-submission, the form would disappear before it finished sending
+- **While it is being returned, the operation is dimmed and cannot be pressed again.** Its text stays put
 - The notice is announced without interrupting the screen reader
 - The operation's name includes the product name. Several notices can appear at once, so the text alone cannot tell which one an operation returns
 

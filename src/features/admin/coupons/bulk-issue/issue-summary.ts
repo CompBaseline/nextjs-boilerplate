@@ -6,8 +6,9 @@ import {
   readableWallClock,
   scopeDetail,
 } from "../../coupon-summary";
-import { BULK_ISSUE_FORM_NAMES } from "./form-state";
+import { BULK_ISSUE_FORM_NAMES, BULK_ISSUE_LABEL_NAMES } from "./form-state";
 import { type BulkIssueOwnValues, bulkIssueSubmissionOf } from "./issue-rules";
+import { clipScopeName } from "./scope-name";
 
 export type BulkIssueConfirmation = {
   readonly fields: readonly (readonly [name: string, value: string])[];
@@ -28,11 +29,17 @@ export function bulkIssueConfirmationOf(
   categoryName: string,
 ): BulkIssueConfirmation {
   const submission = bulkIssueSubmissionOf(own, discount, scope);
+  const scopeName = { "": "", all: "", category: categoryName, product: scope.productName }[
+    scope.kind
+  ];
 
   return {
     fields: [
       [BULK_ISSUE_FORM_NAMES.expiresAt, submission.own.expiresAt],
       ...couponFieldsOf(discount, scope),
+      ...(scopeName === ""
+        ? []
+        : [[BULK_ISSUE_LABEL_NAMES.scopeName, clipScopeName(scopeName)] as const]),
     ],
     summary: [
       { term: "値引き", detail: discountDetail(discount) },

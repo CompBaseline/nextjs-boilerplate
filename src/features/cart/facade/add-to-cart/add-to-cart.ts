@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 
-import { addToMyCart } from "@/adapters/server/api/cart";
+import { addToMyCart, readCartStamp } from "@/adapters/server/api/cart";
 import {
   createSubmissionTally,
   type SubmissionTally,
@@ -18,7 +18,7 @@ import { askToCheckFirst, carryOpenSubmissions } from "@/model/open-submission";
 import { type ProductId, toProductId } from "@/model/product/product";
 import { readViewerField } from "@/model/viewer";
 
-import { ADD_TO_CART_OPEN_MESSAGE, type AddToCartState } from "./form-state";
+import { ADD_TO_CART_OPEN_MESSAGE, type AddToCartState, additionOwners } from "./form-state";
 
 /** 送信された内容を解けなかったときの文言。 */
 const MALFORMED_MESSAGE = "操作を受け付けられませんでした。画面を読み込み直してください。";
@@ -39,14 +39,20 @@ export async function addToCartAction(
   previous: AddToCartState,
   formData: FormData,
 ): Promise<AddToCartState> {
+  const sender = await readCartStamp();
   const submission = createSubmissionTally();
   const state = await addToCart(formData, submission);
   const target = readProductId(formData);
-  const carried = carryOpenSubmissions(previous, state, formData, [
+  const owners = additionOwners(sender);
+  const carried = carryOpenSubmissions(previous, state, owners, [
     { target, conclusion: submission.conclusion },
   ]);
 
-  return askToCheckFirst(carried, formData, target, ADD_TO_CART_OPEN_MESSAGE);
+  const answer = askToCheckFirst(carried, owners, target, ADD_TO_CART_OPEN_MESSAGE);
+
+  return answer.status === "error"
+    ? { ...answer, sentBy: { ...sender, startsHidden: sender.viewedAs === "guest" } }
+    : answer;
 }
 
 /**

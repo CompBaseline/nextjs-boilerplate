@@ -42,7 +42,7 @@ export function assertSpecWithinScope(
 ): void {
   if (scope === "user-scoped" && (spec.cache !== undefined || spec.tags !== undefined)) {
     throw createAppError(ErrorKind.INVALID_ARGUMENT, {
-      cause: new Error(`主体に紐づく取得はキャッシュへ入れられません: ${spec.path}`),
+      cause: new Error("主体に紐づく取得はキャッシュへ入れられません"),
     });
   }
 }

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -17,29 +16,36 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+/** 商品を作るフォーム。 */
+function AdminProductNewContent() {
+  return (
+    <ScreenViewer>
+      <AdminProductCreatePageContent
+        createAction={createProductAction}
+        maxUploadBytes={MAX_UPLOAD_BYTES}
+        uploadAction={uploadProductImageAction}
+      />
+    </ScreenViewer>
+  );
+}
+
 /**
  * 商品を作る画面。
  */
-export default function AdminProductNewPage() {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>商品の新規作成</PageHeaderTitle>
-          <PageHeaderDescription>
-            基本情報から公開までを順に入力します。登録すると一覧へ戻ります。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<AdminProductCreateSkeleton />}>
-        <ScreenViewer>
-          <AdminProductCreatePageContent
-            createAction={createProductAction}
-            maxUploadBytes={MAX_UPLOAD_BYTES}
-            uploadAction={uploadProductImageAction}
-          />
-        </ScreenViewer>
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminProductNewPage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>商品の新規作成</PageHeaderTitle>
+        <PageHeaderDescription>
+          基本情報から公開までを順に入力します。登録すると一覧へ戻ります。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminProductCreateSkeleton />,
+  content: AdminProductNewContent,
+});
+
+export default AdminProductNewPage;

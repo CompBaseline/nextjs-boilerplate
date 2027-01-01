@@ -12,11 +12,13 @@ import { reserve, sendRecorded } from "@/adapters/server/submission-record/submi
 import {
   COUPON_ISSUE,
   endSubmission,
+  ROLE_REFUSED,
   readContext,
   readTicket,
   reserveAgain,
   stopFor,
   toReserveReply,
+  toRoleRefused,
   toSendReply,
   UNREADABLE,
 } from "@/app/recorded-submission";
@@ -177,7 +179,7 @@ async function rereadRecipient(recipient: UserId, screenPath: string): Promise<R
 
     return findAppError(error)?.kind === ErrorKind.NOT_FOUND
       ? { kind: "absent" }
-      : { kind: "unreadable" };
+      : { kind: "unreadable", failure: actionStateFromError(error) };
   }
 }
 
@@ -187,6 +189,8 @@ async function rereadRecipient(recipient: UserId, screenPath: string): Promise<R
  * @remarks
  * **役割の判定は、送信内容を読めたかに関わらず先に行います。** 送信の口は画面を経ずに呼べる
  * ため、読めない送信への応答から先に役割の無い者へ返さないためです。
+ *
+ * 記録は layout、入力は page が描くので、描いたときの人が違うことがあります。違えば記録を始めません。
  *
  * @param pageId - 画面の URL が名指しした受給者。入り直した後に戻る先にだけ使う
  * @param screen - 画面の前提
@@ -208,6 +212,11 @@ export async function reserveIssueAction(
   if (context === null) return UNREADABLE;
   if (!(source instanceof FormData)) {
     return reserveAgain(COUPON_ISSUE, context, source, screenPath);
+  }
+
+  const author = readViewerField(source);
+  if (author.kind !== "person" || author.reference !== context.person) {
+    return { status: "stopped", stop: "person-changed", view: null };
   }
 
   const parsed = parseIssueForm(source);
@@ -249,11 +258,12 @@ export async function sendIssueAction(
   if (stopped !== null) return stopped;
 
   const refusal = await refusalOf(screenPath);
-  if (refusal !== null) return { status: "failed", state: refusal, view: null };
   if (recorded === null) return UNREADABLE;
 
   const result = await sendRecorded<IssueCouponState>(COUPON_ISSUE, recorded, {
     run: async (send, content) => {
+      if (refusal !== null) return refusal;
+
       const issue = parseIssueContent(content);
       if (issue === null) {
         reportUnsentFailure(COUPON_ISSUE.name, new Error("記録した内容を読めません"));
@@ -276,7 +286,9 @@ export async function sendIssueAction(
     },
   });
 
-  return toSendReply(result, ISSUE_CONFLICT, screenPath);
+  const reply = toSendReply(result, ISSUE_CONFLICT, screenPath);
+
+  return refusal === null ? reply : toRoleRefused(reply);
 }
 
 /**
@@ -297,7 +309,7 @@ export async function endIssueAction(
   if (stopped !== null) return stopped;
 
   const refusal = await refusalOf(screenPath);
-  if (refusal !== null) return UNREADABLE;
+  if (refusal !== null) return ROLE_REFUSED;
 
   return endSubmission(COUPON_ISSUE, person, refs, screenPath);
 }

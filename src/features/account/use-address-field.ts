@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 
-import type { ProfileInput } from "@/model/user/profile-schema";
+import { profileSchema } from "@/model/user/profile-schema";
 
 import type { AddressCompletion, AddressCompletionResult } from "./use-address-completion";
 import { useAddressCompletion } from "./use-address-completion";
@@ -21,6 +21,16 @@ const COMPLETION_MESSAGES: Readonly<Record<AddressCompletionResult, string>> = {
   empty: "この郵便番号に該当する住所が見つかりませんでした。手入力を続けてください。",
   unavailable: "住所の自動入力がいま使えません。都道府県から先を手入力してください。",
 };
+
+/**
+ * 住所を引ける郵便番号か。
+ *
+ * @param postalCode - 入力されている値
+ * @returns 欄の検証を通る形なら true
+ */
+function isLookable(postalCode: string): boolean {
+  return profileSchema.shape.postalCode.safeParse(postalCode).success;
+}
 
 /** {@link useAddressField} が返すもの。 */
 export type AddressField = {
@@ -52,7 +62,14 @@ export type AddressField = {
  * ここが持つのは**フォームへの当て方**だけです。
  *
  * 検証と補完の両方を blur で走らせます。`register` が返す `onBlur` は検証しか持たないので、
- * 差し替えずに包みます。落とすと、この項目だけ検証されなくなります。
+ * 差し替えずに包みます。落とすと、この項目だけ検証されなくなります。補完は検証の終わりを待たずに
+ * 始めます。待つと、そのあいだの編集や送信が、まだ始まっていない取得を打ち切れません。
+ *
+ * 欄の検証を通らない値では引かず、欄の誤りだけを見せます。取得中に値が変わったら打ち切ります。
+ * 前の郵便番号の住所を、直している途中の欄へ入れないためです。
+ *
+ * 補完の結果は、引いた郵便番号が欄に在るあいだだけ見せます。補完の機構が使えないことだけは、
+ * 操作を押せない理由なので出したままにします。
  *
  * 番地は補完に含まれないため、町域を入れるのは丁目・番地が空のときだけです。既に書いてある
  * 町域と番地を町域だけで置き換えません。
@@ -77,26 +94,47 @@ export function useAddressField({ fieldOf, getValues, setValue }: ProfileFields)
     [getValues, setValue],
   );
 
-  const { cancel, complete, loading, result } = useAddressCompletion(applyCompletion);
+  const { answeredFor, cancel, complete, loading, result } = useAddressCompletion(applyCompletion);
 
   const onSearch = useCallback(() => {
-    void complete(getValues("postalCode" satisfies keyof ProfileInput), { force: true });
-  }, [complete, getValues]);
+    const postalCode = getValues("postalCode");
 
+    if (isLookable(postalCode)) {
+      void complete(postalCode, { force: true });
+
+      return;
+    }
+
+    // 触った扱いにしないと、直しても次に focus が外れるまで誤りが残る。
+    setValue("postalCode", postalCode, { shouldTouch: true, shouldValidate: true });
+  }, [complete, getValues, setValue]);
+
+  const unavailable = result === "unavailable";
   const validatingRegistration = fieldOf("postalCode").registration;
 
   return {
     registration: {
       ...validatingRegistration,
+      onChange: async (event) => {
+        cancel();
+        await validatingRegistration.onChange(event);
+      },
       onBlur: async (event) => {
-        await validatingRegistration.onBlur(event);
-        await complete(String(event.target.value));
+        const postalCode = String(event.target.value);
+        const validated = validatingRegistration.onBlur(event);
+
+        if (isLookable(postalCode)) {
+          void complete(postalCode);
+        }
+
+        await validated;
       },
     },
     onSearch,
     cancel,
     searching: loading,
-    unavailable: result === "unavailable",
-    message: COMPLETION_MESSAGES[result],
+    unavailable,
+    message:
+      unavailable || answeredFor === getValues("postalCode") ? COMPLETION_MESSAGES[result] : "",
   };
 }

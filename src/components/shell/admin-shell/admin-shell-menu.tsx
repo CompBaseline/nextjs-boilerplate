@@ -9,6 +9,7 @@ import {
   SheetTrigger,
 } from "@/components/design-system/overlay/sheet/sheet";
 import { MenuIcon } from "@/components/icon";
+import { useShellMenu } from "@/components/shell/shell-menu";
 import type { AdminShellNavGroup } from "./admin-shell.definition";
 import { AdminShellNav } from "./admin-shell-nav";
 
@@ -31,22 +32,25 @@ export type AdminShellMenuProps = {
  * @see Storybook `Layout/AdminShell`
  */
 export function AdminShellMenu({ groups }: AdminShellMenuProps) {
+  const { open, onOpenChange, onCloseAutoFocus } = useShellMenu();
+
   return (
-    <Sheet>
+    <Sheet onOpenChange={onOpenChange} open={open}>
       <SheetTrigger asChild>
         <Button variant="ghost" size="sm" className="lg:hidden" aria-label="メニューを開く">
           <MenuIcon aria-hidden="true" />
         </Button>
       </SheetTrigger>
-      <SheetContent side="left" className="w-72">
+      <SheetContent className="w-72" onCloseAutoFocus={onCloseAutoFocus} side="left">
         <SheetHeader>
           <SheetTitle>メニュー</SheetTitle>
         </SheetHeader>
-        {/* 送る領域は、上に余白が無いと先頭の導線の focus の枠を切り落とす。 */}
+        {/* 送る領域は、上に余白が無いと先頭の要素の focus の枠を切り落とす。 */}
         <AdminShellNav
           className="-mt-1 min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-4"
           groups={groups}
           label="管理メニュー"
+          replace
         />
       </SheetContent>
     </Sheet>

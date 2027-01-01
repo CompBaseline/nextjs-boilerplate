@@ -18,10 +18,15 @@ vi.mock("@/model/idempotency-key", async (importOriginal) => ({
 }));
 
 import { SUSPEND_FORM_NAMES } from "../../form-names";
-import { SUSPEND_CONFLICT_MESSAGE, type SuspendCampaignState } from "../../form-state";
+import {
+  SUSPEND_CONFLICT_MESSAGE,
+  type SuspendCampaignAction,
+  type SuspendCampaignState,
+} from "../../form-state";
 import { ADMIN_CAMPAIGN_ROWS, UPCOMING_CAMPAIGN_ROW } from "../../list.fixture";
 import type { AdminCampaignRow } from "../../row";
-import { SuspendableCampaignList } from "./suspendable-list";
+import { CampaignSuspension, useCampaignSuspension } from "../suspension/suspension";
+import { SuspendableCampaignList, type SuspendableCampaignListProps } from "./suspendable-list";
 
 const TRIGGER_NAME = `${UPCOMING_CAMPAIGN_ROW.code} の操作`;
 
@@ -39,10 +44,19 @@ function otherUnsuspendedRow(): AdminCampaignRow {
 
 const idle = () => Promise.resolve<SuspendCampaignState>({ status: "idle" });
 
-function renderList(suspendAction: () => Promise<SuspendCampaignState> = idle) {
-  return render(
-    <SuspendableCampaignList items={[UPCOMING_CAMPAIGN_ROW]} suspendAction={suspendAction} />,
+function SendingList({
+  suspendAction,
+  ...props
+}: SuspendableCampaignListProps & { suspendAction: SuspendCampaignAction }) {
+  return (
+    <CampaignSuspension place="1" suspendAction={suspendAction}>
+      <SuspendableCampaignList {...props} />
+    </CampaignSuspension>
   );
+}
+
+function renderList(suspendAction: () => Promise<SuspendCampaignState> = idle) {
+  return render(<SendingList items={[UPCOMING_CAMPAIGN_ROW]} suspendAction={suspendAction} />);
 }
 
 function RefetchingList() {
@@ -53,7 +67,17 @@ function RefetchingList() {
     return succeededActionState({ code: UPCOMING_CAMPAIGN_ROW.code });
   }, []);
 
-  return <SuspendableCampaignList items={items} suspendAction={suspendAction} />;
+  return <SendingList items={items} suspendAction={suspendAction} />;
+}
+
+const succeed = () => Promise.resolve(succeededActionState({ code: UPCOMING_CAMPAIGN_ROW.code }));
+
+function ListUntilAnswered() {
+  const { answer } = useCampaignSuspension();
+
+  return answer.result.status === "idle" ? (
+    <SuspendableCampaignList items={[UPCOMING_CAMPAIGN_ROW]} />
+  ) : null;
 }
 
 async function openConfirmation() {
@@ -70,10 +94,7 @@ function renderTwoRows(
   ) => Promise<SuspendCampaignState> = idle,
 ) {
   return render(
-    <SuspendableCampaignList
-      items={[UPCOMING_CAMPAIGN_ROW, OTHER_ROW]}
-      suspendAction={suspendAction}
-    />,
+    <SendingList items={[UPCOMING_CAMPAIGN_ROW, OTHER_ROW]} suspendAction={suspendAction} />,
   );
 }
 
@@ -172,6 +193,24 @@ describe("SuspendableCampaignList", () => {
       expect(screen.getByRole("region", { name: "キャンペーンの一覧" })).toHaveFocus(),
     );
     expect(screen.queryByRole("button", { name: TRIGGER_NAME })).not.toBeInTheDocument();
+  });
+
+  it("結果が返ると同時に一覧が外れたら、結果を囲む枠へ focus を戻す", async () => {
+    render(
+      <CampaignSuspension place="1" suspendAction={succeed}>
+        <ListUntilAnswered />
+      </CampaignSuspension>,
+    );
+
+    const dialog = await openConfirmation();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "停止する" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "キャンペーン一覧" })).toHaveFocus(),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("の配布を停止しました");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("送る前は、結果も確認も出さない", () => {
@@ -345,8 +384,10 @@ describe("SuspendableCampaignList", () => {
     await submitAndClose(await openConfirmationFor(UPCOMING_CAMPAIGN_ROW), suspendAction, 2);
 
     expect(await screen.findByText("権限がありません")).toBeVisible();
-    expect(screen.getByText("結果を確認できませんでした")).toBeVisible();
-    expect(screen.queryByText("配布を停止できませんでした")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(`${UPCOMING_CAMPAIGN_ROW.code} の停止の結果を確認できませんでした`),
+    ).toBeVisible();
+    expect(screen.queryByText(/停止できませんでした/)).not.toBeInTheDocument();
   });
 
   it("開いたままの確認で押し直した送信は、同じ冪等キーで送る", async () => {
@@ -424,7 +465,7 @@ describe("SuspendableCampaignList", () => {
 
   it("下に置くページ送りをそのまま並べる", () => {
     render(
-      <SuspendableCampaignList
+      <SendingList
         items={[UPCOMING_CAMPAIGN_ROW]}
         pagination={<nav aria-label="ページ送り" />}
         suspendAction={idle}
@@ -447,5 +488,27 @@ describe("SuspendableCampaignList", () => {
     expect(
       (await axe(container, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
+  });
+
+  it("一覧が停止済みと示した行の前の失敗は、別の行の結果の下から外す", async () => {
+    const suspendAction = vi.fn(() =>
+      Promise.resolve<SuspendCampaignState>(
+        failedActionState({ formError: "応答がありません", kind: ErrorKind.UNAVAILABLE }),
+      ),
+    );
+    const { rerender } = renderTwoRows(suspendAction);
+
+    await submitAndClose(await openConfirmationFor(UPCOMING_CAMPAIGN_ROW), suspendAction, 1);
+    await submitAndClose(await openConfirmationFor(OTHER_ROW), suspendAction, 2);
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+
+    rerender(
+      <SendingList
+        items={[{ ...UPCOMING_CAMPAIGN_ROW, suspendedAt: "2025/12/22 12:30" }, OTHER_ROW]}
+        suspendAction={suspendAction}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(OTHER_ROW.code);
   });
 });

@@ -5,14 +5,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-import type { ActionState } from "@/model/action-state";
+import type { AddToCartState } from "@/features/cart/facade/add-to-cart/form-state";
 import type { Product } from "@/model/product/product";
 import { toProductCategoryId, toProductId, toProductStatusId } from "@/model/product/product";
 import { VIEWER_FIELD } from "@/model/viewer";
 
 const { addToCartAction } = vi.hoisted(() => ({
   addToCartAction:
-    vi.fn<(previous: ActionState<void>, formData: FormData) => Promise<ActionState<void>>>(),
+    vi.fn<(previous: AddToCartState, formData: FormData) => Promise<AddToCartState>>(),
 }));
 
 vi.mock("@/features/cart/facade/add-to-cart/add-to-cart", () => ({ addToCartAction }));

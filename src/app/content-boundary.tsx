@@ -1,16 +1,21 @@
 "use client";
 
 import { catchError, type ErrorInfo } from "next/error";
-import { type ReactNode, useCallback, useTransition } from "react";
+import type { ReactNode } from "react";
 
 import { ApiErrorAlert } from "@/components/app-starter/api-error-feedback/api-error-feedback";
 
-import { boundaryFeedback } from "./boundary-feedback";
+import { useBoundaryFeedback } from "./use-boundary-feedback";
 
 /** {@link ContentBoundary} の props。 */
 export type ContentBoundaryProps = {
   /** 失敗の表示の上に出すもの。 */
   lead?: ReactNode;
+  /**
+   * 何を表示できなかったかを名指しする見出し。省くと「処理に失敗しました」になる。配信が入れ替わったことに
+   * よる失敗では使わず、読み込み直しへ誘導する見出しを出す。
+   */
+  title?: string;
   /** 画面の中身。 */
   children: ReactNode;
 };
@@ -20,27 +25,24 @@ function UnreadableContent({
   error,
   retry,
   lead,
-}: Pick<ErrorInfo, "error" | "retry"> & Pick<ContentBoundaryProps, "lead">) {
-  const [retryPending, startRetry] = useTransition();
-  const refetch = useCallback(() => {
-    startRetry(retry);
-  }, [retry]);
-  const feedback = boundaryFeedback(
+  title,
+}: Pick<ErrorInfo, "error" | "retry"> & Pick<ContentBoundaryProps, "lead" | "title">) {
+  const feedback = useBoundaryFeedback(
     error instanceof Error ? error : new Error(String(error)),
-    refetch,
+    retry,
   );
 
   return (
     <div className="flex flex-col gap-4">
       {lead}
-      <ApiErrorAlert {...feedback} retryPending={retryPending} />
+      <ApiErrorAlert {...feedback} title={title} />
     </div>
   );
 }
 
 const CatchUnreadable = catchError(
-  ({ lead }: Pick<ContentBoundaryProps, "lead">, { error, retry }) => (
-    <UnreadableContent error={error} lead={lead} retry={retry} />
+  ({ lead, title }: Pick<ContentBoundaryProps, "lead" | "title">, { error, retry }) => (
+    <UnreadableContent error={error} lead={lead} retry={retry} title={title} />
   ),
 );
 
@@ -50,8 +52,13 @@ const CatchUnreadable = catchError(
  * @remarks
  * `error.tsx` に任せないのは、そこまで届くと、送信の記録と案内が画面ごと差し替わるためです。
  *
- * 再試行には `retry` を渡します。`reset` は描き直すだけで、中身を取り直しません。
+ * 失敗の表示は、パスが変わるか再試行するまで残ります。検索条件で中身が替わる所では、その条件を
+ * `key` に渡してください。
  */
-export function ContentBoundary({ lead, children }: ContentBoundaryProps) {
-  return <CatchUnreadable lead={lead}>{children}</CatchUnreadable>;
+export function ContentBoundary({ lead, title, children }: ContentBoundaryProps) {
+  return (
+    <CatchUnreadable lead={lead} title={title}>
+      {children}
+    </CatchUnreadable>
+  );
 }

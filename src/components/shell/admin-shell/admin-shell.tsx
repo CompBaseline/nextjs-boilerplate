@@ -34,6 +34,12 @@ export type AdminShellProps = {
   navFooter?: ReactNode;
   /** `main` の先頭に置く、現在地までの階層。中身が空なら領域ごと畳む。 */
   breadcrumb?: ReactNode;
+  /**
+   * 脇の一覧の中身と、header の中身を、それぞれ囲む。
+   *
+   * @defaultValue 囲まない
+   */
+  enclose?: (content: ReactNode) => ReactNode;
   /** `main` に追加する class 名。 */
   className?: string;
 };
@@ -77,6 +83,7 @@ export function AdminShell({
   headerActions,
   navFooter,
   breadcrumb,
+  enclose = (content) => content,
   className,
 }: AdminShellProps) {
   return (
@@ -92,21 +99,25 @@ export function AdminShell({
         本文へスキップ
       </a>
       <aside className="print-hidden sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r bg-background group-data-[nav-open=true]/shell:lg:flex">
-        <div
-          className="flex shrink-0 items-center border-b px-4"
-          style={{ height: ADMIN_SHELL_HEADER_HEIGHT }}
-        >
-          <ScreenLink href={homeHref} className="font-emphasis">
-            {consoleName}
-          </ScreenLink>
-        </div>
-        <AdminShellNav
-          className="min-h-0 flex-1 overflow-y-auto p-3"
-          groups={navGroups}
-          label="管理メニュー"
-        />
-        {navFooter === undefined ? null : (
-          <div className="shrink-0 border-t p-3 text-sm text-muted-foreground">{navFooter}</div>
+        {enclose(
+          <>
+            <div
+              className="flex shrink-0 items-center border-b px-4"
+              style={{ height: ADMIN_SHELL_HEADER_HEIGHT }}
+            >
+              <ScreenLink href={homeHref} className="font-emphasis">
+                {consoleName}
+              </ScreenLink>
+            </div>
+            <AdminShellNav
+              className="min-h-0 flex-1 overflow-y-auto p-3"
+              groups={navGroups}
+              label="管理メニュー"
+            />
+            {navFooter === undefined ? null : (
+              <div className="shrink-0 border-t p-3 text-sm text-muted-foreground">{navFooter}</div>
+            )}
+          </>,
         )}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
@@ -114,14 +125,16 @@ export function AdminShell({
           className="print-hidden sticky top-0 z-40 border-b bg-background/95 backdrop-blur"
           style={{ height: ADMIN_SHELL_HEADER_HEIGHT }}
         >
-          <div className="flex h-full w-full items-center gap-2 px-4 md:px-6">
-            <AdminShellMenu groups={navGroups} />
-            <AdminShellNavToggle />
-            <ScreenLink href={siteHref} className="font-emphasis">
-              {siteName}
-            </ScreenLink>
-            <div className="ml-auto flex items-center gap-1">{headerActions}</div>
-          </div>
+          {enclose(
+            <div className="flex h-full w-full items-center gap-2 px-4 md:px-6">
+              <AdminShellMenu groups={navGroups} />
+              <AdminShellNavToggle />
+              <ScreenLink href={siteHref} className="font-emphasis">
+                {siteName}
+              </ScreenLink>
+              <div className="ml-auto flex items-center gap-1">{headerActions}</div>
+            </div>,
+          )}
         </header>
         <main id={ADMIN_SHELL_MAIN_ID} className={cn("min-w-0 flex-1", className)}>
           {breadcrumb === undefined ? null : (

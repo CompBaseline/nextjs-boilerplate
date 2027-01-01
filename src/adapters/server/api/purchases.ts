@@ -8,7 +8,6 @@ import { type ProductId, toProductId } from "@/model/product/product";
 import type {
   Purchase,
   PurchaseDispatchGroup,
-  PurchaseHistoryEntry,
   PurchaseHistoryPage,
   PurchaseOrderLine,
 } from "@/model/purchase/purchase";
@@ -342,9 +341,14 @@ async function transition<T>(
  *
  * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function cancelMyPurchase(viewer: ScreenViewer, purchaseCode: string): Promise<void> {
-  await transition(viewer, purchaseCode, "cancel", PatchPurchasesCancelResponse);
+export async function cancelMyPurchase(
+  viewer: ScreenViewer,
+  purchaseCode: string,
+  onAttempt: AttemptObserver,
+): Promise<void> {
+  await transition(viewer, purchaseCode, "cancel", PatchPurchasesCancelResponse, onAttempt);
 }
 
 /**
@@ -352,9 +356,14 @@ export async function cancelMyPurchase(viewer: ScreenViewer, purchaseCode: strin
  *
  * @param viewer - 画面を開いた人
  * @param purchaseCode - 対象の購入コード
+ * @param onAttempt - 試行ごとに、分かったことを受け取る関数
  */
-export async function payMyPurchase(viewer: ScreenViewer, purchaseCode: string): Promise<void> {
-  await transition(viewer, purchaseCode, "pay", PatchPurchasesPayResponse);
+export async function payMyPurchase(
+  viewer: ScreenViewer,
+  purchaseCode: string,
+  onAttempt: AttemptObserver,
+): Promise<void> {
+  await transition(viewer, purchaseCode, "pay", PatchPurchasesPayResponse, onAttempt);
 }
 
 /**
@@ -383,19 +392,21 @@ export async function getShippablePurchases(): Promise<readonly PurchaseDispatch
 }
 
 /**
- * 発送済みで、まだ配達済みになっていない購入を取る。
+ * 発送済みで、まだ配達済みになっていない購入を 1 ページ取る。
  *
  * @remarks
- * 役割を持たない主体がこれを呼ぶと契約が 403 で返します。
+ * 役割を持たない主体がこれを呼ぶと契約が 403 で返します。並びは注文日時の新しい順です。
  *
- * @param first - 1 度に読む件数。ページ送りを持たないため、ここが見せられる上限になる
- * @returns 発送済みで未配達の購入
+ * @param first - 1 度に読む件数
+ * @param after - 続きから読むときの、前のページの `nextCursor`。先頭のページでは省く
+ * @returns 発送済みで未配達の購入の 1 ページ。続きがあれば `nextCursor` が入る
  */
 export const getShippedPurchases = cache(
-  async (first: number): Promise<readonly PurchaseHistoryEntry[]> => {
+  async (first: number, after?: string): Promise<PurchaseHistoryPage> => {
     const wire = await getUserScopedClient().request({
       path: PURCHASES_PATH,
       searchParams: {
+        after,
         first: String(first),
         includeOtherUsers: "true",
         statusCodes: String(PURCHASE_STATUS.SHIPPED),
@@ -403,7 +414,7 @@ export const getShippedPurchases = cache(
       schema: GetPurchasesResponse,
     });
 
-    return toPurchaseHistoryPage(wire).items;
+    return toPurchaseHistoryPage(wire);
   },
 );
 

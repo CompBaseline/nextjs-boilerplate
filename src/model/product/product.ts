@@ -79,7 +79,7 @@ export function toProductStatusId(value: string): ProductStatusId {
 }
 
 /** 商品に紐づくマスタへの参照。識別子と表示名だけを持つ。 */
-export type ProductRef<Id extends ProductCategoryId | ProductStatusId> = {
+type ProductRef<Id extends ProductCategoryId | ProductStatusId> = {
   readonly id: Id;
   readonly name: string;
 };

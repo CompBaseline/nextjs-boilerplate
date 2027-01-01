@@ -18,6 +18,16 @@ describe("JsonLd", () => {
     expect(JSON.parse(script?.textContent ?? "")).toEqual(DATA);
   });
 
+  it("script を閉じる文字を含む値も、逃がしたうえで元の値のまま置く", () => {
+    const data = { name: "</script><img src=x>" };
+    const { container } = render(<JsonLd data={data} />);
+
+    const script = container.querySelector('script[type="application/ld+json"]');
+
+    expect(script?.textContent).not.toContain("<");
+    expect(JSON.parse(script?.textContent ?? "")).toEqual(data);
+  });
+
   it("script 以外の要素を置かない", () => {
     const { container } = render(<JsonLd data={DATA} />);
 

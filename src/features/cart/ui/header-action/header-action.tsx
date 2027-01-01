@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Suspense } from "react";
+import { Suspense, useCallback, useState } from "react";
 
 import { useMediaQuery } from "@/capabilities/use-media-query";
 import { useOverlayHistory } from "@/components/design-system/overlay/use-overlay-history";
@@ -26,19 +26,19 @@ const CartHeaderDrawer = dynamic(() =>
 const NARROW = mediaBelow("lg");
 
 /**
- * drawer を読み込むあいだの入口。
+ * drawer を読み込むあいだの代わり。何も描かない。
  *
  * @remarks
  * 押された時点で、開いた面として申告します。申告しないと、待つあいだに移った先の画面で drawer が
  * 開きます。
  */
-function PendingCartHeaderDrawer({ count }: { count: number }) {
+function PendingCartHeaderDrawer() {
   const isOpen = useCartStore((state) => state.isOpen);
   const setOpen = useCartStore((state) => state.setOpen);
 
   useOverlayHistory({ onOpenChange: setOpen, open: isOpen });
 
-  return <CartHeaderToggle count={count} />;
+  return null;
 }
 
 /** `CartHeaderAction` の props。 */
@@ -48,34 +48,33 @@ export type CartHeaderActionProps = {
 };
 
 /**
- * header に置くカートの入口。帯に応じてどちらの姿を出すかだけを決める。
+ * header に置くカートの入口。帯に応じて、押したときに何が開くかを決める。
  *
  * @remarks
- * **姿が 2 つあります。** 脇に常設できる幅では脇の領域を開け閉めする切り替えになり、それ未満では
- * 本文へ被せる drawer になります。中身も操作も別物なので、部品も分けてあります。ここが持つのは
- * どちらを出すかだけです。
+ * **ボタンは 1 つで、幅が変わっても、drawer を読み終えても、同じ要素のままです。** 押し下げている
+ * 間に要素が替わると、離しても押したことになりません。
  *
+ * 脇に常設できる幅では脇の領域が開き、それ未満では本文へ被せる drawer が開きます。drawer の
  * 出し分けを CSS ではなく media query の購読で行うのは、drawer が focus trap を持つためです。
  * CSS で隠しても DOM は残るため、広い幅でも focus が閉じ込められます。
  *
- * **その代わり、初回描画は常に常設側の姿です。** 押せるようになるのは hydration が終わってからで、
- * この入れ替えは許容しています。押せる状態に見せるには出し分けを CSS へ移す必要があり、そうすると
- * 点数が 2 か所に出て、幅ごとの姿を存在の有無で検証できなくなります。
- *
- * **drawer を読み込むあいだも、常設側の入口を出し続けます。** 空けると入口が消えてから現れ、
- * 隣の導線が動きます（`docs/rules.md#layout`）。押された要求は `stores` が持つので、読み終えた
- * drawer がそのまま開きます。
+ * drawer を読み込むあいだに押された要求は `stores` が持つので、読み終えた drawer がそのまま開きます。
  *
  * @see Storybook `Features/Cart/HeaderAction`
  */
 export function CartHeaderAction({ cart }: CartHeaderActionProps) {
   const isNarrow = useMediaQuery(NARROW);
+  const [isDrawerReady, setDrawerReady] = useState(false);
+  const markDrawerReady = useCallback(() => setDrawerReady(true), []);
 
-  return isNarrow ? (
-    <Suspense fallback={<PendingCartHeaderDrawer count={cart.lines.length} />}>
-      <CartHeaderDrawer cart={cart} />
-    </Suspense>
-  ) : (
-    <CartHeaderToggle count={cart.lines.length} />
+  return (
+    <>
+      <CartHeaderToggle count={cart.lines.length} opensDialog={isNarrow && isDrawerReady} />
+      {isNarrow ? (
+        <Suspense fallback={<PendingCartHeaderDrawer />}>
+          <CartHeaderDrawer cart={cart} onReady={markDrawerReady} />
+        </Suspense>
+      ) : null}
+    </>
   );
 }

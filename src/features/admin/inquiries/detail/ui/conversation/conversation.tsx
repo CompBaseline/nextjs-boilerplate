@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useOptimistic, useState } from "react";
+import { useCallback, useOptimistic, useRef, useState, useTransition } from "react";
 
 import {
   INQUIRY_FEED_STREAM_TICKET_PATH,
@@ -10,15 +10,20 @@ import {
 } from "@/adapters/client/api/inquiries";
 import { useStream } from "@/adapters/client/stream/use-stream";
 import { useOnlineStatus } from "@/capabilities/use-online-status";
+import { useReplacedQuery } from "@/capabilities/use-replaced-query";
 import { ConnectionStatus } from "@/components/app-starter/connection-status/connection-status";
 import { HeldNotice } from "@/components/app-starter/held-notice/held-notice";
+import { LoadEarlier } from "@/components/app-starter/load-earlier/load-earlier";
 import {
   MessageScroller,
   MessageScrollerButton,
   MessageScrollerContent,
   MessageScrollerViewport,
 } from "@/components/design-system/container/message-scroller/message-scroller";
+import { usePersonalVisibility } from "@/components/personal-content";
+import { useFocusHandover } from "@/components/use-focus-handover";
 import { useHeldSubmission } from "@/components/use-held-submission";
+import { useHeldText } from "@/components/use-held-text";
 import { useViewerValue } from "@/components/viewer-boundary";
 import {
   type HeldDelivery,
@@ -26,7 +31,7 @@ import {
   toHeldFormData,
 } from "@/model/held-submission/held-form";
 import type { ConflictMeaning } from "@/model/idempotency-key";
-import { toConversationDays } from "@/model/inquiry/conversation";
+import { READING_START_KEY, toConversationDays } from "@/model/inquiry/conversation";
 import type { InquiryHistory, InquiryId } from "@/model/inquiry/inquiry";
 import { newUuid } from "@/model/uuid";
 
@@ -38,6 +43,8 @@ import {
 } from "../../../form-names";
 import type { AdminInquiryReplyAction } from "../../../form-state";
 import { parseReplyBody } from "../../../parse-reply-form";
+import { AdminInquiryStalledNotice } from "../../../ui/stalled-notice/stalled-notice";
+import { useDetailReading } from "../../use-detail-reading";
 import { type AdminInquiryDraft, AdminInquiryMessageList } from "../message-list/message-list";
 import { AdminInquiryReplyForm } from "../reply-form/reply-form";
 
@@ -81,6 +88,10 @@ export function AdminInquiryConversation({
   const router = useRouter();
   const online = useOnlineStatus();
   const viewer = useViewerValue();
+  const gate = usePersonalVisibility();
+
+  const frameRef = useRef<HTMLElement>(null);
+  const { announcedFrom, earlier, kept, readFrom } = useDetailReading(inquiryId, history, frameRef);
 
   const [sending, addSending] = useOptimistic<readonly AdminInquiryDraft[], AdminInquiryDraft>(
     NO_PENDING,
@@ -100,7 +111,13 @@ export function AdminInquiryConversation({
     deliver,
   });
   const { outcomeOpen, send: sendHeld, state } = held;
+  const body = useHeldText(held.fill, REPLY_BODY_FIELD);
   const isBlocked = held.isPending || held.isChecking || held.isUnverifiable;
+
+  useReplacedQuery(
+    READING_START_KEY,
+    held.isPending || readFrom === null ? null : String(readFrom),
+  );
 
   const reply = useCallback(
     async (formData: FormData) => {
@@ -117,32 +134,53 @@ export function AdminInquiryConversation({
     [addSending, isBlocked, sendHeld],
   );
 
-  const { state: streamState } = useStream({
+  const [isRefreshing, startRefresh] = useTransition();
+  const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
+
+  const {
+    state: streamState,
+    isRefused,
+    retake,
+  } = useStream({
     ticketPath: INQUIRY_FEED_STREAM_TICKET_PATH,
     viewer,
+    gate,
     initialCursor: null,
     schema: inquiryFeedEventSchema,
-    onEvents: (events) => {
-      if (events.some((event) => toUpdatedInquiryId(event) === inquiryId)) {
-        router.refresh();
+    onEvents: (events, isRetaking) => {
+      if (!isRetaking && events.some((event) => toUpdatedInquiryId(event) === inquiryId)) {
+        refresh();
       }
     },
-    onResync: () => {
-      router.refresh();
-    },
+    onResync: refresh,
+    isRetaking: isRefreshing,
   });
+
+  const isStalled = isRefused && online && streamState.kind !== "stopped";
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useFocusHandover({ isOffered: isStalled, withinRef: noticeRef, toRef: frameRef });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex justify-center">
+      <div className="flex flex-col items-center gap-2" ref={noticeRef}>
         <ConnectionStatus status={toFeedConnectionStatus(streamState, online)} />
+        <AdminInquiryStalledNotice
+          hasDraft={body.text !== "" || isBlocked}
+          isConnected={streamState.kind === "open"}
+          isRetaking={isRefreshing}
+          isStalled={isStalled}
+          onRetake={retake}
+          subject="やり取り"
+        />
       </div>
 
       <MessageScroller className="min-h-0 flex-1">
-        <MessageScrollerViewport aria-label={VIEWPORT_LABEL} className="px-1">
+        <MessageScrollerViewport aria-label={VIEWPORT_LABEL} className="px-1" ref={frameRef}>
           <MessageScrollerContent>
+            <LoadEarlier {...earlier} />
             <AdminInquiryMessageList
-              days={toConversationDays(history.messages)}
+              announcedFrom={announcedFrom}
+              days={toConversationDays(kept.messages)}
               pending={sending}
             />
           </MessageScrollerContent>
@@ -154,8 +192,8 @@ export function AdminInquiryConversation({
 
       <AdminInquiryReplyForm
         action={reply}
+        body={body}
         bodyError={bodyError}
-        fill={held.fill}
         formProps={held.formProps}
         ignoresSend={held.ignoresSend}
         isBlocked={isBlocked}

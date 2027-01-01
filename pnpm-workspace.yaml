@@ -11,12 +11,15 @@ minimumReleaseAge: 10080
 # 項目は `name@version` で書き、直上のコメントに理由と、窓が明ける日（YYYY-MM-DD）を添える。
 # 週次の棚卸し（make suppression-expiry）が宣言単位で読み、どちらか欠けていれば落ちる。
 minimumReleaseAgeExclude:
-  # GHSA-p9q2-3w37-w9wr (medium) の修正版。lint と開発用 CLI で走り、配信物には入らない。
-  # /supply-chain-triage は 1/12 LOW。窓が明ける 2027-01-02 に外す。
-  - "minimatch@11.0.25"
-  # minimatch 11.0.25 が ^1.1.13 で引く。/supply-chain-triage は 1/12 LOW。
+  # glob 15.0.14 が ^11.0.26 で引く。Storybook のビルド、lint、開発用 CLI で走り、配信物には入らない。
+  # /supply-chain-triage は 1/12 LOW。窓が明ける 2027-01-02（06:36 JST）に外す。
+  - "minimatch@11.0.26"
+  # minimatch 11.0.26 が ^1.1.13 で引く。/supply-chain-triage は 1/12 LOW。
   # 窓が明ける 2027-01-02 に外す。
   - "@isaacs/nonrecursive-glob-match@1.1.13"
+  # GHSA-w4g8-mp59-hhc3 (low) の修正版。Storybook のビルドでだけ走り、配信物には入らない。
+  # /supply-chain-triage は 1/12 LOW。窓が明ける 2027-01-02（06:52 JST）に外す。
+  - "glob@15.0.14"
 # 冷却期間を満たす版がなければ解決を失敗させる。
 minimumReleaseAgeStrict: true
 # 公開日時を返さないレジストリの依存は解決を失敗させる。
@@ -64,9 +67,11 @@ overrides:
   "dompurify@<3.5.0": ">=3.5.0 <4"
   # @joshwooding/vite-plugin-react-docgen-typescript (Storybook が引く) の推移的依存。
   # GHSA-3g3m-2fjr-6pw4 / GHSA-qxr8-q827-836c (moderate): 14.0.6 で塞ぐ。
+  # GHSA-c2rc-mfgr-7g6v / GHSA-hp5p-9wvv-f553 / GHSA-ph72-6qx5-m2gq (moderate) /
+  # GHSA-w4g8-mp59-hhc3 (low): ignore に書いたパスが結果に残る。すべてを塞ぐのは 15.0.14。
   # 上流の宣言 ^13.0.1 の範囲外。Storybook のビルドと VRT で組み合わせを検証する。
-  # @joshwooding/vite-plugin-react-docgen-typescript が 14.0.6 以上を要求したら撤去する。
-  "glob@>=13 <14.0.6": ">=14.0.6 <15"
+  # @joshwooding/vite-plugin-react-docgen-typescript が 15.0.14 以上を要求したら撤去する。
+  "glob@>=13 <15.0.14": ">=15.0.14 <16"
   # mermaid と markdownlint-cli2 > markdownlint > micromark-extension-math の推移的依存。
   # GHSA-238p-pmpm-9mq7 (low): prototype pollution により trust 制限を迂回する。
   # 上流の宣言 ^0.16.45 / ^0.16.0 の範囲外。docs-viewer のビルドと Markdown lint で検証する。
@@ -75,21 +80,23 @@ overrides:
   # typedoc (orval 経由) の推移的依存。API 型の生成時にしか走らない。
   # GHSA-g3hv-75wg-m249 / GHSA-c859-jr93-m5j4 (moderate): 11.0.8 で塞ぐ。
   # GHSA-3924-r96c-gp9w (low): 11.0.10 で塞ぐ。
-  # GHSA-p9q2-3w37-w9wr (medium): 11.0.25 で塞ぐ。
+  # GHSA-p9q2-3w37-w9wr (medium): 11.0.25 で塞ぐ。下限は、glob 15.0.14 が要求する 11.0.26 に揃える。
   # 上流の宣言 ^10.2.5 の範囲外。API 型の生成と lint で組み合わせを検証する。
-  # typedoc が 11.0.25 以上を要求したら撤去する。
-  "minimatch@>=10 <11": ">=11.0.25 <12"
-  # eslint / typescript-eslint / glob (Storybook と Lighthouse 経由) の推移的依存。
+  # typedoc が 11.0.26 以上を要求したら撤去する。
+  "minimatch@>=10 <11": ">=11.0.26 <12"
+  # eslint / typescript-eslint / @ts-morph/common (shadcn の CLI 経由) の推移的依存。
   # GHSA-3924-r96c-gp9w (low): __proto__ を含む options が共有キャッシュの照合結果を変える。
   # 11.0.10 で塞ぐ。
   # GHSA-p9q2-3w37-w9wr (medium): 展開した行をまとめる計算が入力長に対して二次を超えて伸びる。
-  # 11.0.25 で塞ぐ。
-  # 親の宣言 ^11.0.1 / ^11.0.5 の内側。親が 11.0.25 以上を要求したら撤去する。
-  "minimatch@>=11 <11.0.25": ">=11.0.25 <12"
-  # cosmiconfig (commitlint が引く) の推移的依存。
+  # 11.0.25 で塞ぐ。下限は、glob 15.0.14 が要求する 11.0.26 に揃える。
+  # 親の宣言 ^11.0.1 / ^11.0.5 の内側。親が 11.0.26 以上を要求したら撤去する。
+  "minimatch@>=11 <11.0.26": ">=11.0.26 <12"
+  # cosmiconfig (commitlint が引く) と orval の推移的依存。
   # GHSA-pmgw-qhcx-hj4c (high): !!omap の解決が入力長に対して二次で伸びる。
-  # cosmiconfig の宣言は ^4.1.0 で 4.3.1 はその内側。cosmiconfig が 4.3.1 以上を要求したら撤去する。
-  "js-yaml@>=4 <4.3.1": ">=4.3.1 <5"
+  # GHSA-2xrw-5p2q-h55j (high): 入力によって資源を使い切る。4.3.3 で塞がれた。
+  # cosmiconfig の宣言 ^4.1.0 の内側。orval の宣言は 4.3.2 ちょうどで、その範囲外。API 型の生成で組み合わせを検証する。
+  # 両方の親が 4.3.3 以上を要求したら撤去する。
+  "js-yaml@>=4 <4.3.3": ">=4.3.3 <5"
   # typedoc (orval が引く) の推移的依存。API 型の生成時にしか走らず、配信物には入らない。
   # GHSA-253c-mchw-3w2r (moderate): linkify を有効にすると 2 つの経路が入力長に対して二次で伸びる。
   # GHSA-gfr2-rv44-r23c (high): 複数行にわたる 1 つのリンク参照定義の描画が二次で伸びる。
@@ -194,9 +201,19 @@ overrides:
   # @dotenvx/dotenvx が 5.33.16 以上を要求したら撤去する。
   "systeminformation@<5.33.16": ">=5.33.16 <6"
   # storybook の推移的依存。Storybook の開発時にだけ走る。
-  # GHSA-37g9-w4hg-h9qr (high): 8.23.0 で塞ぐ。宣言 ^8.21.1 の内側。
-  # storybook が 8.23.0 以上を要求したら撤去する。
-  "ws@>=8 <8.23.0": ">=8.23.0 <9"
+  # GHSA-37g9-w4hg-h9qr (high): 8.23.0 で塞ぐ。
+  # GHSA-rx28-c24h-x234 / GHSA-w7p6-25gg-jppr (high): メモリの使い切りと未処理の例外。8.23.2 で塞ぐ。
+  # GHSA-25qv-j4h4-x525 / GHSA-8862-65x6-997w (high): フレームの解析と展開による DoS。8.23.4 で塞ぐ。
+  # 宣言 ^8.21.1 の内側。storybook が 8.23.4 以上を要求したら撤去する。
+  "ws@>=8 <8.23.4": ">=8.23.4 <9"
+  # vaul 1.1.2 の推移的依存。脆弱性ではなく、radix-ui が使う版と揃えるための行なので、範囲ではなく版を書く。
+  # 版が分かれると、背面の印、重なりの順、focus の閉じ込めを別々に数え、引き出しの上に開いた確認を操作できない。
+  # radix-ui を上げて版が分かれたら scripts/dialog-version.gate.test.ts が落ちるので、cmdk の行と一緒に合わせる。
+  # vaul の宣言は ^1.1.1 で 1.3.6 はその内側。vaul を外したら撤去する。
+  "vaul>@radix-ui/react-dialog": "1.3.6"
+  # cmdk 1.1.1 の推移的依存。使っていない部品（Command.Dialog）が引く。理由と合わせ方は vaul の行と同じ。
+  # cmdk の宣言は ^1.1.6 で 1.3.6 はその内側。cmdk を外したら撤去する。
+  "cmdk>@radix-ui/react-dialog": "1.3.6"
 
 # 依存状態が lockfile と一致しないままスクリプトを実行しない。
 # 例外は base-branch / base-merge の 2 つだけ（.makefiles/github/operation/release-branch.mk）。

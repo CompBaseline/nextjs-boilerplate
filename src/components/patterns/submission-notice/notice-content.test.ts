@@ -39,6 +39,8 @@ const UNSENT = "今回の送金は送っていません。";
 const RELOAD = { kind: "reload", label: "読み込み直す" };
 const RESTART = { kind: "end", label: "確かめたので、新しく始める", refs: [PREVIOUS_REF] };
 const LINK = { kind: "link", ...HISTORY };
+const ROWS = [{ term: "金額", detail: "10" }];
+const TERMS = { title: "前の送金の条件", rows: ROWS };
 
 const contentOf = (source: Partial<NoticeSource>, words = WORDS) =>
   noticeContentOf(
@@ -48,6 +50,8 @@ const contentOf = (source: Partial<NoticeSource>, words = WORDS) =>
       isNewSend: false,
       isPersonChanged: false,
       failure: null,
+      proceeding: "new",
+      terms: null,
       target: null,
       ...source,
     },
@@ -69,6 +73,7 @@ describe("noticeContentOf", () => {
       title: "前の送金は成立しています。",
       lines: [],
       actions: [{ kind: "link", href: "/receipts/R-1", label: "控えを見る" }],
+      terms: null,
       completedRef: PREVIOUS_REF,
     });
   });
@@ -89,6 +94,7 @@ describe("noticeContentOf", () => {
         "まだ出ないことがあります。",
       ],
       actions: [{ kind: "confirm", label: "前の送金の結果を確かめる", ref: PREVIOUS_REF }, RESTART],
+      terms: null,
       completedRef: null,
     });
   });
@@ -103,6 +109,7 @@ describe("noticeContentOf", () => {
         "まだ出ないことがあります。",
       ],
       actions: [LINK, RESTART],
+      terms: null,
       completedRef: null,
     });
   });
@@ -120,6 +127,7 @@ describe("noticeContentOf", () => {
       title: "別の人への送金が残っています。",
       lines: [],
       actions: [{ kind: "link", href: "/to/b", label: "その人の画面を開く" }, RESTART],
+      terms: null,
       completedRef: null,
     });
   });
@@ -143,13 +151,68 @@ describe("noticeContentOf", () => {
     });
   });
 
+  it.each<[string, Partial<NoticeSource>]>([
+    ["結果の分からない操作", { view: sentView() }],
+    ["送り直せる時間を過ぎた操作", { view: sentView({ expired: true }) }],
+    ["新しい送信を止めた、前の操作", { view: sentView(), stop: "unsettled", isNewSend: true }],
+    ["確かめて失敗した操作", { view: sentView(), failure: "混み合っています。" }],
+  ])("%sには、送った内容を見出しと一緒に添える", (_, source) => {
+    expect(contentOf({ ...source, terms: ROWS })?.terms).toEqual(TERMS);
+  });
+
+  it("古い画面として止めた送り直しには、続ける操作と一緒に、送った内容を添える", () => {
+    expect(
+      contentOf({ view: sentView(), stop: "outdated", proceeding: "resend", terms: ROWS }),
+    ).toMatchObject({
+      title: "別の画面で成立しています",
+      terms: TERMS,
+      actions: [{ kind: "dismiss" }, LINK, { kind: "proceed" }],
+    });
+  });
+
+  it("古い画面として止めた新しい送信には、前の操作の内容を添えない", () => {
+    expect(contentOf({ stop: "outdated", isNewSend: true, terms: ROWS })?.terms).toBeNull();
+  });
+
   // ----- 異常系 -----
+  it("送った内容を読めなければ、そのことを伝え、確かめる操作を出さない", () => {
+    expect(contentOf({ view: sentView(), terms: "unreadable" })).toMatchObject({
+      title: "前の送金の結果を確認できていません。",
+      lines: [
+        "前の送金の条件を読めませんでした。",
+        "履歴で確かめてください。",
+        "まだ出ないことがあります。",
+      ],
+      terms: null,
+      actions: [LINK, RESTART],
+    });
+  });
+
+  it("送った内容を読めず、送り直せる時間も過ぎていれば、両方を伝える", () => {
+    expect(
+      contentOf({ view: sentView({ expired: true }), terms: "unreadable" })?.lines.slice(0, 2),
+    ).toEqual([
+      "前の送金の条件を読めませんでした。",
+      "時間がたったため、ここからは確かめられません。",
+    ]);
+  });
+
+  it("古い画面として止めた送信を続けられなくなったら、いまの記録の案内に替える", () => {
+    expect(
+      contentOf({ view: sentView({ expired: true }), stop: "outdated", proceeding: null }),
+    ).toMatchObject({
+      title: "前の送金の結果を確認できていません。",
+      actions: [LINK, RESTART],
+    });
+  });
+
   it("ログインしている人が変わったら、残っている操作を見せずに、読み込み直しへ導く", () => {
     expect(contentOf({ view: sentView(), isPersonChanged: true })).toEqual({
       tone: "warning",
       title: "ログインしている人が変わりました。",
       lines: ["画面を読み込み直してください。"],
       actions: [RELOAD],
+      terms: null,
       completedRef: null,
     });
   });
@@ -162,6 +225,7 @@ describe("noticeContentOf", () => {
         title: "ログインしている人が変わりました。",
         lines: ["画面を読み込み直してください。"],
         actions: [RELOAD],
+        terms: null,
         completedRef: null,
       });
     },
@@ -256,6 +320,7 @@ describe("noticeContentOf", () => {
       title,
       lines,
       actions,
+      terms: null,
       completedRef: null,
     });
   });

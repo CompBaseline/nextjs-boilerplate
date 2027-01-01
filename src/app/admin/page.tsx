@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { io } from "next/cache";
-import { Suspense } from "react";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { personalPage } from "@/app/personal-page";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -40,18 +39,18 @@ async function AdminDashboardContent() {
  * `features` の中にあると検証で固定できません（`config/clock`）。`config` を参照できるのは
  * `app` までで、合成の入口が外から来る値を解決するのは層の役目どおりです。
  */
-export default function AdminDashboardPage() {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>ダッシュボード</PageHeaderTitle>
-          <PageHeaderDescription>今日の売上と、注文の状況を確認します。</PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<AdminSummarySkeleton />}>
-        <AdminDashboardContent />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminDashboardPage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>ダッシュボード</PageHeaderTitle>
+        <PageHeaderDescription>今日の売上と、注文の状況を確認します。</PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminSummarySkeleton />,
+  content: AdminDashboardContent,
+});
+
+export default AdminDashboardPage;

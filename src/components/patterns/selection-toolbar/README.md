@@ -41,7 +41,7 @@ With no selection it does not overlap, whatever the position, because it then ha
 
 ## How It Reaches Assistive Technology
 
-The `SelectionToolbar` element remains even with no selection. The count is conveyed through `aria-live`, so if the whole region appeared only once selection started, the first item would not be announced. While its contents are empty it has neither a frame nor a height.
+The `SelectionToolbar` element remains even with no selection. The count is conveyed through `role="status"`, so if the whole region appeared only once selection started, the first item would not be announced. While its contents are empty it has neither a frame nor a height.
 
 The region grouping the actions gets a name that includes the count, such as "選択した 3 件への操作" ("actions on the 3 selected items"). "削除" ("Delete") alone does not say how many items it acts on, and cannot be distinguished from another delete action somewhere in the list.
 

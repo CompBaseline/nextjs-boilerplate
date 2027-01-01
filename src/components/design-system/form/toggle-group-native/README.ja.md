@@ -33,13 +33,15 @@ URL にも form にも載せない即時の表示切替には `ToggleGroupClient
 
 ## 責務境界
 
-SSR first の選定では `○` に当たります。項目が native の radio / checkbox なので、選択は form の値としてそのまま送信され、初期表示も Server 側で確定します。client runtime を必要としません。
+SSR first の選定では `○` に当たります。項目が native の radio / checkbox なので、選択は form の値としてそのまま送信され、初期表示も Server 側で確定します。初期表示と送信に、client runtime を必要としません。
 
 排他選択は項目を `type="radio"`、複数選択は `type="checkbox"` にし、集合内で同じ `name` を与えます。選択肢どうしの移動は browser の標準動作に従います。
 
 `fieldset` として公開されるため、`aria-label` か `aria-labelledby` で**何の切り替えかを必ず示します**。`legend` を置く場合はそちらが名前になります。
 
 送信後の処理、URL の組み立て、選択の永続化は持ちません。
+
+hydration の前に変えた checkbox の選択は hydration の後も残り、`onChange` には 1 回だけ届きます。呼び出し元は何もしなくて構いません。
 
 ### 隠した input の扱い
 

@@ -20,6 +20,8 @@ Use it for ordinary checkbox input, giving it `name` and `value`.
 
 It has no indeterminate state or custom interaction. Consider `CheckboxClient` only when those are needed.
 
+A checkbox changed before hydration keeps that choice after hydration, and `onChange` receives it once. The caller does nothing for this.
+
 ## Storybook and Tests
 
 Storybook checks normal, checked, disabled and invalid; the tests check the form attributes, selection and a11y.

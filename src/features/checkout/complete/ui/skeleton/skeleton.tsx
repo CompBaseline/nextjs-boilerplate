@@ -11,7 +11,7 @@ const LINES = Array.from({ length: PLACEHOLDER_LINES }, (_, index) => index);
  * 実物と同じ段組み・同じ高さで枠を出す、購入完了の待機表示。
  *
  * @remarks
- * 礼の一文、控えと集計の 2 枚、購入した商品の一覧、次の導線まで場所取りします。枠が実物より
+ * 見出し、礼の一文、控えと集計の 2 枚、購入した商品の一覧、次の導線まで場所取りします。枠が実物より
  * 短いと、穴が埋まった瞬間に下の要素が押し下げられます。
  *
  * @see Storybook `Features/Checkout/Complete/Skeleton`
@@ -20,30 +20,36 @@ export const CheckoutCompleteSkeleton = withPartSpan(
   "features/checkout/complete/ui/skeleton/skeleton",
   () => {
     return (
-      <div aria-hidden="true" className="flex flex-col gap-6">
+      <div aria-hidden="true">
         <LoadingAnnouncement />
-        <Skeleton className="h-7 w-72" />
-        <div className="grid items-start gap-6 lg:grid-cols-2">
-          <Skeleton className="h-64 w-full" />
-          <Skeleton className="h-64 w-full" />
+        <div className="flex flex-col gap-2 py-6">
+          <Skeleton className="h-8 w-32" />
+          <Skeleton className="h-5 w-80 max-w-full" />
         </div>
-        <div className="rounded-xl border p-6">
-          <Skeleton className="h-6 w-48" />
-          <ul className="mt-6 divide-y">
-            {LINES.map((line) => (
-              <li className="flex flex-wrap items-start gap-x-4 gap-y-1 py-4" key={line}>
-                <div className="flex min-w-0 flex-1 basis-40 flex-col gap-1">
-                  <Skeleton className="h-5 w-56" />
-                  <Skeleton className="h-5 w-24" />
-                </div>
-                <Skeleton className="h-5 w-12" />
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <Skeleton className="h-9 w-36" />
-          <Skeleton className="h-9 w-40" />
+        <div className="flex flex-col gap-6">
+          <Skeleton className="h-7 w-72" />
+          <div className="grid items-start gap-6 lg:grid-cols-2">
+            <Skeleton className="h-64 w-full" />
+            <Skeleton className="h-64 w-full" />
+          </div>
+          <div className="rounded-xl border p-6">
+            <Skeleton className="h-6 w-48" />
+            <ul className="mt-6 divide-y">
+              {LINES.map((line) => (
+                <li className="flex flex-wrap items-start gap-x-4 gap-y-1 py-4" key={line}>
+                  <div className="flex min-w-0 flex-1 basis-40 flex-col gap-1">
+                    <Skeleton className="h-5 w-56" />
+                    <Skeleton className="h-5 w-24" />
+                  </div>
+                  <Skeleton className="h-5 w-12" />
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Skeleton className="h-9 w-36" />
+            <Skeleton className="h-9 w-40" />
+          </div>
         </div>
       </div>
     );

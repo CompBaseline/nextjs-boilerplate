@@ -5,6 +5,8 @@ import { useActionState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
+import { useRefusedResultRecheck } from "@/components/personal-content";
+import { useActionResultFreshness } from "@/components/use-action-result-freshness";
 import { useSingleSubmission } from "@/components/use-single-submission";
 import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
 import { ErrorKind } from "@/errors/error-kind";
@@ -13,7 +15,6 @@ import { hasOpenSubmission } from "@/model/open-submission";
 import type { Product } from "@/model/product/product";
 import { submissionFailureTitle } from "@/model/submission-title";
 import { ADMIN_PRODUCT_LIST_PATH, adminProductStockPath } from "../../paths";
-import { useActionResultFreshness } from "../../use-action-result-freshness";
 import { ProductSubmitButton } from "../ui/submit-button/submit-button";
 import { STOCK_FORM_NAMES } from "./form-names";
 import type { AdjustProductStockAction, StockFormState } from "./form-state";
@@ -48,6 +49,7 @@ export function AdminProductStockView({ adjustAction, product }: AdminProductSto
   );
   const formAction = useSingleSubmission(dispatch, pending);
   const { dismiss, dismissed } = useActionResultFreshness(state);
+  useRefusedResultRecheck(state);
 
   const failed = !dismissed && state.status === "error";
   const conflicted = failed && state.kind === ErrorKind.CONFLICT;

@@ -16,6 +16,7 @@ import {
   type ShownRecord,
   type SubmissionRecord,
   type SubmissionRequest,
+  sentOf,
   settle,
   viewOf,
 } from "./record-state";
@@ -174,6 +175,25 @@ describe("viewOf", () => {
       state: "none",
       marks: [],
     });
+  });
+});
+
+describe("sentOf", () => {
+  // ----- 正常系 -----
+  it("送り直しが重なっていても、最初に送った回の記録を返す", () => {
+    const first = sent("A", { at: NOW - 2 });
+    const again = sent("A", { at: NOW - 2, attempt: "a2", resent: true });
+
+    expect(sentOf([sent("B"), again, first], ME, "A")).toEqual(first);
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    ["記録が無ければ", []],
+    ["別の人の記録なら", [sent("A", { person: "q" })]],
+    ["もう成立していれば", [sent("A"), completed("A")]],
+  ])("%s、null を返す", (_, records) => {
+    expect(sentOf(records, ME, "A")).toBeNull();
   });
 });
 

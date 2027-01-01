@@ -1,3 +1,5 @@
+import { toWholeNumber } from "../whole-number";
+
 /**
  * 入力された量を、動かせる数として読む。
  *
@@ -12,11 +14,7 @@
  * @returns 動かせる数。読めなければ null
  */
 export function toStockQuantity(value: string): number | null {
-  if (value === "") {
-    return null;
-  }
+  const parsed = toWholeNumber(value);
 
-  const parsed = Number(value);
-
-  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : null;
+  return parsed !== null && parsed >= 1 ? parsed : null;
 }

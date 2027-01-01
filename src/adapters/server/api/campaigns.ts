@@ -127,6 +127,7 @@ export async function suspendCampaign(
     headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     idempotent: true,
     onAttempt,
+    keepsOpenOutcome: true,
     schema: PostCampaignsSuspendResponse,
   });
 }
