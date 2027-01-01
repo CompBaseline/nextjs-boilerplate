@@ -8,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -17,6 +18,7 @@ import { assignRef } from "@/components/assign-ref";
 import { cn } from "@/components/cn";
 import { ArrowDownIcon } from "@/components/icon";
 import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
+import { useIsInBrowser } from "@/components/use-is-in-browser";
 
 import { Button } from "../../action/button/button";
 import { BUTTON_SIZE, BUTTON_VARIANT } from "../../action/button/button.definition";
@@ -55,6 +57,27 @@ function measureReadingPlace(viewport: HTMLElement, content: HTMLElement): Readi
   }
 
   return { first, element, offset: element.getBoundingClientRect().top - top };
+}
+
+/**
+ * hydration の前に利用者が動かした位置に、枠があるかを判定する。
+ *
+ * @remarks
+ * 前から末尾を映せるブラウザーでだけ働く。映せないブラウザーでは、動かしていなくても末尾にいない。
+ *
+ * 裏のタブは描かれないため、末尾を映す前の先頭と、利用者が動かした先頭を見分けられない。
+ * 動かしていないものとして扱う。
+ *
+ * @param viewport - スクロールする枠
+ * @param isAtEdge - 末尾にいるか
+ * @returns 利用者が動かした位置にあれば true
+ */
+function isMovedEarly(viewport: HTMLElement, isAtEdge: boolean): boolean {
+  if (isAtEdge || !("scrollInitialTarget" in viewport.style)) {
+    return false;
+  }
+
+  return !document.hidden || viewport.scrollTop > 0;
 }
 
 type MessageScrollerContextValue = {
@@ -143,6 +166,8 @@ export function MessageScroller({
   // 要素が付くまで scroll 位置は測れない。初期表示は末尾を映すため、その間も末尾にいるものとして
   // 扱う。false から始めると、末尾へ戻す操作が一瞬現れる。
   const [atEnd, setAtEnd] = useState(true);
+  // 開いた HTML を引き継ぐときだけ、先に動かされていることがある。値は最初の 1 回だけ使う。
+  const isHandedOverRef = useRef(!useIsInBrowser());
   const followingRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const returningRef = useRef(false);
@@ -253,14 +278,31 @@ export function MessageScroller({
     [isAtEdge, rememberPlace, showAtEnd],
   );
 
-  useEffect(() => {
-    if (!viewportElement) {
+  /**
+   * 枠が付いたときの位置を決める。末尾を映し、先に利用者が動かしていれば、その位置から始める。
+   *
+   * @param viewport - スクロールする枠
+   */
+  const startReading = useEffectEvent((viewport: HTMLElement) => {
+    const isHandedOver = isHandedOverRef.current;
+    isHandedOverRef.current = false;
+    returningRef.current = false;
+
+    if (isHandedOver && isMovedEarly(viewport, isAtEdge(viewport))) {
+      followingRef.current = false;
+      lastScrollTopRef.current = viewport.scrollTop;
+      setAtEnd(false);
       return;
     }
 
-    viewportElement.scrollTo({ behavior: "auto", top: viewportElement.scrollHeight });
-    lastScrollTopRef.current = viewportElement.scrollTop;
-    returningRef.current = false;
+    viewport.scrollTo({ behavior: "auto", top: viewport.scrollHeight });
+    lastScrollTopRef.current = viewport.scrollTop;
+  });
+
+  useEffect(() => {
+    if (viewportElement) {
+      startReading(viewportElement);
+    }
   }, [viewportElement]);
 
   useEffect(() => {

@@ -2,7 +2,8 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { type ReactNode, StrictMode } from "react";
+import { renderToString } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -191,6 +192,39 @@ function Fixture({
       <MessageScrollerButton />
     </MessageScroller>
   );
+}
+
+/** このケースの間だけ、最初に映す位置の指定を持つブラウザーにする。 */
+function supportInitialTarget(): void {
+  Object.defineProperty(CSSStyleDeclaration.prototype, "scrollInitialTarget", {
+    configurable: true,
+    value: "",
+  });
+  onTestFinished(() => {
+    Reflect.deleteProperty(CSSStyleDeclaration.prototype, "scrollInitialTarget");
+  });
+}
+
+/**
+ * サーバーの HTML を置き、枠の位置を `top` にしてから hydration する。
+ *
+ * @param top - hydration の前の位置
+ * @param ui - 描く物
+ * @returns スクロールする枠と、描き直す関数
+ */
+function hydrateAt(top: number, ui: ReactNode = <Fixture />) {
+  const container = document.createElement("div");
+  container.append(
+    ...new DOMParser().parseFromString(renderToString(ui), "text/html").body.childNodes,
+  );
+  document.body.append(container);
+  onTestFinished(() => container.remove());
+  const viewport = getViewport();
+  metricsOf(viewport).scrollTop = top;
+
+  const { rerender } = render(ui, { container, hydrate: true });
+
+  return { viewport, rerender };
 }
 
 const ITEM_HEIGHT = 100;
@@ -826,6 +860,93 @@ describe("MessageScroller", () => {
 
       expect(viewport.scrollTop).toBe(250);
     });
+  });
+
+  describe("hydration の前に、もう表示されているとき", () => {
+    const END = CONTENT_HEIGHT - VIEWPORT_HEIGHT;
+
+    it.each([
+      { where: "途中", top: 250 },
+      { where: "先頭", top: 0 },
+    ])("$whereへ動かされていれば、その位置から、追従せずに始める", ({ top }) => {
+      supportInitialTarget();
+
+      const { viewport } = hydrateAt(top);
+      expect(viewport.scrollTop).toBe(top);
+      expect(screen.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+
+      act(() => growContent(viewport, 500));
+      expect(viewport.scrollTop).toBe(top);
+    });
+
+    it("末尾にいれば、追従して始める", () => {
+      supportInitialTarget();
+
+      const { viewport } = hydrateAt(END);
+      expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+
+      act(() => growContent(viewport, 500));
+      expect(viewport.scrollTop).toBe(maxScrollTop(viewport));
+    });
+
+    it("StrictMode でも、動かされた位置を保つ", () => {
+      supportInitialTarget();
+
+      const { viewport } = hydrateAt(
+        250,
+        <StrictMode>
+          <Fixture />
+        </StrictMode>,
+      );
+
+      expect(viewport.scrollTop).toBe(250);
+    });
+
+    it("最初に映す位置の指定を持たないブラウザーでは、末尾へ移す", () => {
+      const { viewport } = hydrateAt(250);
+
+      expect(viewport.scrollTop).toBe(END);
+      expect(screen.queryByRole("button", { name: "最新へ移動" })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      { top: 0, expected: END },
+      { top: 250, expected: 250 },
+    ])("裏のタブでは、先頭にいるときだけ末尾へ移す: $top", ({ top, expected }) => {
+      supportInitialTarget();
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      onTestFinished(() => hidden.mockRestore());
+
+      const { viewport } = hydrateAt(top);
+
+      expect(viewport.scrollTop).toBe(expected);
+    });
+
+    it("位置を保った後に枠が作り直されたら、末尾を映す", () => {
+      supportInitialTarget();
+      const { rerender } = hydrateAt(250, <Fixture viewportKey="前" />);
+
+      rerender(<Fixture viewportKey="後" />);
+
+      expect(getViewport().scrollTop).toBe(END);
+    });
+
+    it("末尾とみなす範囲が変わっても、保った位置を動かさない", () => {
+      supportInitialTarget();
+      const { viewport, rerender } = hydrateAt(250, <Fixture scrollEdgeThreshold={8} />);
+
+      rerender(<Fixture scrollEdgeThreshold={16} />);
+
+      expect(viewport.scrollTop).toBe(250);
+    });
+  });
+
+  it("最初に映す位置の指定を持つブラウザーでも、後から現れた枠は末尾へ移す", () => {
+    supportInitialTarget();
+
+    render(<Fixture />);
+
+    expect(getViewport().scrollTop).toBe(CONTENT_HEIGHT - VIEWPORT_HEIGHT);
   });
 });
 
