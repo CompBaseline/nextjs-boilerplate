@@ -65,14 +65,18 @@ To deliver from a branch other than `production`, change `PAGES_DELIVERY_BRANCH`
 result, including earlier PRs in the queue, so it can validate the latest base without updating every PR branch.
 [GitHub lists the eligible repository plans and setup steps](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue).
 
-1. Configure every required check to run and report its result on `merge_group`. Verify that VRT and E2E compare the queued tree
-   and that `baseline-approval` still enforces the image approval.
-2. Enable Merge Queue on the intended branch and confirm that a queued PR reports every required check. Once that works,
-   use the queue in place of requiring each PR branch to be up to date on that branch.
+1. On the intended branch, configure Merge Queue to use **Merge** and require all entries to pass. Keep the required check names
+   aligned with [Merge Queue CI](../../.github/workflows/merge-queue.yaml), which runs on `merge_group`.
+2. Queue a test PR that changes baseline images. Confirm that VRT and E2E compare the queued tree, that `baseline-approval`
+   requires approval of those images, and that `label-gate` checks the PR's requested measurements. After all required checks
+   report their results, replace the branch's requirement to keep each PR up to date with the queue requirement.
 3. When the queue covers every branch that uses `sync-before-merge`, remove the fallback
    [as described in the workflows README](../../.github/workflows/README.md#keep-a-pr-up-to-date-before-merging).
 
-For repositories without GitHub Merge Queue, keep the strict required checks and use `sync-before-merge` where it helps.
+**If you do not use GitHub Merge Queue**, keep `ci-gate`, `baseline-approval`, and `label-gate` reporting on `pull_request`.
+If you inherited a queue-specific CI configuration, restore any required jobs that only run on `merge_group` to the PR path and
+check that the ruleset requires the contexts those jobs report. Keep **Require branches to be up to date before merging** enabled.
+Use `sync-before-merge` for automatic branch updates and retain the PR-based [conflict and retake workflow](../../docs/design/vrt.md).
 
 ### Configure Graphify semantic extraction (optional)
 

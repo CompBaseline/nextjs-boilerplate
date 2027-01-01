@@ -141,6 +141,13 @@ function pullRequest(number: number, queued = true) {
 }
 
 describe("selectQueuedUpdate", () => {
+  it("GitHub のマージキューが必須ならラベル付き PR の通常更新を選ばない", () => {
+    const inspect = vi.fn(() => ({ kind: "clean" as const }));
+
+    expect(selectQueuedUpdate([pullRequest(5)], inspect, true)).toBeUndefined();
+    expect(inspect).not.toHaveBeenCalled();
+  });
+
   it("保留中とラベルのない PR を外し、更新できる最初の1件を選ぶ", () => {
     const first = pullRequest(9);
     const candidates = [pullRequest(12), pullRequest(2, false), first, pullRequest(5)];

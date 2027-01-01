@@ -69,14 +69,18 @@ make setup-repo
 マージ結果を GitHub が必須チェックにかけるため、PR ブランチを個別に更新する手間を減らせる。
 [GitHub の利用条件と設定手順](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)を参照する。
 
-1. すべての必須チェックが `merge_group` で実行され、結果を報告するようにする。VRT と E2E がキューのマージ結果を比較し、
-   `baseline-approval` が画像の承認を引き続き確認することを確かめる。
-2. 対象ブランチで Merge Queue を有効にし、キューに入れた PR にすべての必須チェックが報告されることを確かめる。
-   確認できたブランチから、PR ブランチを最新にする必須条件を Merge Queue に置き換える。
+1. 対象ブランチの Merge Queue で **Merge** を選び、キュー内のすべての項目にチェック合格を求める。
+   必須チェック名は、`merge_group` で動く [Merge Queue CI](../../.github/workflows/merge-queue.yaml) の報告名に合わせる。
+2. 基準画像を変更する確認用 PR をキューに入れる。VRT と E2E がキューのマージ結果を比較し、`baseline-approval` がその画像の承認を、
+   `label-gate` が PR で要求された計測を確認することを確かめる。すべての必須チェックが結果を報告した後、対象ブランチで
+   PR ブランチを最新にする必須条件を Merge Queue の必須化に切り替える。
 3. `sync-before-merge` を使うブランチがすべてキューに切り替わったら、
    [ワークフロー README の手順](../../.github/workflows/README.ja.md#マージ前に-pr-へ-base-を取り込む)で代替処理を撤去する。
 
-GitHub Merge Queue が使えない場合は、最新の base を求める必須チェックの設定を維持し、必要な PR に `sync-before-merge` を使う。
+**GitHub Merge Queue を使わない場合**は、`ci-gate`・`baseline-approval`・`label-gate` の結果を `pull_request` で報告する。
+既にキュー用に変更した CI を引き継いだ場合は、`merge_group` 専用になった必須ジョブを PR 側に戻し、ルールセットがその報告名を要求することを確認する。
+**Require branches to be up to date before merging** は有効にする。`sync-before-merge` で自動取り込みを行い、
+PR ベースの[競合解消と撮り直し](../../docs/design/vrt.ja.md)を残す。
 
 ### Graphify のセマンティック抽出を設定する（任意）
 

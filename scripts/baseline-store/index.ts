@@ -109,29 +109,46 @@ function main(argv: readonly string[]): void {
       prune(rest.includes("--dry-run"));
       break;
     case "approval":
-      approval(rest.includes("--json"));
+      approval(rest.includes("--json"), rest.includes("--merge-group"));
       break;
     default:
       fail(
-        "使い方: baseline-store <ref <branch> | check | push [branch] | report | outcome | prune [--dry-run] | approval [--json]>",
+        "使い方: baseline-store <ref <branch> | check | push [branch] | report | outcome | prune [--dry-run] | approval [--json] [--merge-group]>",
       );
   }
 }
 
 /**
  * 今の基準画像が承認されているかを調べ、結果を標準出力へ、可否を終了コードへ出す。
+ * @param asJson - 結果を機械で読むための JSON にするか。
+ * @param mergeGroup - 通常の PR に代えて、キューで特定した PR の承認を照合するか。
  */
-function approval(asJson: boolean): void {
+function approval(asJson: boolean, mergeGroup: boolean): void {
   try {
     const repository = requiredEnv("GITHUB_REPOSITORY");
-    const pullRequest = Number(requiredEnv("PR"));
     const headSha = requiredEnv("HEAD_SHA");
 
     const current = pointerAt(repository, headSha);
     if (current === undefined) throw new Error(`PR の先頭 ${headSha} を読めません`);
 
-    const introducedBy = pullRequestIntroducing(repository, headSha);
-    const pullRequests = [...new Set([pullRequest, ...introducedBy])];
+    const source = mergeGroup
+      ? (JSON.parse(requiredEnv("QUEUE_PRS")) as readonly { number: number; sha: string }[])
+      : [{ number: Number(requiredEnv("PR")), sha: headSha }];
+    if (
+      source.length === 0 ||
+      source.some(
+        ({ number, sha }) =>
+          !Number.isSafeInteger(number) || number < 1 || !/^[a-f0-9]{40}$/.test(sha),
+      )
+    ) {
+      throw new Error("基準画像の承認を調べる PR が特定できません");
+    }
+    const introducedBy = source.flatMap(({ sha }) =>
+      sha === headSha || pointerAt(repository, sha) === current
+        ? pullRequestIntroducing(repository, sha)
+        : [],
+    );
+    const pullRequests = [...new Set([...source.map(({ number }) => number), ...introducedBy])];
     const changes = pullRequests.flatMap((number) => seenChanges(repository, number));
     const verdict = judgeApproval(changes, current);
     const message = describeVerdict(verdict);
@@ -140,7 +157,7 @@ function approval(asJson: boolean): void {
       asJson
         ? JSON.stringify({
             kind: verdict.kind,
-            recorded: isLabelRecorded(changes, pullRequest),
+            recorded: source.some(({ number }) => isLabelRecorded(changes, number)),
             message,
           })
         : message,
