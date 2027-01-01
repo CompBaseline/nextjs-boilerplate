@@ -22,7 +22,7 @@ export type AddToCartAnswer = {
 };
 
 /** 届いた結果を知らせた答え。 */
-export type AdditionReceipt = {
+type AdditionReceipt = {
   /** 後に押した同じ商品の結果がもう届いていれば false で、その結果は知らせに使わない。 */
   readonly isLatest: boolean;
   /** その追加の印。 */
