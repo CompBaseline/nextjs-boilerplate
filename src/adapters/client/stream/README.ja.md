@@ -21,7 +21,9 @@
 | モジュール | 検証 | 理由 |
 | --- | --- | --- |
 | [`subscription.ts`](subscription.ts) | `integration` | 発券の中継を叩き、`EventSource` を開く |
+| [`connection.ts`](connection.ts) | `unit` | 発券、接続、張り直し、打ち切りの時を決める。時計、通信、待機は持たない |
 | [`use-stream.ts`](use-stream.ts) | `unit` | 購読を component の寿命へ束ねる。hook は React のツリーを介してしか呼べないので RTL の `render` / `act` で確かめる |
+| [`reading.ts`](reading.ts) | `unit` | 画面へ渡す物と、正本を取り直す時を決める |
 | [`cursor.ts`](cursor.ts) | `unit` | 位置の表し方と比較 |
 | [`envelope.ts`](envelope.ts) | `unit` | エンベロープと制御指示の読み取り |
 | [`ordering.ts`](ordering.ts) | `unit` | 到達順の乱れを直すウィンドウと、流した位置の記憶 |
