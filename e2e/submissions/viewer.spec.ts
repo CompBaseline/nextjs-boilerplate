@@ -284,11 +284,12 @@ test("会員情報: 画面の準備ができる前に送って断られた理由
       await comeBack(page);
       await expect(form).toHaveCSS("visibility", "hidden", { timeout: 1_000 });
     }).toPass();
+    await checks.release();
+    await expect(form).toBeVisible();
   } finally {
     await checks.release();
     await page.clock.resume();
   }
-  await expect(form).toBeVisible();
   await expect(page.locator(FILLED_REGION).filter({ has: noticeOf(page, CHANGED) })).toBeVisible();
   await expect(changeNotice(page, VIEWER_CHANGED)).toHaveCount(0);
   expect((await backend.report(other)).written).toEqual([]);

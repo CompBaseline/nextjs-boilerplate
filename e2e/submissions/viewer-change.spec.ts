@@ -161,13 +161,15 @@ test("同じ人がログインし直しても、確かめる間だけ隠れ、�
     await comeBack(page);
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(addressField(page)).toBeHidden();
+    await page.clock.runFor(4_000);
     expect(await typedValues(page)).toBe(1);
+    await checks.release();
+    await expect(addressField(page)).toBeVisible();
   } finally {
     await checks.release();
     await page.clock.resume();
   }
 
-  await expect(addressField(page)).toBeVisible();
   await expect(addressField(page)).toHaveValue(TYPED);
   await expect(addressField(page)).toBeFocused();
   await expect(changeNotice(page, VIEWER_CHANGED)).toHaveCount(0);
@@ -198,12 +200,13 @@ test("開いた確認のダイアログは、確かめる間だけ隠れ、同�
     await comeBack(page);
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(dialog).toBeHidden();
+    await checks.release();
+    await expect(dialog).toBeVisible();
   } finally {
     await checks.release();
     await page.clock.resume();
   }
 
-  await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
@@ -595,11 +598,12 @@ for (const { where, reopens } of [
       await expect.poll(checks.count).toBeGreaterThan(0);
       await expect(terms).toBeHidden();
       await expect(terms).toHaveCount(1);
+      await checks.release();
+      await expect(terms).toBeVisible();
     } finally {
       await checks.release();
       await page.clock.resume();
     }
-    await expect(terms).toBeVisible();
 
     await signInAs(role, other);
     await comeBack(page);
