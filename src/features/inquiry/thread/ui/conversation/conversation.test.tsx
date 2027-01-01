@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 import type { InquiryConversationEvent } from "@/adapters/client/api/inquiries";
 import { INQUIRY_BODY_MAX_LENGTH } from "@/adapters/client/api/inquiry-limits";
-import type { StreamState } from "@/adapters/client/stream/subscription";
+import type { StreamState } from "@/adapters/client/stream/connection";
 import type { UseStreamOptions } from "@/adapters/client/stream/use-stream";
 import {
   type HeldFixture,

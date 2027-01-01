@@ -387,7 +387,9 @@ nor event numbering, nor who gets what.
 
 | Location | What it holds |
 | --- | --- |
-| `client/stream/subscription.ts` | The state machine of one subscription. The branches for ticket issuance, connection, reconnection and giving up |
+| `client/stream/subscription.ts` | Runs one subscription: issues the ticket, holds the connection and the timers, and does what `connection.ts` decides |
+| `client/stream/connection.ts` | The state machine of one subscription. The branches for ticket issuance, connection, reconnection and giving up |
+| `client/stream/reading.ts` | The rules for passing on what arrived and retaking the source of truth |
 | `client/stream/ordering.ts` | The window that fixes out-of-order arrival, and the memory of the position delivered |
 | `client/stream/backoff.ts` | The wait before reconnecting |
 | `client/stream/envelope.ts` | Reading the envelope and control directives. **Holds no body shape** |

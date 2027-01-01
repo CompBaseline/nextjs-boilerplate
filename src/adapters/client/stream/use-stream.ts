@@ -5,51 +5,25 @@ import type { $ZodType } from "zod/v4/core";
 
 import type { ViewerGate } from "@/model/viewer";
 
+import type { StreamState } from "./connection";
 import type { StreamCursor } from "./cursor";
 import { createEventHold, type EventHold } from "./event-hold";
 import {
-  openStream,
-  STREAM_STOP_REASON,
-  type StreamState,
-  type StreamSubscription,
-} from "./subscription";
+  decideReading,
+  decideRefusal,
+  type Held,
+  type ReadingAct,
+  type ReadingEvent,
+  type Refusal,
+  startReading,
+} from "./reading";
+import { openStream, type StreamSubscription } from "./subscription";
 
 /** 購読を開く前の状態。接続はまだ始まっていない。 */
 const INITIAL_STATE: StreamState = { kind: "connecting" };
 
 /** 確かめるまでにためる event の数の上限。裏に置かれたままのタブで、際限なく増えないようにする。 */
 const HELD_EVENTS_MAX = 200;
-
-/** 画面を開いた人が、いまも見ているとは限らない打ち切りの理由。 */
-const VIEWER_STOP_REASONS: ReadonlySet<string> = new Set([
-  STREAM_STOP_REASON.unauthenticated,
-  STREAM_STOP_REASON.permissionDenied,
-  STREAM_STOP_REASON.viewerChanged,
-]);
-
-/** 確かめるまでためる物。 */
-type Held<T> =
-  | { readonly kind: "events"; readonly events: readonly T[]; readonly cursor: StreamCursor }
-  | { readonly kind: "resync" }
-  | { readonly kind: "overflow" };
-
-/**
- * 抜けた分を正本で埋めるまでの進み。
- *
- * - `needed`: 抜けがある。つながったら、取り直しを求める
- * - `queued`: 求めを、本人と確かめるまでためている
- * - `requested`: 取り直しを求めた。新しい正本はまだ届いていない
- */
-type Gap = "none" | "needed" | "queued" | "requested";
-
-/**
- * 断られ続けて抜けた分の進み。
- *
- * - `refused`: 断られ続け、抜けがあり得る
- * - `retaking`: つながった後に、利用者が取り直しを求めた
- * - `running`: その取り直しが進んでいるか、切れている間に終わり、つながり直すのを待っている
- */
-type Refusal = "none" | "refused" | "retaking" | "running";
 
 const RESYNC = { kind: "resync" } as const;
 const OVERFLOW = { kind: "overflow" } as const;
@@ -176,41 +150,51 @@ export function useStream<T>({
   enabled = true,
 }: UseStreamOptions<T>): UseStreamResult {
   const [state, setState] = useState<StreamState>(INITIAL_STATE);
-  const cursor = useRef(initialCursor);
+  const { hear, isShown, renderId } = gate;
+  const reading = useRef(startReading(initialCursor, renderId !== undefined));
   const subscription = useRef<StreamSubscription | null>(null);
   const receivers = useRef({ onEvents, onResync });
   const hold = useRef<EventHold<Held<T>> | null>(null);
-  const isPositioned = useRef(initialCursor !== null);
-  const gap = useRef<Gap>("none");
-  const isFront = useSyncExternalStore(watchFront, isInFront, isInFrontOnServer);
-  const { hear, isShown, renderId } = gate;
-  const isTraceable = useRef(renderId !== undefined);
   const [refusal, setRefusal] = useState<Refusal>("none");
   const isRefused = refusal !== "none";
-  const isHeldBack = useRef(false);
-  const isConnected = useRef(false);
   const [refusedViewer, setRefusedViewer] = useState(viewer);
+  const turned = decideRefusal(refusal, {
+    kind: "rendered",
+    isRetaking,
+    isOpen: state.kind === "open",
+  });
   if (refusedViewer !== viewer) {
     setRefusedViewer(viewer);
     setRefusal("none");
-  } else if (refusal === "retaking" && isRetaking) {
-    setRefusal("running");
-  } else if (refusal === "running" && !isRetaking && state.kind === "open") {
-    setRefusal("none");
+  } else if (turned !== refusal) {
+    setRefusal(turned);
   }
+  const isFront = useSyncExternalStore(watchFront, isInFront, isInFrontOnServer);
   const [wasOpen, setWasOpen] = useState(false);
   const isOpen = isShown || (isFront && wasOpen);
   if (wasOpen !== isOpen) setWasOpen(isOpen);
 
+  /**
+   * 起きたことから次の状態を決める。
+   *
+   * @param event - 起きたこと
+   * @returns 順にすること
+   */
+  const decide = useCallback((event: ReadingEvent<T>): readonly ReadingAct<T>[] => {
+    const decision = decideReading(reading.current, event);
+    reading.current = decision.state;
+
+    return decision.acts;
+  }, []);
+
   useEffect(() => {
     receivers.current = { onEvents, onResync };
-    isHeldBack.current = isRefused;
+    decide({ kind: "held-back", isHeldBack: isRefused });
   });
 
   useEffect(() => {
-    isTraceable.current = renderId !== undefined;
-    if (gap.current === "requested") gap.current = "none";
-  }, [renderId]);
+    decide({ kind: "rendered", isTraceable: renderId !== undefined });
+  }, [decide, renderId]);
 
   useEffect(() => {
     if (!enabled) {
@@ -218,53 +202,67 @@ export function useStream<T>({
     }
 
     if (!isOpen) {
-      gap.current = "needed";
+      decide({ kind: "detached" });
 
       return;
     }
 
-    let isOwed = false;
-    /** 正本を取り直す。 */
-    const retake = () => {
-      const isTracked = isTraceable.current && !isPositioned.current && !isHeldBack.current;
-      gap.current = isTracked ? "requested" : "none";
-      receivers.current.onResync();
+    /**
+     * 起きたことから決まったことを、順に行う。
+     *
+     * @param event - 起きたこと
+     */
+    const handle = (event: ReadingEvent<T>) => {
+      for (const act of decide(event)) perform(act);
     };
     /**
-     * 1 つの答えで確かめた物を渡す。新着は 1 度にまとめ、取り直しの求めがあれば、その後に 1 度だけ取り直す。
-     * あふれた分は、位置があればそこからつなぎ直して受け直し、無ければ取り直しで埋める。
+     * 決まったことを 1 つ行う。
      *
-     * @param ready - 確かめた物。届いた順
+     * @param act - すること
      */
-    const deliver = (ready: readonly Held<T>[]) => {
-      const events: T[] = [];
-      for (const held of ready) {
-        if (held.kind !== "events") continue;
-        for (const event of held.events) events.push(event);
-        if (isPositioned.current) cursor.current = held.cursor;
+    const perform = (act: ReadingAct<T>) => {
+      switch (act.kind) {
+        case "deliver":
+          receivers.current.onEvents(act.events, act.isRetaking);
+          break;
+        case "retake":
+          receivers.current.onResync();
+          break;
+        case "rejoin":
+          opened.resume(act.cursor);
+          break;
+        case "hold-resync":
+          receive(RESYNC);
+          break;
+        case "refuse":
+          hearing.refuse();
+          break;
+        case "turn-refusal":
+          setRefusal((current) => decideRefusal(current, act.event));
+          break;
+        case "recover":
+          recover();
+          break;
       }
-      const isOverflown = ready.includes(OVERFLOW);
-      const needsRetake = ready.includes(RESYNC) || (isOverflown && cursor.current === null);
-
-      if (events.length > 0) receivers.current.onEvents(events, isOwed || needsRetake);
-      if (needsRetake) retake();
-      else if (isOverflown && cursor.current !== null) opened.resume(cursor.current);
     };
-    const holding = createEventHold<Held<T>>(deliver, () => hearing.ask(), {
-      max: HELD_EVENTS_MAX,
-      sizeOf: (held) => (held.kind === "events" ? held.events.length : Number(held === OVERFLOW)),
-      overflow: OVERFLOW,
-    });
+    const holding = createEventHold<Held<T>>(
+      (held) => {
+        handle({ kind: "ready", held });
+        handle({ kind: "delivered", held });
+      },
+      () => hearing.ask(),
+      {
+        max: HELD_EVENTS_MAX,
+        sizeOf: (held) => (held.kind === "events" ? held.events.length : Number(held === OVERFLOW)),
+        overflow: OVERFLOW,
+      },
+    );
     const hearing = hear({
       ...holding,
-      // 取り直しが途中で失われても抜けを残さないよう、届くまでは、本人と分かるたびに求め直す。
       onConfirmed: (askId) => {
-        const wasRequested = gap.current === "requested";
-        if (wasRequested) gap.current = "needed";
-        isOwed = wasRequested;
+        handle({ kind: "confirming" });
         holding.onConfirmed(askId);
-        isOwed = false;
-        if (wasRequested && gap.current === "needed") retake();
+        handle({ kind: "confirmed" });
       },
     });
     hold.current = holding;
@@ -283,46 +281,18 @@ export function useStream<T>({
       recover();
     };
 
-    /** つながり直すまでの抜けを、取り直しで埋める。断られ続けた後なら、利用者が求めるまで取り直さない。 */
-    const fillGap = () => {
-      if (isHeldBack.current) {
-        gap.current = "none";
-        setRefusal("refused");
-        recover();
-
-        return;
-      }
-
-      receive(RESYNC);
-    };
-
     const opened = openStream({
       ticketPath,
       viewer,
-      cursor: cursor.current,
+      cursor: reading.current.cursor,
       schema,
       onEvents: (events, reached) => receive({ kind: "events", events, cursor: reached }),
       onState: (next) => {
         setState(next);
-        if (next.kind === "stopped" && VIEWER_STOP_REASONS.has(next.reason)) hearing.refuse();
-        isConnected.current = next.kind === "open";
-        if (next.kind !== "open") return;
-        if (isPositioned.current) setRefusal("none");
-        if (isPositioned.current || gap.current !== "needed") {
-          recover();
-
-          return;
-        }
-
-        gap.current = "queued";
-        fillGap();
+        handle({ kind: "changed", state: next });
       },
-      onResync: (cause) => (cause === "reconnected" ? fillGap() : receive(RESYNC)),
-      onRefused: () => {
-        isHeldBack.current = true;
-        gap.current = "none";
-        setRefusal("refused");
-      },
+      onResync: (cause) => handle({ kind: "missed", cause }),
+      onRefused: () => handle({ kind: "refused" }),
     });
 
     subscription.current = opened;
@@ -334,24 +304,25 @@ export function useStream<T>({
       opened.close();
       hold.current = null;
       subscription.current = null;
-      isConnected.current = false;
-      gap.current = "needed";
+      decide({ kind: "detached" });
       // 閉じている間の抜けは、閉じる前に始めた取り直しでは埋まらない。
-      setRefusal((current) => (current === "none" ? current : "refused"));
+      setRefusal((current) => decideRefusal(current, { kind: "detached" }));
     };
-  }, [ticketPath, viewer, schema, enabled, hear, isOpen]);
+  }, [ticketPath, viewer, schema, enabled, hear, isOpen, decide]);
 
-  const resume = useCallback((next: StreamCursor) => {
-    cursor.current = next;
-    hold.current?.clear();
-    subscription.current?.resume(next);
-  }, []);
+  const resume = useCallback(
+    (next: StreamCursor) => {
+      decide({ kind: "resumed", cursor: next });
+      hold.current?.clear();
+      subscription.current?.resume(next);
+    },
+    [decide],
+  );
 
   const retake = useCallback(() => {
     // つながる前に始めた取り直しは、つながるまでの抜けを埋めない。
-    if (isConnected.current) {
-      setRefusal((current) => (current === "refused" ? "retaking" : current));
-    }
+    const { isConnected } = reading.current;
+    setRefusal((current) => decideRefusal(current, { kind: "asked", isConnected }));
     receivers.current.onResync();
   }, []);
 
