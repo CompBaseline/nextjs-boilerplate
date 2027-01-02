@@ -36,6 +36,8 @@ type RolloutRecord = {
   readonly exit_code?: unknown;
   readonly output?: unknown;
   readonly text?: unknown;
+  readonly message?: unknown;
+  readonly content?: unknown;
 };
 
 /**
@@ -182,15 +184,46 @@ function eventKind(
 }
 
 /**
+ * 引用の照合対象になる発話と結果を得る。
+ * @param record - セッション記録の外側のレコード
+ * @param payload - 発話や結果の詳細
+ * @returns 比較できるテキスト。所見の書き込みを含むツール呼び出しの引数は含めない
+ */
+function quoteText(record: RolloutRecord, payload: RolloutRecord): readonly string[] {
+  if (record.type === "event_msg" && payload.type === "user_message") {
+    return typeof payload.message === "string" ? [payload.message] : [];
+  }
+  if (record.type !== "response_item") return [];
+  if (
+    payload.type !== "message" &&
+    payload.type !== "function_call_output" &&
+    payload.type !== "custom_tool_call_output"
+  ) {
+    return [];
+  }
+
+  const content = payload.type === "message" ? payload.content : payload.output;
+  if (typeof content === "string") return [content];
+  return Array.isArray(content)
+    ? content.flatMap((part: unknown) => {
+        const text = object(part)?.text;
+        return typeof text === "string" ? [text] : [];
+      })
+    : [];
+}
+
+/**
  * 窓に紐付いた Codex の記録から定量値を数える。
  * @remarks 隣り合う窓に同じ記録が入らないよう、時刻範囲の上限は含めない。
  * @param transcript - セッションのローカル記録
  * @param window - セッション ID、時刻の範囲、作業ツリーの判定
+ * @param inspectText - 窓内の発話や結果を所見との引用照合に使う場合の読み手
  * @returns 観測できた集計値
  */
 export function countCodexEvents(
   transcript: string,
   window: SessionWindow,
+  inspectText?: (text: string) => void,
 ): CodexCounts | undefined {
   const firstNewline = transcript.indexOf("\n");
   if (firstNewline < 0) return undefined;
@@ -213,6 +246,8 @@ export function countCodexEvents(
       inScope = window.ownsDirectory(payload.cwd);
     }
     if (!inScope || !isWithinWindow(record.timestamp, window)) continue;
+
+    if (inspectText !== undefined) quoteText(record, payload).forEach(inspectText);
 
     const kind = eventKind(record, payload);
     switch (kind) {

@@ -5,10 +5,17 @@ sandbox_mode = "workspace-write"
 approval_policy = "on-request"
 allow_login_shell = false
 
+# プロジェクト指示の合計が既定の 32 KiB を超えても読み込めるようにする。
+project_doc_max_bytes = 65536
+
 [sandbox_workspace_write]
 exclude_slash_tmp = true
 exclude_tmpdir_env_var = false
 network_access = true
+
+[shell_environment_policy.set]
+RTK_TELEMETRY_DISABLED = "1"
+RTK_ONRAMP_DISABLED = "1"
 
 [features]
 multi_agent = true

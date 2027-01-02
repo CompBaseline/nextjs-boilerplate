@@ -30,6 +30,21 @@ describe("issueTitle", () => {
 });
 
 describe("renderIssueBody", () => {
+  it("保存済みの Codex 所見を読解結果と区別し、根拠と改善案を読み戻せる", () => {
+    const window = windowOf({ openedAt: [100], closedAt: [140] });
+    const sections = { 根拠: "復元が失敗した。", 改善案: "失敗した段階を表示する。" };
+    const body = renderIssueBody(
+      window,
+      { ...toObservation(window, undefined), client: "codex" },
+      { sections, kinds: ["tooling"], dropped: [] },
+      "保存済みの所見",
+    );
+
+    expect(body).toContain("Codex が作業中に保存した所見");
+    expect(body).not.toContain("モデルの出力なし");
+    expect(parseIssueSections(body)).toEqual(sections);
+  });
+
   it("対象別の区間を表示し、負の区間は順序逆転として伝える", () => {
     const window = {
       ...windowOf({ openedAt: [100], closedAt: [300] }),

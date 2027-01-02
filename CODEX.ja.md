@@ -18,6 +18,28 @@ Codex CLI は `.codex/skills/` のスキルを自動検出しない。タスク�
 
 信頼済みプロジェクトのデフォルトは、ネットワークアクセスを伴う `workspace-write` と `on-request` 承認である。リポジトリのツールが使う一時 socket のため、`TMPDIR` は書き込み可能なままにする。優先順位の高い管理設定やコマンドラインからの上書きによって、実際のポリシーは変わりうる。sandbox はファイルシステムを制限し、コマンドルールは sandbox 外での実行を分類する。どちらも `AGENTS.md` の承認条件や停止条件を置き換えない。
 
+## Closed Loop の所見
+
+スキル、規則、ツール、CI 検査、開発手順で摩擦を見つけたら、圧縮前に
+`sh .agents/closed-loop/marks.sh --feedback-note` で公開できる所見を保存する。
+コマンドは標準入力を読み、現在開いている自分の Codex の窓の所見を置き換える。
+`kind:` の後に空白を一つ置き、`skill`、`documentation`、`tooling`、`ci`、`ai-misread`、
+`architecture`、`developer-experience` のいずれかを書く。形式は次のとおり。
+
+```text
+kind: tooling
+## Friction
+検証エラーから失敗した段階が分からない。
+## Evidence
+復元チェックはインデックスの比較前に止まった。
+## Suggested Improvement
+復元の診断に失敗した段階を表示する。
+```
+
+根拠は自分の言葉で書き、具体的な改善案を示す。必要ならリポジトリ相対パスか同じリポジトリの
+Issue 番号を使う。機密値、ローカルの絶対パス、外部 URL、コードブロック、ログの逐語は含めない。
+[送出プレビュー](.makefiles/README.ja.md#開発のウィンドウの観測関連)で送る内容を確認できる。
+
 ## worktree と Git 操作
 
 実装を始める前に `origin` を取得し、現在の release ブランチを解決する。Codex の worktree ディレクトリの下で、分離した worktree の feature ブランチを使う。他の worktree やブランチは保持する。

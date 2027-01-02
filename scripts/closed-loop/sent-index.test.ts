@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { WindowMarks } from "./phases";
-import { occupantOf, parseSent, selectSendWindows, withSent } from "./sent-index";
+import {
+  occupantOf,
+  parseSent,
+  type RecordedFinding,
+  selectSendWindows,
+  withSent,
+} from "./sent-index";
+import type { Summary } from "./summarize";
 
 function windowOf(id: string, marks: Record<string, readonly number[]>): WindowMarks {
   return { id, marks };
@@ -54,7 +61,15 @@ describe("selectSendWindows", () => {
         { window: failed, measured: failure },
         { window: interrupted, measured: interruption },
       ],
-      excluded: { sent: 1, open: 1, noStumble: 1, unmeasured: 2 },
+      excluded: {
+        sent: 1,
+        open: 1,
+        noStumble: 1,
+        unmeasured: 2,
+        missing: 0,
+        invalid: 0,
+        unreadable: 0,
+      },
       unreadable: [partial, unknown],
     });
     expect(measure.mock.calls).toEqual([[failed], [interrupted], [quiet], [partial], [unknown]]);
@@ -76,9 +91,58 @@ describe("selectSendWindows", () => {
       ),
     ).toEqual({
       pending: [{ window: attempted }],
-      excluded: { sent: 1, open: 1, noStumble: 0, unmeasured: 0 },
+      excluded: {
+        sent: 1,
+        open: 1,
+        noStumble: 0,
+        unmeasured: 0,
+        missing: 0,
+        invalid: 0,
+        unreadable: 0,
+      },
       unreadable: [],
     });
+    expect(measure).not.toHaveBeenCalled();
+  });
+
+  it("所見対象の窓は打刻だけで選ばず、読み取れない所見と既存試行を区別する", () => {
+    const ready = windowOf("ready", { openedAt: [0], closedAt: [20] });
+    const staged = closedWindow("ready-staged");
+    const missing = closedWindow("missing");
+    const invalid = closedWindow("invalid");
+    const unreadable = closedWindow("unreadable");
+    const attempted = closedWindow("attempted");
+    const summary: Summary = {
+      kinds: ["tooling"],
+      sections: { 根拠: "復元が失敗した。", 改善案: "失敗した段階を表示する。" },
+      dropped: [],
+    };
+    const measured = { observation: { toolFailures: 1 } };
+    const byId: Record<string, RecordedFinding<typeof measured>> = {
+      ready: { kind: "ready", summary, measured },
+      "ready-staged": { kind: "ready", summary, measured },
+      missing: { kind: "missing" },
+      invalid: { kind: "invalid" },
+      unreadable: { kind: "unreadable" },
+    };
+    const recorded = vi.fn((window: WindowMarks) => byId[window.id]);
+    const measure = vi.fn(() => measured);
+    const result = selectSendWindows(
+      [ready, staged, missing, invalid, unreadable, attempted],
+      { entries: [] },
+      measure,
+      (window) => window === attempted,
+      recorded,
+    );
+
+    expect(result.pending).toEqual([
+      { window: ready, finding: summary, measured },
+      { window: staged, finding: summary, measured },
+      { window: attempted },
+    ]);
+    expect(result.unreadable).toEqual([unreadable]);
+    expect(result.excluded).toMatchObject({ missing: 1, invalid: 1, unreadable: 1 });
+    expect(recorded).not.toHaveBeenCalledWith(attempted);
     expect(measure).not.toHaveBeenCalled();
   });
 });

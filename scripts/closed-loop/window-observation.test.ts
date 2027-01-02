@@ -297,6 +297,12 @@ describe("readWindowObservation", () => {
       if (source !== undefined) {
         writeFileSync(join(marks, client), `${source.sessionId}\n${source.transcriptPath}\n`);
       }
+      if (client === "codex") {
+        writeFileSync(
+          join(marks, "feedbackNote"),
+          "kind: tooling\n## Evidence\n検査の起動に失敗した。\n## Suggested Improvement\n失敗した段階を表示する。\n",
+        );
+      }
     }
 
     const bin = join(temp, "bin");
