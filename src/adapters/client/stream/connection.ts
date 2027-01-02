@@ -3,7 +3,7 @@ import { ErrorKind } from "@/errors/error-kind";
 import { STREAM_ORIGIN, type StreamCursor } from "./cursor";
 import { CONTROL_ACTION, type ControlEvent } from "./envelope";
 
-/** 断られ続けていると知らせるまでに、新しい発券での接続が、開く前に続けて落ちる回数。 */
+/** 接続を始められないまま失敗が続いていると知らせる回数。 */
 const REFUSALS_MAX = 3;
 
 /** 購読が今どうなっているか。 */
@@ -69,7 +69,7 @@ type ConnectionState = {
   readonly isOpenedAnchored: boolean;
   /** いまの接続が、その発券で始めた最初の接続か。 */
   readonly isFirstUse: boolean;
-  /** 新しい発券での接続が、開く前に続けて落ちた回数。 */
+  /** 前回開いてから、発券が期限切れになったか、新規発券で開く前に落ちた回数。 */
   readonly refusals: number;
   /** 続けて張り直した回数。 */
   readonly attempt: number;
@@ -92,6 +92,7 @@ export type ConnectionEvent =
     }
   /** 発券が失敗した。`error` は、分類できなければ `undefined`。 */
   | { readonly kind: "refused"; readonly error: ErrorKind | undefined }
+  | { readonly kind: "ticket-timed-out" }
   /** つなぐことを知らせ終えた。 */
   | { readonly kind: "announced"; readonly connection: StreamConnection }
   | { readonly kind: "opened"; readonly generation: number }
@@ -369,7 +370,7 @@ function receiveTicket(
  * 接続が落ちた後の張り直しを予約する。
  *
  * @remarks
- * 開く前に落ちた発券は捨てます。新しい発券で続けて落ちた回数が上限に届いたら、知らせることも足します。
+ * 開く前に落ちた発券は捨てます。失敗の数え方は同じ層の README を参照してください。
  *
  * @param state - いまの状態
  * @returns 予約した後の状態と、すること
@@ -383,16 +384,28 @@ function lose(state: ConnectionState): ConnectionDecision {
     return { state: later.state, acts: [CLOSE_SOURCE, ...later.acts] };
   }
 
-  const refusals = state.refusals + Number(state.isFirstUse);
-  const isRefused = state.isFirstUse && refusals >= REFUSALS_MAX;
+  const later = failedStart(closed, state.isFirstUse);
+
+  return { state: later.state, acts: [CLOSE_SOURCE, ...later.acts] };
+}
+
+/**
+ * 発券か接続開始に失敗した購読の張り直しを予約する。
+ *
+ * @param state - いまの状態
+ * @param countsAsRefusal - 今回の失敗を利用者への案内の判定に含めるか
+ * @returns 張り直しを予約した状態と、すること
+ */
+function failedStart(state: ConnectionState, countsAsRefusal: boolean): ConnectionDecision {
+  const refusals = state.refusals + Number(countsAsRefusal);
+  const isRefused = countsAsRefusal && refusals >= REFUSALS_MAX;
   const isForgotten = isRefused && !state.isPositioned;
-  const unused = { ...closed, ticket: null, refusals };
+  const unused = { ...state, ticket: null, isStarting: false, refusals };
   const later = reconnectLater(isForgotten ? forgetPosition(unused) : unused, undefined);
 
   return {
     state: later.state,
     acts: [
-      CLOSE_SOURCE,
       ...(isForgotten ? [REWIND_TO_ORIGIN] : []),
       ...later.acts,
       ...(isRefused ? [TELL_REFUSED] : []),
@@ -453,6 +466,8 @@ export function decideConnection(
 
       return reason === undefined ? reconnectLater(refused, undefined) : halt(refused, reason);
     }
+    case "ticket-timed-out":
+      return failedStart(state, true);
     case "announced":
       return {
         state: {

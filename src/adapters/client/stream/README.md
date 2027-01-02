@@ -43,7 +43,9 @@ correctness of the values themselves.
 
 ## When the Connection Keeps Being Refused
 
-`useStream` returns `isRefused`, which becomes true when the connection drops before opening three times, each on a newly issued ticket, without opening in between. A failed issuance and a drop on a reused ticket neither add to the count nor reset it. Reconnecting goes on, and the refusals themselves do not ask for the source of truth. The screen decides how to offer it, and calls `retake` when the user asks.
+`useStream` returns `isRefused`. It becomes true after three failures without an intervening `open`. A ticket request that reaches its deadline and a connection that fails before opening on a fresh ticket each count toward that total. An issuance that returns an error and a drop on a reused ticket leave the count unchanged. Reconnecting goes on, and the refusals themselves do not ask for the source of truth. The screen decides how to offer it, and calls `retake` when the user asks.
+
+Ticket issuance and waiting for `open` each start with a 30-second deadline. It doubles on each reconnect up to 120 seconds and resets when the connection opens. Expiry aborts the outstanding ticket request or closes the unopened connection.
 
 - **A subscription with a position keeps it.** `isRefused` returns to false when the connection opens
 - **A subscription without a position drops the one it held** and starts from the position the new ticket bundled. What was missed does not arrive, so `isRefused` stays true until a `retake` called after the connection opened is done. Until then, reconnecting or coming back into view does not ask for the source of truth. New arrivals, an instruction from the server and an overflow still lead to a retake, but do not turn `isRefused` off. A reconnection that was still held when the refusals began can also lead to one
