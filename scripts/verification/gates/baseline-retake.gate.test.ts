@@ -52,6 +52,7 @@ type CiRun = {
   readonly untimed?: boolean;
   /** job の名前ごとの結論。 */
   readonly jobs?: Readonly<Record<string, string>>;
+  readonly jobTimes?: Readonly<Record<string, { startedAt: string; completedAt: string }>>;
 };
 
 /** 代わりのコマンドが返すもの。書かなかったものは、空か `false` を返す。 */
@@ -242,8 +243,8 @@ function runStep(
     const jobs = Object.entries(ci.jobs ?? {}).map(([name, conclusion]) => ({
       name,
       conclusion,
-      started_at: START,
-      completed_at: ci.untimed === true ? null : EARLY,
+      started_at: ci.jobTimes?.[name]?.startedAt ?? START,
+      completed_at: ci.untimed === true ? null : (ci.jobTimes?.[name]?.completedAt ?? EARLY),
     }));
     writeFileSync(join(directory, `jobs-${ci.id}.json`), JSON.stringify({ jobs }));
   }
@@ -381,6 +382,58 @@ describe("撮り直す実行を決める step", () => {
 
     expect(status).toBe(0);
     expect(outputs).toMatchObject({ act: "false", stories: "stopped", screens: "stopped" });
+  });
+
+  it("並列 E2E は画面比較の試行中に作られた報告だけを取る", () => {
+    const visual = "e2e / suites (visual-a11y) / run";
+    const aggregate = "e2e / e2e";
+    const { status, outputs } = decideTurn({
+      id: 5,
+      plan: PLAN,
+      jobs: { ...both("success", "failure"), [visual]: "failure" },
+      jobTimes: { [aggregate]: { startedAt: LATE, completedAt: "2026-01-02T00:35:00Z" } },
+    });
+
+    expect(status).toBe(0);
+    expect(outputs).toMatchObject({ act: "true", screens: "failed" });
+    const reports = runStep(
+      "reports",
+      {
+        reports: [
+          { id: 1, createdAt: "2026-01-02T00:10:00Z" },
+          { id: 2, createdAt: "2026-01-02T00:32:00Z" },
+        ],
+      },
+      Object.fromEntries(
+        Object.entries(outputs).map(([name, value]) => [name.toUpperCase(), value]),
+      ),
+    );
+
+    expect(reports.status).toBe(0);
+    expect(reports.outputs).toEqual({ stories: "passed", screens: "reported" });
+    expect(reports.calls).toContain("actions/artifacts/1/zip");
+    expect(reports.calls).not.toContain("actions/artifacts/2/zip");
+  });
+
+  it("並列 E2E の操作だけが落ちても、通った画面比較を撮り直さない", () => {
+    const jobs = {
+      ...both("success", "failure"),
+      "e2e / suites (journey) / run": "failure",
+      "e2e / suites (visual-a11y) / run": "success",
+    };
+
+    expect(decideTurn({ id: 5, plan: PLAN, jobs }).outputs).toMatchObject({
+      act: "false",
+      screens: "passed",
+    });
+  });
+
+  it("並列 E2E で画面比較の job が無ければ、集約結果で代用せずに失敗する", () => {
+    const jobs = { ...both("success", "failure"), "e2e / suites (journey) / run": "failure" };
+    const { status, outputs } = decideTurn({ id: 5, plan: PLAN, jobs });
+
+    expect(status).toBe(1);
+    expect(outputs["act"]).toBeUndefined();
   });
 
   it("差分が届かないと決めた比較は、走っていないものとして渡す", () => {
