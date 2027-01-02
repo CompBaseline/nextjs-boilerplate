@@ -1143,6 +1143,22 @@ describe("openStream", () => {
     expect(stream.requestConnection).not.toHaveBeenCalled();
   });
 
+  it("見えた直後に接続開始の通知で閉じたら、発券を始めない", () => {
+    const onConnecting = vi.fn();
+    const stream = harness({
+      hidden: true,
+      onState: ({ kind }) => {
+        if (kind === "connecting") onConnecting();
+      },
+    });
+    onConnecting.mockImplementationOnce(() => stream.subscription.close());
+
+    stream.show();
+
+    expect(onConnecting).toHaveBeenCalledOnce();
+    expect(stream.requestConnection).not.toHaveBeenCalled();
+  });
+
   it("発券を待つあいだに隠れたら、見えるまで繋がず、その発券で繋ぐ", async () => {
     const pending = Promise.withResolvers<StreamConnection>();
     const stream = harness({ connection: () => pending.promise });
