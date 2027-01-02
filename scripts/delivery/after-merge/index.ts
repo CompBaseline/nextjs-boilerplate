@@ -10,8 +10,8 @@ import { promisify } from "node:util";
 
 import { apiReader, readBehind } from "../../lib/actions-runs.ts";
 import { errorMessage } from "../../lib/error-message.ts";
+import { readFinishedJobs } from "../../lib/finished-jobs.ts";
 import { formatOutputLines } from "../../lib/github-output.ts";
-import { readFinishedJobs } from "./comparisons.ts";
 import { decide, type Source } from "./decide.ts";
 import { HEAD_PULLS_QUERY, MERGE_QUERY, readHeadPulls, readMerge } from "./merge.ts";
 import { readCiRuns } from "./runs.ts";

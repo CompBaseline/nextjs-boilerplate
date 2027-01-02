@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { COMPARISONS, type FinishedJob } from "./comparisons";
+import { CI_WORKFLOW } from "../../lib/actions-runs";
+import type { FinishedJob } from "../../lib/finished-jobs";
+import { COMPARISONS } from "./comparisons";
 import { decide, type Source } from "./decide";
 import type { Merge } from "./merge";
-import { CI_WORKFLOW, type CiRun } from "./runs";
+import type { CiRun } from "./runs";
 
 const MERGED = "a".repeat(40);
 const BASE = "b".repeat(40);
@@ -33,8 +35,12 @@ const MERGE: Merge = {
   ],
 };
 const COMPARED: readonly FinishedJob[] = [
-  ...COMPARISONS.flatMap(({ comparing, step }) =>
-    comparing.map((name) => ({ name, succeeded: true, steps: [{ name: step, succeeded: true }] })),
+  ...COMPARISONS.flatMap(({ machines, steps }) =>
+    machines.map((name) => ({
+      name,
+      succeeded: true,
+      steps: steps.map((step) => ({ name: step, succeeded: true })),
+    })),
   ),
   { name: "vrt / vrt", succeeded: true, steps: [] },
 ];

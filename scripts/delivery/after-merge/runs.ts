@@ -1,9 +1,6 @@
 // PR の head を調べた CI の run を選ぶ。
-import { listed, type Run, readBranchRuns, record } from "../../lib/actions-runs.ts";
+import { CI_WORKFLOW, listed, type Run, readBranchRuns, record } from "../../lib/actions-runs.ts";
 import type { Origin } from "./merge.ts";
-
-/** PR の木を比べる検査を呼ぶ workflow。 */
-export const CI_WORKFLOW = ".github/workflows/ci.yaml";
 
 /** 成功したかまで読んだ run。 */
 export type CiRun = Run & {

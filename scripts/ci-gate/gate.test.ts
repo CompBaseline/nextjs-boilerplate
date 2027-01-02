@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { INHERITED } from "../delivery/inherit/checks";
+import { baseMark, SCOPING_JOB } from "../lib/judged-base";
 import { runGate } from "./gate";
 import { CONFIRM_INTERVAL, DEADLINE } from "./pace";
 import type { ApiResponse, Ports, Subject } from "./reader";
@@ -9,6 +11,7 @@ const SUBJECT: Subject = {
   pullRequest: 42,
   headSha: "abc",
   headBranch: "feature/a&b",
+  baseBranch: "develop",
 };
 const NEEDS = '{"static":{"result":"success"}}';
 const SELF = raw({ id: 100, workflow_id: 9, run_number: 5, name: "CI", status: "in_progress" });
@@ -129,6 +132,102 @@ function lowUntil(seconds: number): Record<string, string> {
 
 const RUNNING = raw({ status: "in_progress", conclusion: null });
 
+const [INHERITABLE] = INHERITED;
+if (INHERITABLE === undefined) throw new Error("引き継ぐ検査の一覧が空です");
+const HEAD = "a".repeat(40);
+const PARENT = "b".repeat(40);
+const TIP = "c".repeat(40);
+const MERGE = "f".repeat(40);
+const INHERITING: Subject = { ...SUBJECT, headSha: HEAD, baseSha: TIP };
+const CLAIMED = JSON.stringify({
+  static: { result: "success" },
+  inherit: { result: "success", outputs: { [INHERITABLE.id]: "inherit" } },
+  [INHERITABLE.id]: { result: "skipped" },
+});
+
+/** 直前の commit を尋ねる要求に答え、ほかは `ports` に任せる。 */
+function withParent(ports: World, appBuildSteps: readonly string[]): Ports {
+  const job = { status: "completed", conclusion: "success" };
+  const parentRun = {
+    ...raw({ id: 50, path: ".github/workflows/ci.yaml", conclusion: "failure" }),
+    head_sha: PARENT,
+  };
+  const checks = INHERITED.flatMap((check) =>
+    [...new Set([check.verdict, ...check.machines])].map((name) => ({
+      name,
+      steps: check.id === INHERITABLE?.id ? appBuildSteps : check.steps,
+    })),
+  );
+  const answers: Readonly<Record<string, unknown>> = {
+    [`/commits/${HEAD}`]: {
+      sha: HEAD,
+      parents: [{ sha: PARENT }],
+      files: [{ filename: "baseline/images", status: "modified" }],
+    },
+    [`/commits/${MERGE}`]: {
+      sha: MERGE,
+      parents: [{ sha: TIP }, { sha: PARENT }],
+      files: [],
+    },
+    [`/contents/baseline/images?ref=${PARENT}`]: { path: "baseline/images", type: "submodule" },
+    [`/contents/baseline/images?ref=${HEAD}`]: { path: "baseline/images", type: "submodule" },
+    "/git/ref/heads/develop": { ref: "refs/heads/develop", object: { sha: TIP } },
+    [`/compare/${TIP}...${PARENT}?per_page=1`]: { behind_by: 0 },
+    [`/actions/runs?head_sha=${PARENT}&per_page=100&page=1`]: {
+      total_count: 1,
+      workflow_runs: [parentRun],
+    },
+    [`/commits/${PARENT}/check-suites?app_id=15368&per_page=100&page=1`]: {
+      total_count: 1,
+      check_suites: [
+        { id: 50, status: "completed", conclusion: "failure", app: { slug: "github-actions" } },
+      ],
+    },
+    [`/commits/${PARENT}/check-runs?filter=latest&per_page=100&page=1`]: {
+      total_count: 0,
+      check_runs: [],
+    },
+    [`/commits/${PARENT}/status?per_page=100`]: { total_count: 0, statuses: [] },
+    [`/commits/${MERGE}/check-runs?filter=latest&per_page=100&page=1`]: {
+      total_count: 0,
+      check_runs: [],
+    },
+    [`/commits/${MERGE}/status?per_page=100`]: { total_count: 0, statuses: [] },
+    "/actions/runs/50/attempts/1/jobs?exclude_pull_requests=true&per_page=100&page=1": {
+      total_count: checks.length + 1,
+      jobs: [
+        {
+          id: 1,
+          name: SCOPING_JOB,
+          ...job,
+          steps: [
+            { name: baseMark(TIP), ...job },
+            { name: `Judged merge ${MERGE}`, ...job },
+          ],
+        },
+        ...checks.map(({ name, steps }, i) => ({
+          id: i + 2,
+          name,
+          ...job,
+          steps: steps.map((step) => ({ name: step, ...job })),
+        })),
+      ],
+    },
+  };
+  let listed: ApiResponse | undefined;
+
+  return {
+    ...ports,
+    get: async (path) => {
+      if (path in answers) return response(200, answers[path]);
+      if (path.startsWith(`/commits/${HEAD}/check-suites`)) return suitesOf(listed);
+      const answer = await ports.get(path);
+      if (path.startsWith("/actions/runs?")) listed = answer;
+      return answer;
+    },
+  };
+}
+
 describe("runGate", () => {
   // --- 正常系 -------------------------------------------------------
 
@@ -141,6 +240,44 @@ describe("runGate", () => {
     });
     expect(ports.paths).toEqual([LISTING, NEWER, LISTING]);
     expect(ports.elapsed()).toBe(CONFIRM_INTERVAL);
+  });
+
+  it("引き継いだ job は、直前の commit で通ったと自分で確かめてから緑にする", async () => {
+    const ports = withParent(world(listing(SELF, raw())), INHERITABLE.steps);
+
+    await expect(runGate(CLAIMED, INHERITING, ports)).resolves.toMatchObject({ passed: true });
+  });
+
+  it("引き継いだ job があっても base SHA を渡されなければ赤にする", async () => {
+    const ports = world(listing(SELF, raw()));
+
+    await expect(runGate(CLAIMED, SUBJECT, ports)).resolves.toEqual({
+      passed: false,
+      reason: "引き継いだ検査の base を確認できません",
+    });
+  });
+
+  it("ほかの workflow を待っている間に base が進めば、引き継いだ結果を通さない", async () => {
+    const child = world(listing(SELF, raw()));
+    const ports = withParent(child, INHERITABLE.steps);
+
+    await expect(
+      runGate(CLAIMED, INHERITING, {
+        ...ports,
+        get: (path) =>
+          path === "/git/ref/heads/develop" && child.elapsed() >= CONFIRM_INTERVAL
+            ? Promise.resolve(
+                response(200, {
+                  ref: "refs/heads/develop",
+                  object: { sha: "d".repeat(40) },
+                }),
+              )
+            : ports.get(path),
+      }),
+    ).resolves.toEqual({
+      passed: false,
+      reason: expect.stringContaining("base の先頭が移動しました"),
+    });
   });
 
   it("PR 以外で起動した実行の失敗は見ない", async () => {
@@ -304,6 +441,15 @@ describe("runGate", () => {
       reason: "通っていない job: static（failure）",
     });
     expect(ports.paths).toEqual([]);
+  });
+
+  it("引き継いだ job を、直前の commit で通ったと確かめられなければ、赤にする", async () => {
+    const ports = withParent(world(listing(SELF, raw())), ["ほかの step"]);
+
+    await expect(runGate(CLAIMED, INHERITING, ports)).resolves.toEqual({
+      passed: false,
+      reason: expect.stringContaining(`引き継げない job: ${INHERITABLE.id}`),
+    });
   });
 
   it("赤い実行があれば、残りを待たずに赤にする", async () => {

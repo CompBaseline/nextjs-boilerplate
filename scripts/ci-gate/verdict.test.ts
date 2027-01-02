@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Run } from "./runs";
-import { findFailedNeeds, isSuperseded, judgeRuns } from "./verdict";
+import { findFailedNeeds, findInheritedNeeds, isSuperseded, judgeRuns } from "./verdict";
 
 const PULL_REQUEST = 42;
 
@@ -122,6 +122,57 @@ describe("findFailedNeeds", () => {
     ["文字列の needs", '"static"', "object として読めません"],
   ])("%sは例外にする", (_name, needs, message) => {
     expect(() => findFailedNeeds(needs)).toThrow(message);
+  });
+});
+
+describe("findInheritedNeeds", () => {
+  const needs = (over: Readonly<Record<string, unknown>> = {}): string =>
+    JSON.stringify({
+      static: { result: "success", outputs: {} },
+      inherit: { result: "success", outputs: { test: "inherit", dast: "run" } },
+      test: { result: "skipped" },
+      ...over,
+    });
+
+  // --- 正常系 -------------------------------------------------------
+
+  it("引き継ぐと答えがあって起動しなかった job を挙げ、落ちた側には入れない", () => {
+    expect(findInheritedNeeds(needs())).toEqual(["test"]);
+    expect(findFailedNeeds(needs())).toEqual([]);
+  });
+
+  it.each(["skipped", "failure"])("inherit が %s でも検査が通っていれば落とさない", (result) => {
+    const source = needs({ inherit: { result }, test: { result: "success" } });
+
+    expect(findInheritedNeeds(source)).toEqual([]);
+    expect(findFailedNeeds(source)).toEqual([]);
+  });
+
+  it("差分が届かない job は、引き継いだと数えない", () => {
+    const source = needs({ static: { result: "success", outputs: { test: "false" } } });
+
+    expect(findInheritedNeeds(source)).toEqual([]);
+    expect(findFailedNeeds(source)).toEqual([]);
+  });
+
+  // --- 異常系 -------------------------------------------------------
+
+  it.each([
+    [
+      "走らせると答えた",
+      { dast: { result: "skipped" }, test: { result: "success" } },
+      "dast（skipped）",
+    ],
+    ["inherit が起動しなかったのに、降りた", { inherit: { result: "skipped" } }, "test（skipped）"],
+    ["起動して落ちた", { test: { result: "failure" } }, "test（failure）"],
+    [
+      "答えた後に答える job が落ちた",
+      { inherit: { result: "failure", outputs: { test: "inherit" } } },
+      "test（skipped）",
+    ],
+  ])("%s job は、落ちた側に挙げる", (_name, over, failed) => {
+    expect(findInheritedNeeds(needs(over))).toEqual([]);
+    expect(findFailedNeeds(needs(over))).toContain(failed);
   });
 });
 
