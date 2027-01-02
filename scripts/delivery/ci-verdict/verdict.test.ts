@@ -58,7 +58,17 @@ const reading = (over: Partial<Reading> = {}): Reading => ({
 });
 
 const judge = (over: Partial<Reading> = {}, evidence: Partial<Evidence> = {}) =>
-  verdictOf({ reading: reading(over), later: reading(over), unreported: [], ...evidence }, NOW);
+  verdictOf(
+    {
+      reading: reading(over),
+      later: reading(over),
+      unreported: [],
+      judged: true,
+      unconfirmed: [],
+      ...evidence,
+    },
+    NOW,
+  );
 
 describe("pullRequestNumber", () => {
   // ----- 正常系 -----
@@ -198,6 +208,18 @@ describe("verdictOf", () => {
     ],
   ])("%s", (reason, over) => {
     expect(judge(over).reasons).toEqual([reason]);
+  });
+
+  it("base を変えた後の結果は、確かめ直すまで認めず、走らせ直し方を 1 行で添える", () => {
+    expect(judge({}, { judged: false }).reasons).toEqual([
+      "CI が、いまの base に対して調べた結果ではありません。base を取り込むか commit を足して、CI を走らせ直してください",
+    ]);
+  });
+
+  it("走っていない検査が、走らなくてよいと確かめられなければ、不可と答える", () => {
+    expect(judge({}, { unconfirmed: ["test"] }).reasons).toEqual([
+      "検査が走っておらず、走らなくてよいと確かめられません: test",
+    ]);
   });
 
   it("走査をしたのに、結果の検査が無いか報告を送っていない道具を、名前で挙げる", () => {

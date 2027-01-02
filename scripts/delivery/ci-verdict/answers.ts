@@ -1,5 +1,7 @@
 // この道具だけが使う、GitHub の答えの読み方と、読む順。規則は [README](README.md) が持つ。
+
 import {
+  CI_WORKFLOW,
   count,
   flag,
   isUnfinished,
@@ -17,6 +19,11 @@ import {
   text,
   unreadable,
 } from "../../lib/actions-runs.js";
+import type { FinishedJob } from "../../lib/finished-jobs.js";
+import { isJudgedAgainst } from "../../lib/judged-base.js";
+import { ANSWERING_JOB } from "../inherit/checks.js";
+import type { Subject } from "../inherit/confirm.js";
+import { absencesIn } from "../inherit/github.js";
 
 /** GitHub Actions が付ける検査の app。 */
 const ACTIONS_APP = "github-actions";
@@ -77,6 +84,10 @@ export type Source = {
   readonly checks: (sha: string) => Promise<readonly Check[]>;
   readonly statuses: (sha: string) => Promise<readonly Status[]>;
   readonly scanSteps: (runId: number, scan: Scan) => Promise<ScanSteps>;
+  /** run の job。 */
+  readonly jobs: (runId: number, attempt: number) => Promise<readonly FinishedJob[]>;
+  /** 直前の commit から引き継いでよい検査。 */
+  readonly inheritable: (subject: Subject) => Promise<readonly string[]>;
   /** 未解決の会話の数。 */
   readonly unresolved: (number: number) => Promise<number>;
 };
@@ -104,6 +115,10 @@ export type Evidence = {
   readonly later: Reading;
   /** 走査が動いたのに、結果の検査が無いか、報告を送っていない道具。 */
   readonly unreported: readonly string[];
+  /** 通った CI の run が、どれも、いまの base と合わせた木を調べたか。 */
+  readonly judged: boolean;
+  /** 走っていないのに、理由が無いか、直前の commit で通ったと確かめられない検査。 */
+  readonly unconfirmed: readonly string[];
 };
 
 /**
@@ -122,8 +137,21 @@ export async function gather(
 ): Promise<Evidence> {
   const reading = await read(source, number);
   const unreported = await unreportedScans(source, reading, scans);
+  const passed = reading.runs.filter(
+    (run) => run.workflow === CI_WORKFLOW && run.state === "passed",
+  );
+  const results = await Promise.all(passed.map(({ id, attempt }) => source.jobs(id, attempt)));
 
-  return { reading, later: await read(source, number), unreported };
+  return {
+    reading,
+    unreported,
+    judged: results.every(
+      (jobs) =>
+        absencesIn(jobs).inherited.length === 0 || isJudgedAgainst(jobs, reading.pull.base.sha),
+    ),
+    unconfirmed: await unconfirmedAbsences(source, reading, results),
+    later: await read(source, number),
+  };
 }
 
 /**
@@ -209,6 +237,45 @@ async function unreportedScans(
   );
 
   return [...new Set(names.flat())];
+}
+
+/**
+ * 走らなかった検査のうち、走らなくてよいと確かめられないものを探す。
+ *
+ * @remarks
+ * 引き継いだと書いたのは PR の実行なので、それを信じず、同じ決まりでもう一度確かめる。
+ *
+ * @param source - GitHub の操作
+ * @param reading - 読んだ結果
+ * @param results - 通った CI の run ごとの job
+ * @returns 検査の id
+ * @throws GitHub の答えを読めないとき
+ */
+async function unconfirmedAbsences(
+  source: Source,
+  { pull }: Reading,
+  results: readonly (readonly FinishedJob[])[],
+): Promise<readonly string[]> {
+  const absences = results
+    .filter((jobs) => jobs.some(({ name }) => name === ANSWERING_JOB))
+    .map(absencesIn);
+  const inherited = absences.flatMap((absence) => absence.inherited);
+  const inheritable =
+    inherited.length === 0
+      ? []
+      : await source.inheritable({
+          head: pull.head.sha,
+          base: pull.base.name,
+          baseSha: pull.base.sha,
+          pull: pull.number,
+        });
+
+  return [
+    ...new Set([
+      ...absences.flatMap((absence) => absence.unexplained),
+      ...inherited.filter((id) => !inheritable.includes(id)),
+    ]),
+  ];
 }
 
 /**

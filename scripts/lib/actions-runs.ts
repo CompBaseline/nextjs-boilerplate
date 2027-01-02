@@ -14,6 +14,15 @@ const LISTING_LIMIT = 1000;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const SHA = /^[0-9a-f]{40}$/;
 
+/** PR の検査をまとめて走らせる workflow。 */
+export const CI_WORKFLOW = ".github/workflows/ci.yaml";
+
+/** どの run も初めから判断し直すので、飛ばされていない中でいちばん新しい run だけで決める workflow。 */
+export const REJUDGING_WORKFLOWS: ReadonlySet<string> = new Set([
+  ".github/workflows/baseline-approval.yaml",
+  ".github/workflows/label-gate.yaml",
+]);
+
 const RUNNING = "in_progress";
 const COMPLETED = "completed";
 /**
@@ -136,6 +145,8 @@ type Fields = {
     | "details_url"
     | "endCursor"
     | "event"
+    | "filename"
+    | "files"
     | "filteredCount"
     | "hasNextPage"
     | "head_branch"
@@ -163,9 +174,11 @@ type Fields = {
     | "pull_requests"
     | "pullRequest"
     | "pullRequests"
+    | "ref"
     | "repository"
     | "reviewThreads"
     | "run_attempt"
+    | "sha"
     | "slug"
     | "state"
     | "status"
@@ -176,6 +189,7 @@ type Fields = {
     | "total_count"
     | "totalCount"
     | "tree"
+    | "type"
     | "viewer"
     | "workflow_runs"]?: unknown;
 };
