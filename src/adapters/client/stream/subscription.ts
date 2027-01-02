@@ -29,6 +29,9 @@ import { ADMIT_RESULT, createOrderingWindow } from "./ordering";
  */
 const WINDOW_MS = 250;
 
+const START_TIMEOUT_MS = 30_000;
+const START_TIMEOUT_MAX_MS = 120_000;
+
 /** 接続 1 本に対して購読側が受け取る通知。 */
 export type StreamSourceHandlers = {
   readonly onOpen: () => void;
@@ -49,8 +52,16 @@ type StreamSource = {
  * 時刻・乱数・待機・接続・可視性を差し替えられる口です。既定はブラウザのものです（{@link openStream} の `deps`）。
  */
 export type StreamDeps = {
-  readonly requestConnection: (path: string, viewer: string) => Promise<StreamConnection>;
-  readonly createSource: (url: string, handlers: StreamSourceHandlers) => StreamSource;
+  readonly requestConnection: (
+    path: string,
+    viewer: string,
+    signal: AbortSignal,
+  ) => Promise<StreamConnection>;
+  readonly createSource: (
+    url: string,
+    handlers: StreamSourceHandlers,
+    timeoutMs: number,
+  ) => StreamSource;
   /**
    * 待機を 1 つ仕掛け、**取り消す手段を返す**。
    *
@@ -105,7 +116,7 @@ export type OpenStreamOptions<T> = {
    */
   readonly onResync: (cause: ResyncCause) => void;
   /**
-   * 新しい発券でも、接続が開く前に断られ続けている。
+   * 発券や接続の開始に失敗し続け、受け取れていない分がある。
    *
    * @remarks
    * 知らせるだけで、張り直しは続け、正本の取り直しは求めません。
@@ -135,11 +146,17 @@ const connectionPayload = z.object({
  *
  * @param path - 発券を中継する同一オリジンの絶対パス
  * @param viewer - 画面を開いた人の値
+ * @param signal - 購読を閉じるか、発券の期限を過ぎたときに打ち切る合図
  * @returns 接続先の URL と、この口で新しい接続を始められる期限
  */
-async function requestConnection(path: string, viewer: string): Promise<StreamConnection> {
+async function requestConnection(
+  path: string,
+  viewer: string,
+  signal: AbortSignal,
+): Promise<StreamConnection> {
   const payload = await request(path, connectionPayload, {
     method: "POST",
+    signal,
     headers: { [SCREEN_VIEWER_HEADER]: viewer },
   });
 
@@ -176,12 +193,28 @@ function forward(event: Event, receive: (data: string) => void): void {
  *
  * @param url - 接続先の URL（開始位置を含む）
  * @param handlers - 受信した event を渡す先
+ * @param timeoutMs - 接続が開くまで待つ時間（ミリ秒）
  * @returns 開いた接続 1 本。`close` で閉じる
  */
-function createSource(url: string, handlers: StreamSourceHandlers): StreamSource {
+function createSource(
+  url: string,
+  handlers: StreamSourceHandlers,
+  timeoutMs: number,
+): StreamSource {
   const source = new EventSource(url);
+  const deadline = globalThis.setTimeout(() => {
+    close();
+    handlers.onError();
+  }, timeoutMs);
+
+  /** 開くまでの待機を取り消し、接続を閉じる。 */
+  function close(): void {
+    globalThis.clearTimeout(deadline);
+    source.close();
+  }
 
   source.addEventListener("open", () => {
+    globalThis.clearTimeout(deadline);
     handlers.onOpen();
   });
   source.addEventListener("message", (event) => {
@@ -191,11 +224,11 @@ function createSource(url: string, handlers: StreamSourceHandlers): StreamSource
     forward(event, handlers.onControl);
   });
   source.addEventListener("error", () => {
-    source.close();
+    close();
     handlers.onError();
   });
 
-  return { close: () => source.close() };
+  return { close };
 }
 
 /**
@@ -274,6 +307,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
 
   let state = startConnection(options.cursor !== null);
   let source: StreamSource | null = null;
+  let cancelIssue: (() => void) | null = null;
   let cancelReconnect: (() => void) | null = null;
   let cancelFlush: (() => void) | null = null;
   let releaseVisibility: (() => void) | null = null;
@@ -304,7 +338,7 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
         options.onResync(act.cause);
         break;
       case "tell-refused":
-        options.onRefused();
+        if (!state.isClosed) options.onRefused();
         break;
       case "start":
         void start();
@@ -358,6 +392,8 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
         window.resume(act.cursor);
         break;
       case "release":
+        cancelIssue?.();
+        cancelIssue = null;
         cancelFlush?.();
         cancelFlush = null;
         releaseVisibility?.();
@@ -387,36 +423,73 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
    * @param act - 開く接続
    */
   function open({ url, generation, isAnchored }: Extract<ConnectionAct, { kind: "open" }>): void {
-    source = deps.createSource(withCursor(url, isAnchored ? window.cursor() : null), {
-      onOpen: () => handle({ kind: "opened", generation }),
-      onEvent: (data) => {
-        const envelope = parseEnvelope(data);
-        if (envelope === null || !isCurrentSource(state, generation)) return;
+    source = deps.createSource(
+      withCursor(url, isAnchored ? window.cursor() : null),
+      {
+        onOpen: () => handle({ kind: "opened", generation }),
+        onEvent: (data) => {
+          const envelope = parseEnvelope(data);
+          if (envelope === null || !isCurrentSource(state, generation)) return;
 
-        const isLate = window.admit(envelope) === ADMIT_RESULT.late;
-        handle({ kind: isLate ? "late" : "admitted", generation });
+          const isLate = window.admit(envelope) === ADMIT_RESULT.late;
+          handle({ kind: isLate ? "late" : "admitted", generation });
+        },
+        onControl: (data) => {
+          const control = parseControl(data);
+          if (control !== null) handle({ kind: "directed", generation, control });
+        },
+        onError: () => handle({ kind: "lost", generation }),
       },
-      onControl: (data) => {
-        const control = parseControl(data);
-        if (control !== null) handle({ kind: "directed", generation, control });
-      },
-      onError: () => handle({ kind: "lost", generation }),
-    });
+      startTimeoutMs(),
+    );
+  }
+
+  /**
+   * 発券と接続の開始に使う待機時間を求める。
+   *
+   * @returns 現在の張り直し回数に応じた待機時間（ミリ秒）
+   */
+  function startTimeoutMs(): number {
+    return Math.min(START_TIMEOUT_MS * 2 ** state.attempt, START_TIMEOUT_MAX_MS);
   }
 
   /** 発券を取りに行き、結果を返す。 */
   async function issue(): Promise<void> {
-    let connection: StreamConnection;
+    if (state.isClosed) return;
 
-    try {
-      connection = await deps.requestConnection(options.ticketPath, options.viewer);
-    } catch (error) {
-      handle({ kind: "refused", error: findAppError(error)?.kind });
+    const controller = new AbortController();
+    const deadline = globalThis.setTimeout(() => {
+      cancel();
+      handle({ kind: "ticket-timed-out" });
+    }, startTimeoutMs());
 
-      return;
+    /** 発券の待機を終わらせ、要求を打ち切る。 */
+    function cancel(): void {
+      globalThis.clearTimeout(deadline);
+      cancelIssue = null;
+      controller.abort();
     }
 
-    handle({ kind: "issued", connection, isHidden: deps.isHidden() });
+    cancelIssue = cancel;
+    let event: ConnectionEvent;
+
+    try {
+      const connection = await deps.requestConnection(
+        options.ticketPath,
+        options.viewer,
+        controller.signal,
+      );
+      event = { kind: "issued", connection, isHidden: deps.isHidden() };
+    } catch (error) {
+      event = { kind: "refused", error: findAppError(error)?.kind };
+    } finally {
+      globalThis.clearTimeout(deadline);
+    }
+
+    if (controller.signal.aborted) return;
+
+    cancelIssue = null;
+    handle(event);
   }
 
   /** 購読を始める。接続を開けなかった例外は、呼んだ側へ投げずに promise の失敗にする。 */

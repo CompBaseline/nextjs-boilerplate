@@ -144,7 +144,7 @@ stateDiagram-v2
 
 **打ち切りの分類は往復の側から来る。** `EventSource` の `error` は status を持たないので、stream 側だけを見ても「権限が無い」と「backend が落ちている」を区別できない。区別できるのは発券の往復だけである —— `open` の前に `error` が来たら発券へ戻り、そこで返る分類（`unauthenticated` / `permission-denied` / それ以外）で打ち切るか backoff するかを決める。`open` の後に落ちたものは transport の都合として backoff する。
 
-**新しい ticket でも断られ続けたら、adapter は feature に知らせ、張り直しは続ける。** 発券は通るのに `open` の前に落ちるので、打ち切ってよいという分類がどこからも返らない。間に `open` を挟まずに 3 回になったら知らせ、feature が、利用者の操作で取り直せるようにする。断られ続けたことや、その後につながったことを理由に、adapter が feature に取り直させることはない —— 取り直しに失敗すると、利用者の書きかけが失われることがある。
+**接続の開始に失敗し続けたら、adapter は feature に知らせ、張り直しを続ける。** 発券の期限切れや、新しい発券で開く前に接続が失敗したときは、[stream adapter の失敗回数](../../src/adapters/client/stream/README.ja.md#つながる前に断られ続けたとき)に加える。案内を受けた feature は、利用者の操作で取り直せるようにする。断られ続けたことや、その後につながったことを理由に、adapter が feature に取り直させることはない。取り直しに失敗すると、利用者の書きかけが失われることがある。
 
 **feature が受け取るのは、分類と、断られ続けているかどうかだけである。** `unauthenticated` なら再ログインへ導く（増分取得の hook が `UNAUTHENTICATED` で `router.refresh()` へ写すのと同じ形）、`permission-denied` なら購読を止めた姿を出す、backoff 中なら「切れている」姿を出す。close code も `readyState` も feature には見せない。
 
