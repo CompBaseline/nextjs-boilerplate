@@ -318,4 +318,87 @@ describe("readGrammar", () => {
   ])("bash に無い綴りでも、後ろのコマンドを落とさない: %s", (commandLine, commands) => {
     expect(read(commandLine)?.commands).toEqual(commands);
   });
+
+  // ----- 正常系: 別のシェルへ渡したコマンド行 -----
+  it.each([
+    ["bash -c 'a b' c", ["a b"]],
+    ["/bin/sh -ec a", ["a"]],
+    ["bash -c -e a", ["a"]],
+    ["bash -c -- -a", ["-a"]],
+    ["bash -c - -a", ["-a"]],
+    ["bash -o pipefail -c a", ["a"]],
+    ["bash -oc pipefail a", ["a"]],
+    ["bash +O extglob --rcfile b --norc -c a", ["a"]],
+    ["zsh -opipefail -c a", ["a"]],
+    ["zsh --emulate sh -c a", ["a", "a"]],
+    ["zsh -Rc a", ["a"]],
+    ["mksh -opipefail -c a", ["a"]],
+    ["bash --init-file b -c a", ["a"]],
+    ["bash -c a; ssh b a", ["a", "a"]],
+    ["export A=b C='d e'; bash -c a", ["a"]],
+    ["ksh -R b -c a", ["a"]],
+    ["fish -c a -C'b c' --command=d --init-command e f", ["a", "b c", "d", "e"]],
+    ["ssh -p 22 -vl b host 'a b' \"c\"", ["a b c"]],
+    ["ssh host -t -p22 a b", ["a b"]],
+    ["ssh -- host -t a", ["-t a"]],
+    ["eval a 'b c'", ["a b c"]],
+    ["eval -- a", ["a"]],
+    ["env A=1 nohup bash -c a", ["a"]],
+    ["busybox sh -c a", ["a"]],
+    ["find . -exec bash -c 'a b' \\;", ["a b"]],
+    ["xargs -n 1 bash -c 'a b'", ["a b"]],
+    ['"$D/bash" -c a', ["a"]],
+    ['echo "$(bash -c a)"; if true; then eval b; fi', ["a", "b"]],
+    ['bash -c "a $(b) \\"c\\""', ['a $(b) "c"']],
+  ])("C: 別のシェルへ渡したコマンド行を、引用を外して返す（%#）", (commandLine, expected) => {
+    expect(read(commandLine)?.handed).toEqual(expected);
+  });
+
+  it.each(["sh", "bash", "dash", "ash", "hush", "csh", "tcsh", "zsh", "ksh", "mksh", "fish"])(
+    "C: %s の -c へ渡したコマンド行を返す",
+    (shell) => {
+      expect(read(`${shell} -c 'a b' c`)?.handed).toEqual(["a b"]);
+    },
+  );
+
+  it.each([
+    ["-d", "-o", "-p", "-f"],
+    ["--debug", "--debug-output", "--profile", "--profile-startup", "--features"],
+  ])("C: fish の指定の値を、コマンド行と読まない（%#）", (...options) => {
+    expect(options.map((option) => read(`fish ${option} b -c a`)?.handed)).toEqual(
+      options.map(() => ["a"]),
+    );
+  });
+
+  it("C: ssh の指定の値を、ホストと読まない", () => {
+    const flags = [..."BDEFIJLOPQRSWbceilmopw"];
+
+    expect(flags.map((flag) => read(`ssh -${flag} b host a`)?.handed)).toEqual(
+      flags.map(() => ["a"]),
+    );
+  });
+
+  it.each([
+    "A=1",
+    "export A=1 B='c d'",
+    "export A=/b/eval c",
+    "env A=/b/eval c",
+    "bash",
+    "bash -c",
+    "bash -c ''",
+    "bash -c '' a",
+    "bash +c a",
+    "bash - -c a",
+    "bash a.sh -c b",
+    "zsh -oc a",
+    "fish -c",
+    "fish a -c b",
+    "ssh host",
+    "ssh -o 'a b' host",
+    "eval",
+    "eval ''",
+    "echo 'bash -c a'",
+  ])("C: コマンド行を渡さない行では、何も返さない（%#）", (commandLine) => {
+    expect(read(commandLine)?.handed).toEqual([]);
+  });
 });
