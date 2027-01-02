@@ -246,7 +246,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           QUEUE_PRS: ${{ needs.resolve.outputs.prs }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-        run: pnpm exec tsx scripts/baseline-store approval --merge-group
+        run: pnpm exec tsx scripts/delivery/baseline-store approval --merge-group
 
   label-gate:
     needs: resolve
@@ -310,5 +310,19 @@ jobs:
             entry="$(jq -ce --argjson number "$pr" '.[] | select(.number == $number)' <<<"$QUEUE_PRS")"
             sha="$(jq -er '.sha' <<<"$entry")"
             branch="$(jq -er '.ref' <<<"$entry")"
-            PR_NUMBER="$pr" HEAD_SHA="$sha" HEAD_BRANCH="$branch" node scripts/ci-gate/index.ts --labels
+            repository="$(jq -er '.repository' <<<"$entry")"
+            if ! label_run_id="$(
+              gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/workflows/label-gate.yaml/runs?event=pull_request&head_sha=${sha}&per_page=100" |
+                jq -er --argjson pr "$pr" --arg sha "$sha" --arg branch "$branch" --arg repository "$repository" '
+                  [.[].workflow_runs[] | select(
+                    .event == "pull_request" and .head_sha == $sha and .head_branch == $branch and
+                    .head_repository.full_name == $repository and any(.pull_requests[]; .number == $pr)
+                  )] | max_by(.run_number) | .id | select(type == "number" and . > 0)
+                '
+            )"; then
+              printf 'Could not resolve the Label Gate run for PR #%s at %s.\n' "$pr" "$sha" >&2
+              exit 1
+            fi
+            GITHUB_RUN_ID="$label_run_id" PR_NUMBER="$pr" HEAD_SHA="$sha" HEAD_BRANCH="$branch" \
+              node scripts/ci-gate/index.ts --labels
           done

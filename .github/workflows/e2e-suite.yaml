@@ -1,0 +1,243 @@
+name: E2E Suite
+
+on:
+  workflow_call:
+    inputs:
+      suite:
+        required: true
+        type: string
+    secrets:
+      BASELINE_APP_ID:
+        required: false
+      BASELINE_APP_PRIVATE_KEY:
+        required: false
+
+# Select the CI environment file (env/.env.ci), which is the one that puts the API in
+# mock mode. Without a mocked API the journeys would need a backend, and the failures
+# would stop being about this repository.
+env:
+  APP_ENV: ci
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SUITE: ${{ inputs.suite }}
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: true
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            fonts.googleapis.com
+            fonts.gstatic.com
+            mcr.microsoft.com
+            *.data.mcr.microsoft.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and the pinned tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node aqua:pnpm/pnpm
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install dependencies
+        uses: ./.github/actions/setup-deps
+
+      - name: Fetch the baseline images
+        if: inputs.suite == 'visual-a11y'
+        uses: ./.github/actions/setup-baselines
+        with:
+          app-id: ${{ secrets.BASELINE_APP_ID }}
+          private-key: ${{ secrets.BASELINE_APP_PRIVATE_KEY }}
+
+      - name: Cache the Next.js build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('**.[jt]s', '**.[jt]sx') }}
+          restore-keys: ${{ runner.os }}-nextjs-${{ hashFiles('pnpm-lock.yaml') }}-
+
+      - name: Build the app, start it and drive it
+        id: e2e
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+
+          status=success
+          : > /tmp/e2e-full.log
+          : > /tmp/e2e-failed.log
+          failed=()
+
+          # Each stage keeps its own log and its own JSON report, and only the failing ones
+          # are reported. The report is what the body reads: Playwright already separated the
+          # specs that failed from the ones that passed, so nothing here has to re-derive that
+          # from log text (`scripts/verification/test-report`). The log tail is passed alongside
+          # it and is used only where the report cannot decide — a stage that died before
+          # writing one.
+          stage() {
+            local name="$1"
+            local report="$2"
+            shift 2
+
+            # Streamed for the same reason as `vrt.yaml`: a cancelled or timed-out run must
+            # still leave a log behind.
+            "$@" 2>&1 | tee "/tmp/e2e-${name}.log"
+            local code=${PIPESTATUS[0]}
+
+            cat "/tmp/e2e-${name}.log" >> /tmp/e2e-full.log
+
+            if [ "${code}" -ne 0 ]; then
+              status=failure
+              tail -n 200 "/tmp/e2e-${name}.log" > "/tmp/e2e-${name}.tail"
+              failed+=("${name}=${report}")
+            fi
+          }
+
+          # A port each, so that a stage whose cleanup failed does not take the next one down
+          # with it: on a shared port the next stage fails before it drives anything.
+          #
+          # The report paths are the `json` reporter's `outputFile` in each stage's config.
+          # They differ per stage on purpose: one shared path would leave the last stage's
+          # report standing in for all of them.
+          case "$SUITE" in
+            journey)
+              stage journeys tmp/e2e/report.json make e2e E2E_PRECHECK=true E2E_ARGS=e2e/journeys/
+              stage maintenance tmp/e2e/maintenance-report.json make e2e-maintenance E2E_PORT=3101 E2E_PARTNER_PORT=3107
+              stage metadata tmp/e2e/metadata-report.json make e2e-metadata E2E_PORT=3103 E2E_PARTNER_PORT=3108
+              ;;
+            visual-a11y)
+              stage visual-a11y tmp/e2e/report.json make e2e "E2E_ARGS=e2e/visual/ e2e/a11y/"
+              ;;
+            # sample:begin
+            submissions)
+              stage submissions tmp/e2e/submissions-report.json make e2e-submissions E2E_PORT=3104 E2E_PARTNER_PORT=3106
+              ;;
+            # sample:end
+            *)
+              exit 2
+              ;;
+          esac
+
+          waiting=${#failed[@]}
+          for entry in "${failed[@]}"; do
+            name="${entry%%=*}"
+            waiting=$((waiting - 1))
+            printf '## %s\n\n' "${name}" >> /tmp/e2e-failed.log
+            used="$(node -p 'require("node:fs").readFileSync(process.argv[1], "utf8").length' /tmp/e2e-failed.log)"
+            pnpm exec tsx scripts/verification/test-report \
+              "${entry#*=}" "/tmp/e2e-${name}.tail" "/tmp/e2e-${name}.md" \
+              "--budget=$((14000 - used - waiting * 2000))"
+            cat "/tmp/e2e-${name}.md" >> /tmp/e2e-failed.log
+          done
+
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+
+          exit 0
+
+      # The guidance is split by what actually failed. A retake fixes a changed pixel and
+      # nothing else, so printing the retake note unconditionally tells the reader to
+      # retake a journey failure or a missing screen declaration — neither of which a
+      # retake can repair, and the second of which a retake would bake in as the truth.
+      - name: Collect the comment body
+        if: always() && steps.e2e.outputs.status != ''
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          # The comment is written to two files, and the split is what decides what renders.
+          # `e2e.log` holds what the tools printed — source text a pull request controls, which
+          # must not become markup — and `scripts/verification/test-report` has fenced it already. The
+          # notes are workflow-authored prose, and they render, because a copy-me command says
+          # nothing when shown as literal characters.
+          mkdir -p /tmp/e2e-comment
+
+          if [ "${{ steps.e2e.outputs.status }}" = "success" ]; then
+            : > /tmp/e2e-comment/e2e.log
+            : > /tmp/e2e-comment/e2e-notes.md
+            exit 0
+          fi
+
+          printf "## %s\n\n" "$SUITE" > /tmp/e2e-comment/e2e.log
+          cat /tmp/e2e-failed.log >> /tmp/e2e-comment/e2e.log
+          : > /tmp/e2e-comment/e2e-notes.md
+          if [ "$SUITE" != visual-a11y ]; then exit 0; fi
+
+          # One run can fail in several kinds at once, and the kinds are what decide which next
+          # step is the right one — so the classification is a decision with cases, and it lives
+          # in `scripts/verification/e2e/comment.ts` where those cases are pinned down.
+          # Degrades rather than reddening the step: the result is still worth posting, and an
+          # empty notes section would not say why it is empty.
+          pnpm exec tsx scripts/verification/e2e comment /tmp/e2e-full.log tmp/e2e/report.json \
+            > /tmp/e2e-comment/e2e-notes.md ||
+            echo '（案内を組み立てられませんでした。上のログと artifact を見てください。）' \
+              > /tmp/e2e-comment/e2e-notes.md
+
+      # The HTML report and the traces. Without them the only evidence of a failure is
+      # the assertion text, which cannot be judged for a visual difference.
+      - name: Upload the report and traces
+        if: always() && steps.e2e.outputs.status == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.suite == 'visual-a11y' && 'e2e-diff' || format('e2e-{0}-diff', inputs.suite) }}
+          path: tmp/e2e
+          retention-days: 7
+          if-no-files-found: warn
+
+      # Read back by `baseline-retake.yaml` to bound what the label may retake. Kept
+      # separate from the diff bundle so the retake path downloads only the report.
+      #
+      # `warn`, not `error`: a run that failed while building or booting never started
+      # Playwright, and the retake path already reads a missing report as "nothing reported".
+      - name: Upload the machine-readable report
+        if: always() && inputs.suite == 'visual-a11y' && steps.e2e.outputs.status == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report
+          path: tmp/e2e/report.json
+          retention-days: 7
+          if-no-files-found: warn
+
+      # Handed to the commenting job through an artifact rather than a job output,
+      # because the body is a file whose size is not bounded by the output limit.
+      - name: Hand the comment body to the commenting job
+        id: handover
+        if: always() && steps.e2e.outputs.status != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-suite-${{ inputs.suite }}-${{ github.run_attempt }}
+          path: /tmp/e2e-comment/
+          # A re-run of a failed job reads this again, and GitHub allows one for 30 days.
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Fail if the suite did not pass
+        if: always() && steps.e2e.outputs.status != 'success'
+        run: exit 1

@@ -14,7 +14,7 @@
  *
  * @remarks
  * **綴りを知っているのは、名前を付けた当人だけです。** 計測は
- * [`scripts/lighthouse/shard.ts`](../lighthouse/shard.ts) が、テストは
+ * [`scripts/verification/lighthouse/shard.ts`](../verification/lighthouse/shard.ts) が、テストは
  * `.makefiles/testing/test.mk` が名前を組み立てるので、読み戻しもそれぞれが持ちます。ここが
  * 持つのは「揃っているか」の判定だけで、綴りを覚えると名前の付け方を変えたときに黙って古びます。
  *

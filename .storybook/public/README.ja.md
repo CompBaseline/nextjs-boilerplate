@@ -39,7 +39,7 @@ Storybook が配信する静的資材の置き場です。カタログの設定�
   （[0050](../../docs/adr/0050-test-verification-methods.ja.md)）。カタログで絵が要るなら、ここへ置いて
   配信の根から指すこと
 - **解決しない URL は落ちる。** ルート絶対で書いた資材の URL が配信の根に無いこと、および `/src/...` を
-  指していることは、[`scripts/catalog-assets.gate.test.ts`](../../scripts/catalog-assets.gate.test.ts) が
+  指していることは、[`scripts/verification/gates/catalog-assets.gate.test.ts`](../../scripts/verification/gates/catalog-assets.gate.test.ts) が
   見ています。**404 そのものを見せたい story**（読み込み失敗の姿など）は、実体を置くのではなく
   [`scripts/lib/catalog-assets.ts`](../../scripts/lib/catalog-assets.ts) へ理由と撤去条件つきで宣言します
 - **文字を持つ絵を置かない**。書体は実行環境で変わるため、ベースライン画像が撮る場所ごとに揺れます

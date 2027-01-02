@@ -97,7 +97,7 @@ The same accident is stopped by a different means at each stage a value passes t
 | --- | --- | --- | --- |
 | Fetch endpoint | Passing `cache` / `tags` to a user-scoped endpoint | types | `UserScopedRequestSpec` in `request.ts` |
 | At fetch time | A cache directive on a spec built around the type, and `Authorization` / `Cookie` brought in per call | throw at request time | `assertSpecWithinScope()` / `assertNoCredentialHeader()` in [`data-scope.ts`](../../src/adapters/server/http/data-scope.ts) |
-| Before cache entry | A module with `use cache` importing a user-scoped endpoint (the import target and one hop beyond) | ESLint | `project-rules/no-user-scoped-in-cached-module`. `scripts/scope-spelling.gate.test.ts` watches that the classification spellings remain |
+| Before cache entry | A module with `use cache` importing a user-scoped endpoint (the import target and one hop beyond) | ESLint | `project-rules/no-user-scoped-in-cached-module`. `scripts/development/gates/scope-spelling.gate.test.ts` watches that the classification spellings remain |
 | Rendering | Reading `cookies()` from a cached scope | framework | `next-request-in-use-cache`. Relies on credentials coming from cookies |
 | Before sending to the client | Passing server objects and secret values to a Client Component | taint | [`adapters/server/taint/taint.ts`](../../src/adapters/server/taint/taint.ts) |
 | Delivery | A response tied to a principal landing in a shared cache | response header | `Cache-Control: private, no-store` in `src/proxy.ts` |

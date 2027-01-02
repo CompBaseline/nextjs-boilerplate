@@ -12,7 +12,7 @@ name: Deferred Checks
 # ## This is not a gate
 #
 # It cannot fail, and it is not a required status check. What it produces is a prompt whose
-# answer is a label. `scripts/deferred-checks/recommend.ts` holds which paths name which label
+# answer is a label. `scripts/verification/deferred-checks/recommend.ts` holds which paths name which label
 # and why; `volume.ts` holds the fallback that fires on size alone.
 
 on:
@@ -109,7 +109,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: >-
-          pnpm exec tsx scripts/deferred-checks nudge
+          pnpm exec tsx scripts/verification/deferred-checks nudge
           "origin/${BASE_REF}" "${ALERT_AT}" /tmp/deferred-checks-nudge.md
 
       - name: Comment the nudge on PR

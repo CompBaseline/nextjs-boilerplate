@@ -17,12 +17,21 @@ name: Scripts Check
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      directory:
+        description: Directory under scripts/, for example scripts/verification
+        type: string
+        required: false
+      file:
+        description: Test file under scripts/, including the .test.ts suffix
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}${{ github.event_name == 'workflow_dispatch' && format('-manual-{0}', github.run_id) || '' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -68,13 +77,44 @@ jobs:
 
       - name: Install dependencies
         uses: ./.github/actions/setup-deps
-      - name: Run the scripts suite with coverage
-        run: make scripts-test
+      - name: Run the scripts suite
+        id: run-tests
+        shell: bash
+        env:
+          TEST_DIRECTORY: ${{ inputs.directory }}
+          TEST_FILE: ${{ inputs.file }}
+        run: |
+          if [[ -n "$TEST_DIRECTORY" && -n "$TEST_FILE" ]]; then
+            echo "::error::Specify either directory or file."
+            exit 1
+          fi
+
+          target="${TEST_DIRECTORY:-$TEST_FILE}"
+          if [[ -z "$target" || -z "$TEST_FILE" && "${target%/}" == scripts ]]; then
+            make scripts-test
+            exit
+          fi
+
+          target="${target%/}"
+          if [[ ! "$target" =~ ^scripts(/[A-Za-z0-9][A-Za-z0-9._-]*)+$ ]]; then
+            echo "::error::Use a repository-relative path under scripts/."
+            exit 1
+          fi
+
+          if [[ -n "$TEST_DIRECTORY" && -d "$target" ]]; then
+            target="$target/"
+          elif [[ -z "$TEST_FILE" || "$target" != *.test.ts || ! -f "$target" ]]; then
+            echo "::error::The selected directory or test file does not exist."
+            exit 1
+          fi
+
+          pnpm exec vitest run --config vitest.scripts.config.ts --no-cache "$PWD/$target"
 
       # The unit tests pin the mechanism against fixtures; this step is what reads the
       # markers in the sources. Without it an unbalanced `portal:replace-*` pair throws
       # only at setup.
       - name: Preview the repository-reference replacement
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.file == '' && (inputs.directory == '' || inputs.directory == 'scripts' || inputs.directory == 'scripts/') }}
         run: >
           pnpm exec tsx scripts/setup/replace-repository-reference
           --repository example-org/example-app --dry-run

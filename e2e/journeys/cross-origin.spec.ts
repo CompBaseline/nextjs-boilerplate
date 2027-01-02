@@ -5,7 +5,7 @@ import { expect, test } from "../lib/test";
  *
  * @remarks
  * 開く側は、宣言した origin の文書から fetch して確かめます。宣言（`HTTP_ALLOWED_ORIGINS`）と文書を
- * 返すサーバは起動側が用意し（`E2E_ALLOWED_ORIGIN`、`scripts/e2e/partner-origin.ts`）、spec は
+ * 返すサーバは起動側が用意し（`E2E_ALLOWED_ORIGIN`、`scripts/verification/e2e/partner-origin.ts`）、spec は
  * 同じ綴りを読みます。preflight の自動発行と読み取りの制限は実ブラウザにしか無く、Node 側の
  * client（`page.request`）では通せません。
  *

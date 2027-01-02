@@ -18,7 +18,7 @@ name: Purge Verify
 # The end-to-end suite already runs on relevant PRs in `e2e.yaml` against the application
 # before purging. The purge-specific gap is covered statically: a spec
 # points at a screen by writing its path as a string, so a screen removed by the purge
-# leaves the spec pointing at nothing and no type check sees it. `scripts/e2e-routes.gate.test.ts`
+# leaves the spec pointing at nothing and no type check sees it. `scripts/verification/gates/e2e-routes.gate.test.ts`
 # resolves every path literal in `e2e/**/*.spec.ts` against the routes that actually exist
 # under `src/app`, and it runs as part of `pnpm test:scripts` below — on the purged tree.
 #

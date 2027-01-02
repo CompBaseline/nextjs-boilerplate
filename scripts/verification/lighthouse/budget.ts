@@ -1,0 +1,290 @@
+import { parse } from "yaml";
+import { z } from "zod";
+
+/**
+ * Core Web Vitals の予算の読み取りと判定。
+ *
+ * @remarks
+ * 値そのものは [`performance-budget.yaml`](../../../performance-budget.yaml) が持ちます。client
+ * JavaScript の予算（[`../bundle-budget/budget.ts`](../bundle-budget/budget.ts)）と同じ置き場に
+ * するのは、両方を 1 つの予算として扱っているためです。
+ *
+ * **既定の上限は全画面に適用します。** 指標の根拠は予算ファイルにあり、画面ごとに上限を
+ * 調整する必要がある場合だけ `screens` に宣言します。
+ */
+
+/** 判定する指標。 */
+export const METRIC_KEYS = ["lcpMs", "clsScore", "tbtMs"] as const;
+
+/** 判定する指標の名前。 */
+export type MetricKey = (typeof METRIC_KEYS)[number];
+
+export type MetricValues = Readonly<Record<MetricKey, number>>;
+
+const limitSchema = z.object({
+  limit: z.number().positive(),
+  reason: z.string().trim().min(1),
+});
+
+const limitsSchema = z.object({
+  lcpMs: limitSchema,
+  clsScore: limitSchema,
+  tbtMs: limitSchema,
+});
+
+const lighthouseSchema = z.object({
+  runs: z.object({
+    count: z.number().int().positive(),
+    reason: z.string().trim().min(1),
+  }),
+  floor: z.object({
+    screen: z.string().trim().min(1),
+    reason: z.string().trim().min(1),
+    tbtMs: limitSchema,
+  }),
+  metrics: limitsSchema,
+  screens: z.record(z.string(), limitsSchema.partial()).default({}),
+});
+
+const fileSchema = z.object({ lighthouse: lighthouseSchema });
+
+export type Budget = z.infer<typeof lighthouseSchema>;
+
+/**
+ * ブラウザーが実際に描いた時刻と、最大の描画の対象。
+ *
+ * @remarks
+ * 計測の中でブラウザーが記録した時刻です。予算とは比べません。
+ */
+export type ObservedPaint = {
+  /** 最初の描画の時刻 (ms)。 */
+  readonly fcpMs: number;
+  /** 最大の描画の時刻 (ms)。 */
+  readonly lcpMs: number;
+  /** 最大の描画になった要素の selector。読めなければ `null`。 */
+  readonly element: string | null;
+};
+
+/** 画面 1 つぶんの計測結果。 */
+export type Measurement = {
+  /** 画面の名前（`e2e/lib/screens.ts` の宣言と同じもの）。 */
+  readonly name: string;
+  /** 試行の中央値。 */
+  readonly values: MetricValues;
+  /** LCP が中央値だった試行の実測。読めなければ `null`。 */
+  readonly paint: ObservedPaint | null;
+  /** 何台目が測ったか。割らなかった実行では `undefined`。 */
+  readonly shard?: number;
+  /**
+   * 機械の速さを読むためだけの測定か。
+   *
+   * @remarks
+   * 床の画面は割った台すべてで測ります。担当でない台のぶんで上限と比べるのは TBT だけです
+   * （{@link overFloors}）。
+   */
+  readonly control?: boolean;
+};
+
+const measurementsSchema = z.array(
+  z.object({
+    name: z.string(),
+    values: z.object({
+      lcpMs: z.number().nonnegative(),
+      clsScore: z.number().nonnegative(),
+      tbtMs: z.number().nonnegative(),
+    }),
+    paint: z
+      .object({ fcpMs: z.number(), lcpMs: z.number(), element: z.string().nullable() })
+      .nullable(),
+    shard: z.number().int().positive().optional(),
+    control: z.boolean().optional(),
+  }),
+);
+
+/**
+ * 台が書き出した計測を読み戻す。
+ *
+ * @param text - 台が書いた JSON。
+ * @param shard - それを書いたはずの台。
+ * @returns 読み取った計測
+ * @throws JSON として読めないとき、値が欠けているか数でないとき、別の台の計測が混ざっているとき。
+ */
+export function parseMeasurements(text: string, shard: number): Measurement[] {
+  const measurements = measurementsSchema.parse(JSON.parse(text));
+  const stray = measurements.find((measurement) => measurement.shard !== shard);
+
+  if (stray !== undefined) {
+    throw new Error(
+      `${shard} 台目の結果に、別の台の計測が混ざっています: ${stray.name}（${String(stray.shard)} 台目）`,
+    );
+  }
+
+  return measurements;
+}
+
+/** 画面 1 つぶんの判定。 */
+export type Verdict = Measurement & {
+  /** 上限と比べた値。TBT は、同じ台の床を引いてある。 */
+  readonly judged: MetricValues;
+  /** 引いた床の TBT (ms)。床の画面そのものでは `undefined`。 */
+  readonly floorTbtMs: number | undefined;
+  /** その画面へ効いた上限。 */
+  readonly limits: MetricValues;
+  /** 上限を超えた量。超えていない指標は現れない。 */
+  readonly over: Readonly<Partial<Record<MetricKey, number>>>;
+};
+
+/**
+ * 宣言を読む。
+ *
+ * @param text - `performance-budget.yaml` の中身。
+ * @returns 読み取った Lighthouse の予算。
+ * @throws 形が合わない場合と、根拠が空の場合。
+ */
+export function parseBudget(text: string): Budget {
+  return fileSchema.parse(parse(text)).lighthouse;
+}
+
+/**
+ * 画面へ効く上限を組み立てる。
+ *
+ * @remarks
+ * 既定へ画面ごとの緩和を重ねます。宣言の無い画面は既定がそのまま効くため、画面を足しても
+ * 予算の宣言を足す必要はありません。TBT の上限は、床の画面では引く前の値に、ほかの画面では床を
+ * 引いた値に効きます。
+ *
+ * @param budget - 宣言。
+ * @param name - 画面の名前。
+ * @returns その画面へ効く指標ごとの上限。
+ */
+export function limitsFor(budget: Budget, name: string): MetricValues {
+  const override = budget.screens[name] ?? {};
+
+  return {
+    lcpMs: (override.lcpMs ?? budget.metrics.lcpMs).limit,
+    clsScore: (override.clsScore ?? budget.metrics.clsScore).limit,
+    tbtMs: (name === budget.floor.screen
+      ? budget.floor.tbtMs
+      : (override.tbtMs ?? budget.metrics.tbtMs)
+    ).limit,
+  };
+}
+
+/**
+ * その台で測った床の TBT を取り出す。
+ *
+ * @param measurements - その実行の全計測。
+ * @param shard - 何台目か。割らなかった実行では `undefined`。
+ * @param screen - 床の画面の名前。
+ * @returns 床の TBT (ms)
+ * @throws その台の床が 1 件でないとき。
+ */
+function floorTbtOf(
+  measurements: readonly Measurement[],
+  shard: number | undefined,
+  screen: string,
+): number {
+  const floors = measurements.filter(
+    (measurement) => measurement.name === screen && measurement.shard === shard,
+  );
+  const [floor] = floors;
+
+  if (floor === undefined || floors.length > 1) {
+    const place = shard === undefined ? "この実行" : `${shard} 台目`;
+
+    throw new Error(
+      `床（${screen}）の計測が、${place}に ${floors.length} 件あります。1 件でないと TBT を判定できません。`,
+    );
+  }
+
+  return floor.values.tbtMs;
+}
+
+/**
+ * 計測を判定する。TBT は、同じ台の床を引いた値で比べる。
+ *
+ * @param measurements - 画面ごとの中央値。
+ * @param budget - 宣言。
+ * @param shards - 結果がそろっているはずの台。割らなかった実行は `undefined` 1 つ。
+ * @defaultValue `shards` は `[undefined]`
+ * @returns 計測と同じ順序の判定。
+ * @throws どれかの台で、床が 1 件でないとき。
+ */
+export function judge(
+  measurements: readonly Measurement[],
+  budget: Budget,
+  shards: readonly (number | undefined)[] = [undefined],
+): Verdict[] {
+  for (const shard of shards) {
+    floorTbtOf(measurements, shard, budget.floor.screen);
+  }
+
+  return measurements
+    .filter(({ control, name }) => control !== true || name !== budget.floor.screen)
+    .map((measurement) => {
+      const limits = limitsFor(budget, measurement.name);
+      const floorTbtMs =
+        measurement.name === budget.floor.screen
+          ? undefined
+          : floorTbtOf(measurements, measurement.shard, budget.floor.screen);
+      const judged: MetricValues = {
+        ...measurement.values,
+        tbtMs: measurement.values.tbtMs - (floorTbtMs ?? 0),
+      };
+      const over: Partial<Record<MetricKey, number>> = {};
+
+      for (const key of METRIC_KEYS) {
+        if (judged[key] > limits[key]) {
+          over[key] = judged[key] - limits[key];
+        }
+      }
+
+      return { ...measurement, judged, floorTbtMs, limits, over };
+    });
+}
+
+/**
+ * 担当でない台で測った床のうち、TBT が上限を超えたもの。
+ *
+ * @remarks
+ * 床が重いと、引いた後の差が小さくなり、その台の画面の悪化を見落とします。担当の台の床は
+ * {@link judge} が見ます。
+ *
+ * @param measurements - その実行の全計測。
+ * @param budget - 宣言。
+ * @returns 上限を超えた床の計測
+ */
+export function overFloors(measurements: readonly Measurement[], budget: Budget): Measurement[] {
+  return measurements.filter(
+    ({ control, values }) => control === true && values.tbtMs > budget.floor.tbtMs.limit,
+  );
+}
+
+/**
+ * 判定が 1 つでも超過しているか。
+ *
+ * @param verdicts - 判定。
+ * @returns 超過した指標を持つ判定が 1 つでもあれば true。
+ */
+export function hasFailure(verdicts: readonly Verdict[]): boolean {
+  return verdicts.some((verdict) => Object.keys(verdict.over).length > 0);
+}
+
+/**
+ * 緩和が宣言されているのに計測されなかった画面。
+ *
+ * @remarks
+ * 画面の名前が変わると、緩和はそのまま残るのに誰も照らされなくなります。緩和を持つ画面が
+ * 消えたことは、予算に収まったことと見分けが付かないため、別に検出します。
+ *
+ * @param measurements - 画面ごとの中央値。
+ * @param budget - 宣言。
+ * @returns 緩和を持つのに計測に現れなかった画面の名前。
+ */
+export function missingScreens(measurements: readonly Measurement[], budget: Budget): string[] {
+  const measured = new Set(
+    measurements.filter((m) => m.control !== true).map((measurement) => measurement.name),
+  );
+
+  return Object.keys(budget.screens).filter((name) => !measured.has(name));
+}

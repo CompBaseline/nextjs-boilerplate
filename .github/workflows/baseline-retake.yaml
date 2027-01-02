@@ -707,7 +707,7 @@ jobs:
 
           # Same bounding as the stories above: delete what has no screen left, retake what
           # was reported plus what has no baseline yet.
-          orphans="$(pnpm exec tsx scripts/e2e orphans tmp/e2e/report.json)"
+          orphans="$(pnpm exec tsx scripts/verification/e2e orphans tmp/e2e/report.json)"
           if [ -n "$orphans" ]; then
             echo "$orphans" | while IFS= read -r baseline; do
               [ -n "$baseline" ] || continue
@@ -715,8 +715,8 @@ jobs:
             done
           fi
 
-          failed="$(pnpm exec tsx scripts/e2e names tmp/e2e/report.json)"
-          missing="$(pnpm exec tsx scripts/e2e missing tmp/e2e/report.json)"
+          failed="$(pnpm exec tsx scripts/verification/e2e names tmp/e2e/report.json)"
+          missing="$(pnpm exec tsx scripts/verification/e2e missing tmp/e2e/report.json)"
           names="$(printf '%s\n%s\n' "$failed" "$missing" | tr ',' '\n' | sed '/^$/d' | sort -u | paste -sd, -)"
           # E2E can fail on a journey alone, which no retake repairs. The stories are still
           # taken; the comment says why the screens were not.
@@ -820,7 +820,7 @@ jobs:
           git -C baseline/images config user.name 'github-actions[bot]'
           git -C baseline/images config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
-          pnpm exec tsx scripts/baseline-store push "$BRANCH" >> "$GITHUB_OUTPUT"
+          pnpm exec tsx scripts/delivery/baseline-store push "$BRANCH" >> "$GITHUB_OUTPUT"
 
       # Pushed with the App token, not `GITHUB_TOKEN`. Two things follow from that.
       # The push starts the VRT run that confirms the baselines, which `GITHUB_TOKEN`
@@ -957,7 +957,7 @@ jobs:
           elif [ -n "$SHA" ]; then
             STORE_REPOSITORY="$(git config --file .gitmodules --get submodule.baseline/images.url |
               sed -e 's|^https://github.com/||' -e 's|\.git$||')" \
-              pnpm exec tsx scripts/baseline-store outcome > comment.md
+              pnpm exec tsx scripts/delivery/baseline-store outcome > comment.md
           else
             echo "❌ 基準画像を撮り直せませんでした。${REASON:-詳細は実行ログを確認してください。}" > comment.md
           fi

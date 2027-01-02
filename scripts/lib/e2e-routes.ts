@@ -1,5 +1,5 @@
 // E2E の spec が指す経路と、実在する route を突き合わせる判定。走査と宣言は
-// [`../e2e-routes.gate.test.ts`](../e2e-routes.gate.test.ts) が持ち、なぜこの検査が要るかは
+// [`../verification/gates/e2e-routes.gate.test.ts`](../verification/gates/e2e-routes.gate.test.ts) が持ち、なぜこの検査が要るかは
 // [`e2e/README.md#paths-a-spec-points-at-must-be-real-routes`](../../e2e/README.md#paths-a-spec-points-at-must-be-real-routes)。
 //
 // ソースから文字列リテラルを拾う字句走査は [`string-literals.ts`](string-literals.ts) が持つ。

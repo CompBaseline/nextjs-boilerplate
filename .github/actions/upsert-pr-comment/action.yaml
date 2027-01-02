@@ -36,7 +36,7 @@ inputs:
       to a character set that cannot (the sanitizing rule in ../../workflows/README.md), or every
       unaltered value sits inside a
       fence longer than any backtick run it contains — the same sizing this action applies
-      below, which is what `scripts/test-report` does to a failure message. The body is then
+      below, which is what `scripts/verification/test-report` does to a failure message. The body is then
       rendered as Markdown instead of fenced, so a table reads as a table and a heading reads
       as a heading. Leave it at the default for anything that hands tool output straight
       through — a linter or a compiler echoes source lines, and in a public repository those

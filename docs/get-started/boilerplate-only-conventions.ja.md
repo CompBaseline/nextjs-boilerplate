@@ -188,6 +188,6 @@ Accepted ADR に独立して読むべき決定が複数ある場合、上流の�
 複製した側でも成り立つため残る文書が持つ（[0028](../adr/0028-ui-component-interaction-seam.ja.md)）。
 在庫を見るのはこちらだけで、上流にしか意味が無い。
 
-強制: [`scripts/premise-lint`](../../scripts/premise-lint) の語彙「この木の在庫を根拠にした除外」。
+強制: [`scripts/maintenance/premise-lint`](../../scripts/maintenance/premise-lint) の語彙「この木の在庫を根拠にした除外」。
 リントは既知の表現を検査する。同じ意味を別の表現で書いた場合は、テンプレートから作ったリポジトリでも
 その記述が成り立つかをレビューで確かめる。

@@ -20,6 +20,6 @@ export const LINT_STEPS: readonly LintStep[] = [
   { name: "mermaid-lint", command: ["tsx", "scripts/mermaid-lint"] },
   { name: "skill-lint", command: ["tsx", "scripts/skill-lint"] },
   // boilerplate-only:begin
-  { name: "premise-lint", command: ["tsx", "scripts/premise-lint"] },
+  { name: "premise-lint", command: ["tsx", "scripts/maintenance/premise-lint"] },
   // boilerplate-only:end
 ];

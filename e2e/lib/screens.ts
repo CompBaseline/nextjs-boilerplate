@@ -27,7 +27,7 @@ const PAGE_SUFFIX = "/page";
  * kebab-case に限るのは命名規約に従うためですが、効いている先はそれだけではありません。
  * **この名前は 2 つの経路でそのまま外へ出ます** —— 基準画像のファイル名
  * （[`screen-baselines.ts`](screen-baselines.ts)）と、CI が PR へ書く表のセル
- * （`scripts/lighthouse/report.ts`）です。前者では区切りや `..` がパスを外れさせ、後者では
+ * （`scripts/verification/lighthouse/report.ts`）です。前者では区切りや `..` がパスを外れさせ、後者では
  * バッククォートや角括弧が Markdown を作ります。**ここで狭めておけば、その先のどこでも濾し直さずに
  * 済みます**（「許可した集合は markup も mention も作れない」を、出口ではなく入口で満たす形）。
  */

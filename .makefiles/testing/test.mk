@@ -47,7 +47,7 @@ test-shard:
 # 結果の欠落をカバレッジ不足と取り違えないよう、合流前に確認する（.makefiles/README.md）。
 .PHONY: test-shards-verify ## 分割の結果が全台ぶん届いているかを確かめる (合流の前)
 test-shards-verify:
-	@pnpm exec tsx scripts/test-shards verify $(TEST_BLOB_DIR)
+	@pnpm exec tsx scripts/verification/test-shards verify $(TEST_BLOB_DIR)
 
 .PHONY: test-merge ## 分割の blob を合流させ、カバレッジのしきい値を検証する
 test-merge:
@@ -61,6 +61,6 @@ test-failures:
 	@mkdir -p $(dir $(TEST_LOG)); rm -f $(TEST_REPORT_JSON) $(TEST_LCOV)
 	@$(MAKE) --no-print-directory $(TEST_RUN) > $(TEST_LOG) 2>&1; status=$$?; \
 		tail -n 400 $(TEST_LOG) > $(TEST_LOG).tail; \
-		pnpm exec tsx scripts/test-report $(TEST_REPORT_JSON) $(TEST_LOG).tail /dev/stdout \
+		pnpm exec tsx scripts/verification/test-report $(TEST_REPORT_JSON) $(TEST_LOG).tail /dev/stdout \
 			$(TEST_SHARD_STATUS_DIR) "$$status" $(TEST_LCOV); \
 		exit $$status

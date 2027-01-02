@@ -93,7 +93,7 @@ workflows:
     - fonts.gstatic.com
     - mcr.microsoft.com
     - "*.data.mcr.microsoft.com"
-  e2e: *browser
+  e2e-suite: *browser
   vrt: *browser
   vrt-guard: *browser
   # 撮り直しは撮影と同じ仕事をする —— Storybook を build し、同じコンテナで走らせる。
@@ -221,8 +221,8 @@ sudo:
     a11y: &browser-runner >-
       Playwright を `docker-compose.dev-tools.yml` の browser_runner で走らせる。browser_runner
       はリポジトリのマウント（`.:/app`）と `ipc: host` を要し、sudo を外した docker はどちらも拒む。
-  e2e:
-    e2e: *browser-runner
+  e2e-suite:
+    run: *browser-runner
   vrt:
     vrt-shard: *browser-runner
   vrt-guard:

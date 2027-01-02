@@ -1,0 +1,363 @@
+#!/usr/bin/env node
+
+// 落ちた基準画像を手元で見直すための足場を立てる。
+//
+//   review <vrt|e2e|clean>
+//
+// 見る対象と範囲は、make の変数を環境変数で受ける（読み方は options.ts）。
+//
+// 指定したブランチのリモートの先端を展開する。いま編集している木は動かさない。使い捨ての作業
+// ツリーを tmp/ の下へ生やし、そこで Storybook（story 単位）かアプリ（画面単位）を立てて、
+// 落ちた対象の URL を並べる。`RUN` を渡すと CI が撮った期待 / 実際 / 差分もそこへ落として配る。
+//
+// 終わるまで前面に居座る。片付けをプロセスの生死を跨いだ状態に出さないためで、見終わったら
+// Ctrl-C で止める。
+//
+// 残る判定は外との遣り取り無しには下せない。値で決まるものは links.ts / worktree.ts が持つ
+// (`scripts/lib/untested-modules.ts`)。
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
+import type { Server } from "node:http";
+import path from "node:path";
+
+import { DEV_SESSION_PATH, DEV_SESSION_RETURN_PARAM } from "../../../e2e/lib/dev-session.js";
+import { SCREENS } from "../../../e2e/lib/screens.js";
+import { createStaticServer } from "../../../vrt/lib/static-server.js";
+import { isCommandOnPath } from "../../lib/command-presence.js";
+import { errorMessage } from "../../lib/error-message.js";
+import { assertPortFree } from "../../lib/free-port.js";
+import { announce, type ReviewLink, screenLinks, storyLinks } from "./links.js";
+import { REVIEW_KNOBS, type ReviewOptions, type ReviewTarget, readOptions } from "./options.js";
+import { REVIEW_ROOT, reviewWorktrees, worktreePath } from "./worktree.js";
+
+const USAGE = "usage: review <vrt|e2e|clean>";
+
+/** CI が撮った一式の artifact 名。 */
+const ARTIFACT = { vrt: "vrt-diff", e2e: "e2e-diff" } as const;
+
+/** artifact を落とす先。作業ツリーの中に置き、作業ツリーごと捨てられるようにする。 */
+const ARTIFACT_DIR = "tmp/review-artifact";
+
+/** サーバが応答を返すまで待つ上限（秒）。 */
+const BOOT_TIMEOUT = 120;
+
+/** 起動待ちの 1 回の要求を諦めるまで（ミリ秒）。 */
+const ATTEMPT_TIMEOUT = 5_000;
+
+/** 起動待ちを繰り返す間隔（ミリ秒）。 */
+const RETRY_INTERVAL = 1_000;
+
+/** 立てるサーバの待ち受け先。この木の外から読めるものを増やさない。 */
+const LOOPBACK_HOST = "127.0.0.1";
+
+/** 引数を読み、作業ツリーとサーバを用意して、開ける先を案内する。 */
+async function main(): Promise<void> {
+  const target = process.argv[2];
+
+  if (target === "clean") {
+    clean(repositoryRoot());
+
+    return;
+  }
+  if (target !== "vrt" && target !== "e2e") fail(USAGE);
+
+  const options = readOptions(target, process.env);
+  const root = repositoryRoot();
+  const tree = path.resolve(root, worktreePath(options.kind, options.branch));
+
+  // 空いていることを、木を用意する手前で確かめる（塞がっていたときの失敗の形は `assertPortFree`）。
+  await assertPortFree(options.port, REVIEW_KNOBS[options.kind].port);
+  if (options.run !== null) await assertPortFree(options.port + 1, REVIEW_KNOBS[options.kind].port);
+
+  prepareWorktree(root, tree, options.branch);
+  install(tree);
+
+  const artifact = options.run === null ? null : download(tree, options.kind, options.run);
+  const reportServer = artifact === null ? null : serve(artifact, options.port + 1);
+
+  const app = start(tree, options);
+  /** 立てたサーバを止める。 */
+  const stop = (): void => {
+    app.kill("SIGTERM");
+    reportServer?.close();
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  app.on("exit", (code) => {
+    reportServer?.close();
+    process.exit(code ?? 0);
+  });
+
+  const baseURL = `http://localhost:${options.port}`;
+  await waitForBoot(baseURL, app);
+
+  console.log(`\n${announce(options.kind, linksFor(options, baseURL))}`);
+  if (artifact !== null) {
+    console.log(`\nCI が撮った一式: http://localhost:${options.port + 1}/report/index.html`);
+    console.log(
+      `  期待 / 実際 / 差分の画像は ${path.relative(root, artifact)}/results/ にあります。`,
+    );
+  }
+  console.log("\n見終わったら Ctrl-C で止めてください。");
+}
+
+/**
+ * 見る対象ごとの開ける先。組み立ての判断は {@link storyLinks} / {@link screenLinks} が持つ。
+ *
+ * @param options - 読み取った引数
+ * @param baseURL - 立てたサーバの場所
+ * @returns 開ける先
+ */
+function linksFor(options: ReviewOptions, baseURL: string): ReviewLink[] {
+  return options.kind === "vrt"
+    ? storyLinks(baseURL, options.only)
+    : screenLinks(baseURL, options.only, SCREENS, DEV_SESSION_PATH, DEV_SESSION_RETURN_PARAM);
+}
+
+/**
+ * 使い捨ての作業ツリーを、見る対象のブランチの先端に合わせる。
+ *
+ * @remarks
+ * 参照を切り離して置きます。同じブランチは手元の別の作業ツリーが既に持っていることが多く、
+ * ブランチとして持たせると `git worktree add` がそこで断られます。
+ *
+ * @param root - リポジトリルートの絶対パス
+ * @param tree - 作業ツリーの絶対パス
+ * @param branch - 見る対象のブランチ
+ */
+function prepareWorktree(root: string, tree: string, branch: string): void {
+  const ref = `refs/remotes/origin/${branch}`;
+
+  git(
+    root,
+    ["fetch", "origin", `+refs/heads/${branch}:${ref}`],
+    `origin/${branch} を取得できません`,
+  );
+
+  if (existsSync(tree)) {
+    git(tree, ["switch", "--detach", ref], `${tree} を origin/${branch} へ合わせられません`);
+
+    return;
+  }
+
+  git(
+    root,
+    ["worktree", "add", "--detach", tree, ref],
+    `${tree} に作業ツリーを作れません。捨ててよければ git worktree remove --force ${tree} を実行してください`,
+  );
+  console.log(`🌳 ${path.relative(root, tree)} に origin/${branch} を展開しました。`);
+}
+
+/**
+ * 見直しで生やした作業ツリーを片付ける。
+ *
+ * @remarks
+ * 各作業ツリーの開発用ネットワークを片付けてから git の登録を外します。ディレクトリだけ消すと実体を失った登録が残り、次に同じ
+ * ブランチを見ようとしたときの `git worktree add` がそこで断られます。
+ *
+ * 消すのは接頭辞が一致するものだけです（{@link reviewWorktrees}）。
+ *
+ * @param root - リポジトリルートの絶対パス
+ */
+function clean(root: string): void {
+  const listed = spawnSync("git", ["worktree", "list", "--porcelain"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+
+  if (listed.status !== 0) fail("作業ツリーの登録を読めません。");
+
+  const trees = reviewWorktrees(listed.stdout, root);
+
+  for (const tree of trees) {
+    const cleanup = spawnSync("make", ["ai-dev-tools-network-clean"], {
+      cwd: root,
+      env: { ...process.env, DEV_TOOLS_CLEAN_WORKTREE: tree },
+      stdio: "inherit",
+    });
+    if (cleanup.status !== 0) {
+      console.warn(`${tree} の開発用ネットワークを片付けられませんでした。`);
+    }
+    git(root, ["worktree", "remove", "--force", tree], `${tree} を外せません`);
+  }
+
+  rmSync(path.resolve(root, REVIEW_ROOT), { force: true, recursive: true });
+  console.log(`🧹 見直し用の作業ツリーを ${trees.length} 件片付けました。`);
+}
+
+/**
+ * 作業ツリーへ依存を入れる。lockfile どおりに入れるので、ブランチの依存がそのまま再現される。
+ *
+ * @param tree - 作業ツリーの絶対パス
+ */
+function install(tree: string): void {
+  const result = spawnSync("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], {
+    cwd: tree,
+    stdio: "inherit",
+  });
+
+  if (result.status !== 0) {
+    fail("依存を入れられませんでした。");
+  }
+}
+
+/**
+ * CI が撮った一式を作業ツリーへ落とす。
+ *
+ * @remarks
+ * 落とせなくても続けます。artifact は保存期間を過ぎれば消えますが、そのときに見たいのは
+ * 「いまのブランチがどう描くか」で、それはサーバさえ立てば見られます。
+ *
+ * @param tree - 作業ツリーの絶対パス
+ * @param kind - 見る対象
+ * @param run - 成果物を引く実行
+ * @returns 落とした先。落とせなければ null
+ */
+function download(tree: string, kind: ReviewTarget, run: string): string | null {
+  const into = path.join(tree, ARTIFACT_DIR);
+
+  if (!isCommandOnPath("gh")) {
+    console.log("⏭️ gh が PATH にありません。CI が撮った一式は落とさずに続けます。");
+
+    return null;
+  }
+
+  const result = spawnSync("gh", ["run", "download", run, "-n", ARTIFACT[kind], "-D", into], {
+    cwd: tree,
+    stdio: "inherit",
+  });
+
+  if (result.status !== 0) {
+    console.log(`⏭️ ${ARTIFACT[kind]} を落とせませんでした。保存期間を過ぎている可能性があります。`);
+
+    return null;
+  }
+
+  return into;
+}
+
+/**
+ * 落とした一式を配る。HTML レポートは `file://` では開けないため、配信する側が要る。
+ *
+ * @remarks
+ * 待ち受けを {@link LOOPBACK_HOST} へ絞ります。宛先を省くと全インターフェースで待ち受けるためです。
+ *
+ * @param root - 配る一式の置き場
+ * @param port - 待ち受けるポート
+ * @returns 立てたサーバ
+ */
+function serve(root: string, port: number): Server {
+  return createStaticServer(root).listen(port, LOOPBACK_HOST);
+}
+
+/**
+ * 見る対象のサーバを立てる。story は Storybook、画面は本番ビルドを起動する。
+ *
+ * @param tree - 作業ツリーの絶対パス
+ * @param options - 読み取った引数
+ * @returns 起動したサーバのプロセス
+ */
+function start(tree: string, options: ReviewOptions): ReturnType<typeof spawn> {
+  if (options.kind === "vrt") {
+    return spawn(
+      "pnpm",
+      [
+        "exec",
+        "storybook",
+        "dev",
+        "--host",
+        LOOPBACK_HOST,
+        "--port",
+        String(options.port),
+        "--no-open",
+        "--quiet",
+      ],
+      { cwd: tree, env: { ...process.env, APP_ENV: "local" }, stdio: "inherit" },
+    );
+  }
+
+  // 画面は本番ビルドで撮られている。開発サーバで見ると、判定された絵とは別のものを見ることになる。
+  const built = spawnSync("make", ["e2e-build"], { cwd: tree, stdio: "inherit" });
+
+  if (built.status !== 0) {
+    fail("アプリを build できませんでした。");
+  }
+
+  // 待ち受けを `LOOPBACK_HOST` へ絞る。この起動は APP_ENV=ci で、誰でも任意の役割の session を
+  // 取れる発行口が開いている（`.makefiles/testing/e2e.mk`）。
+  return spawn(
+    "pnpm",
+    ["exec", "next", "start", "--hostname", LOOPBACK_HOST, "--port", String(options.port)],
+    { cwd: tree, env: { ...process.env, APP_ENV: "ci" }, stdio: "inherit" },
+  );
+}
+
+/**
+ * サーバが応答を返すまで待つ。途中で落ちたらそこで止める。
+ *
+ * @remarks
+ * **打ち切りは実時間で測ります。**試行の回数で数えると、1 回の待ちが要求の上限まで伸びる状態
+ * （待ち受けてはいるが最初のバンドルを終えていない Storybook など）で、名乗った上限の何倍も
+ * 待ってから「上限で返りませんでした」と報告することになります。
+ *
+ * @param baseURL - 待つサーバの場所
+ * @param app - 起動したサーバのプロセス
+ */
+async function waitForBoot(baseURL: string, app: ReturnType<typeof spawn>): Promise<void> {
+  const deadline = Date.now() + BOOT_TIMEOUT * 1_000;
+
+  while (Date.now() < deadline) {
+    if (app.exitCode !== null) fail("サーバが応答を返す前に終了しました。");
+
+    const remaining = deadline - Date.now();
+
+    try {
+      await fetch(baseURL, { signal: AbortSignal.timeout(Math.min(ATTEMPT_TIMEOUT, remaining)) });
+
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_INTERVAL));
+    }
+  }
+
+  app.kill("SIGTERM");
+  fail(`サーバが ${BOOT_TIMEOUT} 秒で応答を返しませんでした。`);
+}
+
+/**
+ * リポジトリルートの絶対パス。
+ *
+ * @returns `git rev-parse --show-toplevel` の答え
+ */
+function repositoryRoot(): string {
+  const result = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+
+  if (result.status !== 0) fail("git のリポジトリの中で実行してください。");
+
+  return result.stdout.trim();
+}
+
+/**
+ * git を実行し、失敗したら理由を出して止める。
+ *
+ * @param cwd - 実行する場所
+ * @param args - git へ渡す引数
+ * @param message - 失敗したときに出す理由
+ */
+function git(cwd: string, args: string[], message: string): void {
+  const result = spawnSync("git", args, { cwd, stdio: "inherit" });
+
+  if (result.status !== 0) fail(message);
+}
+
+/**
+ * 理由を出して終了コード 1 で終わる。
+ *
+ * @param message - 標準エラーへ出す理由
+ */
+function fail(message: string): never {
+  console.error(`❌ ${message}`);
+  process.exit(1);
+}
+
+main().catch((error: unknown) => fail(errorMessage(error)));
