@@ -242,7 +242,7 @@ jobs:
           exit 0
 
       - name: Report test coverage
-        if: always()
+        if: always() && github.event_name != 'merge_group'
         uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1
 
       # octocov reports coverage under its own comment and says nothing about which test

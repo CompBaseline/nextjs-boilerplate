@@ -26,7 +26,7 @@ export const SELF_DESTRUCT_PATHS: readonly string[] = [
   "scripts/setup/remove-boilerplate-only",
   // 剥がしそのものを検証する CI。理由は冒頭の @remarks が持つ。
   ".github/workflows/strip-verify.yaml",
-  "scripts/strip-verify-trigger.gate.test.ts",
+  "scripts/setup/gates/strip-verify-trigger.gate.test.ts",
   // 上流でしか成り立たない記述を 1 本に集めた文書。残る側にはその指し先しか置かず、指し先は
   // 行ごと消えるので、本体はここで消す以外に消える道が無い。
   "docs/get-started/boilerplate-only-conventions.md",
@@ -40,7 +40,7 @@ export const SELF_DESTRUCT_PATHS: readonly string[] = [
   // 前提の綴りを入力として持つ検査。守っている相手は**前提を書きうる側**で、書ける場面は上流に
   // しかない。複製した時点で前提は失効し終えており、剥がしが済んだ木に見張る対象は残らない。
   // `pnpm lint:md` からの呼び出しは `scripts/lint-md/steps.ts` がマーカーで囲っている。
-  "scripts/premise-lint",
+  "scripts/maintenance/premise-lint",
 ];
 
 /**
@@ -65,7 +65,7 @@ export const EXCLUDED_DIRECTORIES: Set<string> = new Set([
  * 走査から外す相対パス接頭辞。マーカーの形をデータとして持つ区画。
  *
  * @remarks
- * マーカー行のベースライン（`scripts/marker-baseline/`）と前提の検査（`scripts/premise-lint/`）は、
+ * マーカー行のベースライン（`scripts/marker-baseline/`）と前提の検査（`scripts/maintenance/premise-lint/`）は、
  * 判定とテストがマーカーの形を**入力**として持ちます。剥がしの対象にすると、そこに書かれた例示が
  * 消えます。どちらの区画もこの直後に `SELF_DESTRUCT_PATHS` が消すので跡は残りませんが、**対応の
  * 取れない例示がひとつでも増えれば、その時点で剥がしそのものが止まります。**読まないと決めて
@@ -73,7 +73,7 @@ export const EXCLUDED_DIRECTORIES: Set<string> = new Set([
  */
 export const EXCLUDED_PATH_PREFIXES: readonly string[] = [
   "scripts/marker-baseline/",
-  "scripts/premise-lint/",
+  "scripts/maintenance/premise-lint/",
 ];
 
 /** マーカーを持てないファイルの拡張子。 */

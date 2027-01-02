@@ -2,9 +2,13 @@
 test-requirement: unit
 coverage-exclusions:
   - "scripts/*/index.ts"
+  - "scripts/development/*/index.ts"
+  - "scripts/verification/*/index.ts"
+  - "scripts/delivery/*/index.ts"
+  - "scripts/maintenance/*/index.ts"
   - "scripts/closed-loop/send/index.ts"
   - "scripts/closed-loop/weekly/index.ts"
-  - "scripts/lighthouse/diagnose.ts"
+  - "scripts/verification/lighthouse/diagnose.ts"
   - "scripts/openapi/check-generated.ts"
   - "scripts/openapi/extract-limits.ts"
   - "scripts/openapi/fetch-api.ts"
@@ -19,6 +23,18 @@ coverage-exclusions:
 
 Holds the tools that check, generate and operate on the repository. They are not application behaviour, so both their suite and their CI jobs
 are kept separate from the application itself. The configuration is [`vitest.scripts.config.ts`](../vitest.scripts.config.ts).
+
+## Lifecycle directories
+
+| When | Directory | Examples |
+| --- | --- | --- |
+| While developing | `development/` | Local developer commands and hook checks |
+| When verifying a change | `verification/` | E2E, visual comparison, test reports and workflow checks |
+| When merging or publishing | `delivery/` | CI scheduling, post-merge checks and baseline operations |
+| During repository maintenance | `maintenance/` | Operational checks and expiring suppressions |
+| When setting up the repository | `setup/` | Template initialization and its checks |
+
+Place repository-wide tests in the lifecycle directory's `gates/`. Tests for a single module stay beside that module.
 
 ## What Its Tests Owe
 
@@ -162,7 +178,7 @@ Ordinary human messages fill the rest of the limit so that the model can read ho
 
 ## Gates That Walk the Whole Repository
 
-`scripts/*.gate.test.ts` put the decision in `lib/`, and the gate carries only the scan and type resolution. They have no subject,
+`gates/*.gate.test.ts` in each lifecycle directory and the existing root gates put the decision in `lib/`, and the gate carries only the scan and type resolution. They have no subject,
 so they are declared in `SUBJECTLESS_TESTS` in [`lib/untested-modules.ts`](lib/untested-modules.ts).
 
 - **Assert "how many were seen" before violations.** When a scan comes up empty, the gate goes quiet while

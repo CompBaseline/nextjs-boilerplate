@@ -22,7 +22,7 @@
 # growth.<量>.reason       同上
 #
 # 上限は総量の天井、増分は変更 1 つぶんのラチェットで、**増分は昇格の PR では判定に使わない**
-# （どの base で緩むかは `scripts/bundle-budget/budget.ts` の `growthModeFor` が持ち、テストが
+# （どの base で緩むかは `scripts/verification/bundle-budget/budget.ts` の `growthModeFor` が持ち、テストが
 # 固定している）。したがって昇格でリリース全体を見張るのは routes の側である。
 #
 # ## テンプレートから作った側へ

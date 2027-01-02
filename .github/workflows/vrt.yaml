@@ -185,7 +185,7 @@ jobs:
           exit 0
 
       # `after-merge.yaml` reads this step to tell a comparison from a green that compared nothing.
-      # Its name is written in `scripts/after-merge/comparisons.ts`.
+      # Its name is written in `scripts/delivery/after-merge/comparisons.ts`.
       - name: Record that these stories were compared
         if: steps.vrt.outputs.compared == 'true' && steps.vrt.outputs.status == 'success'
         run: echo 'These stories were compared with their baseline images and matched.'
@@ -410,7 +410,7 @@ jobs:
             # drops the whole block rather than being quoted into it. Both the set and that
             # decision live in `scripts/lib/review-command.ts`.
             echo
-            pnpm exec tsx scripts/ci-report review-block \
+            pnpm exec tsx scripts/delivery/ci-report review-block \
               --kind story \
               --ids "${ids}" \
               --head-ref "${HEAD_REF}" \

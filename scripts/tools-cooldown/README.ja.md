@@ -92,7 +92,7 @@ GitHub Releases は全ページ、npm は配布中のバージョン、PyPI は�
 - **撤回条件はウィンドウが明ける日を `YYYY-MM-DD` で含める。** 免除が要るのはウィンドウの内側に居るあいだだけで、
   明けた日が撤回の日である。日付が無い免除、ウィンドウが明ける前に切れる免除は違反
 - ウィンドウを満たした pin に免除が残っていれば違反。撤回条件を満たした宣言なので、外す
-- 免除は抑止の棚卸し（[`suppression-expiry`](../suppression-expiry/)）にも `<key>@<version>` の名前で
+- 免除は抑止の棚卸し（[`suppression-expiry`](../maintenance/suppression-expiry/)）にも `<key>@<version>` の名前で
   載り、期限を過ぎれば週次で落ちる
 
 この様式は他の抑止と同じ 3 点（対象・理由・撤去条件）を持ち、置き場は pin の隣で 1 箇所に

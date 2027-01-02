@@ -19,6 +19,6 @@ rule ([0066](../docs/adr/0066-decision-enforcement-pairing.md)).
 
 - **Register it in `biome.json` with `includes`**, so that it runs only on the files it is about
 - **Set `severity="error"`**, and write in the message how to fix the finding
-- **Add its cases to [`scripts/biome-plugins.gate.test.ts`](../scripts/biome-plugins.gate.test.ts), both reported and accepted.** A plugin that is not registered, or whose node name changed in a biome upgrade, reports nothing and stays green. The gate runs biome with the real configuration, so the reported cases fail then
+- **Add its cases to [`scripts/development/gates/biome-plugins.gate.test.ts`](../scripts/development/gates/biome-plugins.gate.test.ts), both reported and accepted.** A plugin that is not registered, or whose node name changed in a biome upgrade, reports nothing and stays green. The gate runs biome with the real configuration, so the reported cases fail then
 - A report covers a whole syntax node. A rule cannot point at one line inside a text
 - To allow one piece of JSX text, write `{/* biome-ignore lint/plugin/<rule-name>: <reason> */}` inside the element, directly before the text. Outside the element it has no effect

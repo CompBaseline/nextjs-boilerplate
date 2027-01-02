@@ -20,7 +20,7 @@ export type CompareClient = {
  * @returns 呼び出し
  */
 export function createCompareClient(token: string): CompareClient {
-  // ヘッダーの名前は、scripts/vrt-compare/access.ts の TOKEN_HEADER と同じにする。
+  // ヘッダーの名前は、scripts/verification/vrt-compare/access.ts の TOKEN_HEADER と同じにする。
   const headers = { "x-vrt-compare-token": token };
   let held: { readonly key: string; readonly blobs: Map<string, Promise<Blob>> } | null = null;
 

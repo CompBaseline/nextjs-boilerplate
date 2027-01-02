@@ -35,7 +35,7 @@ With one design repeated, neither the baseline image nor the eye can tell whethe
   ([0050](../../docs/adr/0050-test-verification-methods.md)). If the catalog needs a picture, place it here and
   reference it from the serving root
 - **An unresolved URL fails.** That a root-absolute asset URL is missing from the serving root, and that one points
-  at `/src/...`, is checked by [`scripts/catalog-assets.gate.test.ts`](../../scripts/catalog-assets.gate.test.ts).
+  at `/src/...`, is checked by [`scripts/verification/gates/catalog-assets.gate.test.ts`](../../scripts/verification/gates/catalog-assets.gate.test.ts).
   **A story that wants to show the 404 itself** (the look of a load failure, for example) declares it, with a reason
   and a removal condition, in [`scripts/lib/catalog-assets.ts`](../../scripts/lib/catalog-assets.ts) instead of placing a file
 - **Do not place pictures that contain text.** Fonts vary by runtime environment, so the baseline image wobbles

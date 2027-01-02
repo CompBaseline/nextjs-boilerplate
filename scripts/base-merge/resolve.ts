@@ -1,6 +1,6 @@
 // ベースの取り込みを実行してよいかの判定と、引数・git 出力の読み取り。git の呼び出しは
 // 入口([index.ts](index.ts))が持ち、ここは渡された文字列だけから答えを出す。
-import { readStorePointer } from "../baseline-store/plan.js";
+import { readStorePointer } from "../delivery/baseline-store/plan.js";
 
 /** 直接の取り込み先にしないブランチ。一覧の出どころは [README](README.md)。 */
 const PROTECTED_BRANCHES: ReadonlySet<string> = new Set(["production", "staging", "develop"]);

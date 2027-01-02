@@ -6,7 +6,7 @@
   "scripts": {
     "add:ui": "npm_config_ignore_workspace_root_check=true tsx src/components/scripts/add-shadcn.ts",
     "build": "tsx scripts/build",
-    "bundle-budget": "tsx scripts/bundle-budget",
+    "bundle-budget": "tsx scripts/verification/bundle-budget",
     "build-storybook": "APP_ENV=${APP_ENV:-local} storybook build",
     "check:architecture": "tsx scripts/architecture",
     "check:classes": "tsx src/components/scripts/check-classes.ts",

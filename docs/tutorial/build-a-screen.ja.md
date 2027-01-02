@@ -1090,7 +1090,7 @@ export default function NoteDetailError({
   それを伝える。`heading` には、その人のものを何も置かない
   （[`src/app/README.md`](../../src/app/README.ja.md)「シェルとダイナミックホールの定型」）
 - **足した `page.tsx` と `layout.tsx` は、`scripts/lib/viewer-entries.ts` の `VIEWER_ENTRIES` に分類して書く。** 書いていないと
-  `scripts/viewer-content.gate.test.ts` が落ちる。編集の画面は Step 6 で足す
+  `scripts/verification/gates/viewer-content.gate.test.ts` が落ちる。編集の画面は Step 6 で足す
 
   ```ts
   "src/app/notes/layout.tsx": { kind: "public", reason: "固定の外枠だけを置く" },

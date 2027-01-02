@@ -23,6 +23,6 @@ biome で表せない検査は [`eslint-rules/`](../eslint-rules/README.ja.md) �
 
 - **`biome.json` に `includes` を付けて登録する。** 関わるファイルだけで走らせるため
 - **`severity="error"` にする。** 文には、指摘の直し方を書く
-- **[`scripts/biome-plugins.gate.test.ts`](../scripts/biome-plugins.gate.test.ts) に、当たる例と通る例の両方を足す。** 登録していない plugin も、biome の版を上げて節の名前が変わった plugin も、指摘が 0 件になるだけで緑のまま残る。このゲートは実物の設定で biome を動かすので、そのとき当たる例が落ちる
+- **[`scripts/development/gates/biome-plugins.gate.test.ts`](../scripts/development/gates/biome-plugins.gate.test.ts) に、当たる例と通る例の両方を足す。** 登録していない plugin も、biome の版を上げて節の名前が変わった plugin も、指摘が 0 件になるだけで緑のまま残る。このゲートは実物の設定で biome を動かすので、そのとき当たる例が落ちる
 - 指摘は構文の節の全体を指す。文の中の 1 行だけを指すことはできない
 - JSX の文を 1 つだけ許すときは、要素の中の、その文の直前に `{/* biome-ignore lint/plugin/<ルール名>: <理由> */}` と書く。要素の外に置いても効かない
