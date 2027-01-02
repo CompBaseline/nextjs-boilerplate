@@ -33,7 +33,7 @@ that every unassociated run belongs to its PR. The report excludes heads with un
 Use each period's stripped template to classify every observed job as retained or removed. Match each pair by the workflow path and
 exact job name returned by GitHub, including any reusable workflow or matrix suffix. Omit `templateJobs` to collect an upstream-only
 inventory. The report names unclassified jobs and their counts. A period's template projection stays empty until its classification
-is complete. To measure a repository created from the template, use that repository and its own two cohorts.
+is complete. To measure a particular repository directly, supply its repository name and its two cohorts.
 
 ## What the report counts
 
