@@ -24,7 +24,8 @@ pipx.uvx = true
 "aqua:gitleaks/gitleaks" = "8.30.1"
 "aqua:aquasecurity/trivy" = "0.77.0"
 "aqua:opengrep/opengrep" = "2.2.0"
-"aqua:google/osv-scanner" = "2.8.0"
+# tools-cooldown-ignore: 上流差分と SLSA 証明の記載を確認し、Homebrew の配布と公式 Action の実行実績を根拠に先行採用する。2027-01-05 に外す。
+"aqua:google/osv-scanner" = "2.8.1"
 "aqua:Bearer/bearer" = "2.1.3"
 
 # AI アシスタント向け
