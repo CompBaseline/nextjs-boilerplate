@@ -1,7 +1,7 @@
 "use client";
 
 import type { PointerEvent } from "react";
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/design-system/action/button/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/design-system/status/alert/alert";
 import { ProgressClient } from "@/components/design-system/status/progress-client/progress-client";
@@ -81,7 +81,7 @@ export function ToastItem({ toast, onDismiss, position, paused }: ToastItemProps
   if (!isShown && drag !== NO_DRAG) setDrag(NO_DRAG);
   if (!isShown && grab !== null) setGrab(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     heldRef.current = isHeld;
   }, [isHeld]);
 

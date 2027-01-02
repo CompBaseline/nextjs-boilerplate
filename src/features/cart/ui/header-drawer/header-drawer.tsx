@@ -15,8 +15,25 @@ import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
 import type { Cart } from "@/model/cart/cart";
 import { useCartStore } from "@/stores/cart-store";
 
+import { AddToCartFailureNotice } from "../../facade/add-to-cart/add-to-cart-failure-notice";
+import {
+  useAddToCartMemory,
+  useOpenCartFailures,
+} from "../../facade/add-to-cart/add-to-cart-memory";
 import { focusCartEntrance } from "../../focus-target";
 import { CartContents } from "../contents/contents";
+
+/** 開いている間に届いた「カートに追加」の失敗。押したボタンはこの面の後ろにあり、そこだけでは気づけない。 */
+function AdditionFailures() {
+  const memory = useAddToCartMemory();
+  const failures = useOpenCartFailures();
+
+  return memory === null
+    ? null
+    : failures.map((failure) => (
+        <AddToCartFailureNotice drop={memory.drop} key={failure.productId} {...failure} />
+      ));
+}
 
 /** `CartHeaderDrawer` の props。 */
 export type CartHeaderDrawerProps = {
@@ -88,6 +105,7 @@ export function CartHeaderDrawer({ cart, onReady }: CartHeaderDrawerProps) {
           </DrawerDescription>
         </DrawerHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4">
+          <AdditionFailures />
           <CartContents cart={cart} />
           <DrawerClose asChild>
             <Button className="w-full" size="sm" type="button" variant="ghost">

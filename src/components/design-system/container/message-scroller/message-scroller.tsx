@@ -8,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -17,6 +18,7 @@ import { assignRef } from "@/components/assign-ref";
 import { cn } from "@/components/cn";
 import { ArrowDownIcon } from "@/components/icon";
 import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
+import { useIsInBrowser } from "@/components/use-is-in-browser";
 
 import { Button } from "../../action/button/button";
 import { BUTTON_SIZE, BUTTON_VARIANT } from "../../action/button/button.definition";
@@ -57,8 +59,23 @@ function measureReadingPlace(viewport: HTMLElement, content: HTMLElement): Readi
   return { first, element, offset: element.getBoundingClientRect().top - top };
 }
 
+/**
+ * 最初に末尾を映す CSS の指定を、ブラウザーが持つかを判定する。
+ *
+ * @remarks
+ * 持つブラウザーは、動かされるまで、寸法が変わっても末尾を映し続ける。末尾にいなければ、動かされた後である。
+ *
+ * @param viewport - スクロールする枠
+ * @returns 持っていれば true
+ */
+function canStartAtEnd(viewport: HTMLElement): boolean {
+  return "scrollInitialTarget" in viewport.style;
+}
+
 type MessageScrollerContextValue = {
   atEnd: boolean;
+  /** サーバーが描いた HTML から引き継いだ枠を知らせる。 */
+  handOverViewport: (element: HTMLElement) => void;
   scrollToEnd: (behavior?: ScrollBehavior) => void;
   setButtonElement: (element: HTMLElement | null) => void;
   setContentElement: (element: HTMLElement | null) => void;
@@ -143,12 +160,17 @@ export function MessageScroller({
   // 要素が付くまで scroll 位置は測れない。初期表示は末尾を映すため、その間も末尾にいるものとして
   // 扱う。false から始めると、末尾へ戻す操作が一瞬現れる。
   const [atEnd, setAtEnd] = useState(true);
+  const handedOverRef = useRef<HTMLElement | null>(null);
   const followingRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const returningRef = useRef(false);
   const placeRef = useRef<ReadingPlace | null>(null);
   const buttonRef = useRef<HTMLElement | null>(null);
   const { runWhenShown, readFocused } = usePersonalFocus();
+
+  const handOverViewport = useCallback((element: HTMLElement) => {
+    handedOverRef.current = element;
+  }, []);
 
   const setButtonElement = useCallback((element: HTMLElement | null) => {
     buttonRef.current = element;
@@ -253,14 +275,30 @@ export function MessageScroller({
     [isAtEdge, rememberPlace, showAtEnd],
   );
 
-  useEffect(() => {
-    if (!viewportElement) {
-      return;
+  /**
+   * 枠が付いたときの位置を決める。末尾を映し、先に利用者が動かしていれば、その位置から始める。
+   *
+   * @param viewport - スクロールする枠
+   */
+  const startReading = useEffectEvent((viewport: HTMLElement) => {
+    const isHandedOver = handedOverRef.current === viewport;
+    const isMovedEarly = isHandedOver && canStartAtEnd(viewport) && !isAtEdge(viewport);
+
+    handedOverRef.current = null;
+    followingRef.current = !isMovedEarly;
+    returningRef.current = false;
+
+    if (!isMovedEarly) {
+      viewport.scrollTo({ behavior: "auto", top: viewport.scrollHeight });
     }
 
-    viewportElement.scrollTo({ behavior: "auto", top: viewportElement.scrollHeight });
-    lastScrollTopRef.current = viewportElement.scrollTop;
-    returningRef.current = false;
+    lastScrollTopRef.current = viewport.scrollTop;
+  });
+
+  useEffect(() => {
+    if (viewportElement) {
+      startReading(viewportElement);
+    }
   }, [viewportElement]);
 
   useEffect(() => {
@@ -361,13 +399,14 @@ export function MessageScroller({
   const context = useMemo<MessageScrollerContextValue>(
     () => ({
       atEnd,
+      handOverViewport,
       scrollToEnd,
       setButtonElement,
       setContentElement,
       setViewportElement,
       syncAfterScroll,
     }),
-    [atEnd, scrollToEnd, setButtonElement, syncAfterScroll],
+    [atEnd, handOverViewport, scrollToEnd, setButtonElement, syncAfterScroll],
   );
 
   return (
@@ -398,13 +437,16 @@ export function MessageScroller({
  * @see Storybook `Container/MessageScroller`
  */
 export function MessageScrollerViewport({
+  children,
   className,
   onScroll,
   ref,
   ...props
 }: ComponentProps<"section">) {
-  const { setViewportElement, syncAfterScroll } =
+  const { handOverViewport, setViewportElement, syncAfterScroll } =
     useMessageScrollerContext("MessageScrollerViewport");
+  // 隠れて戻ったときも要素は付き直す。引き継いだと知らせるのは、最初の 1 回だけにする。
+  const isHandedOverRef = useRef(!useIsInBrowser());
 
   const handleScroll = useCallback(
     (event: UIEvent<HTMLElement>) => {
@@ -416,6 +458,11 @@ export function MessageScrollerViewport({
 
   const attachRef = useCallback(
     (element: HTMLElement) => {
+      if (isHandedOverRef.current) {
+        isHandedOverRef.current = false;
+        handOverViewport(element);
+      }
+
       setViewportElement(element);
       const release = assignRef(ref, element);
 
@@ -424,7 +471,7 @@ export function MessageScrollerViewport({
         release();
       };
     },
-    [ref, setViewportElement],
+    [handOverViewport, ref, setViewportElement],
   );
 
   return (
@@ -439,7 +486,13 @@ export function MessageScrollerViewport({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: スクロール可能な領域は非対話でも focus 可能にする必要がある。外すと keyboard だけではスクロールできず WCAG 2.1.1 に反する
       tabIndex={0}
       {...props}
-    />
+    >
+      {children}
+      <div
+        className="[scroll-initial-target:nearest]"
+        data-slot="message-scroller-initial-target"
+      />
+    </section>
   );
 }
 

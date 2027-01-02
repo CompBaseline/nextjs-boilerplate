@@ -18,6 +18,7 @@ vi.mock("./add-to-cart", () => ({ addToCartAction }));
 import { failedAddition } from "./add-to-cart.fixture";
 import { AddToCartButton } from "./add-to-cart-button";
 import { AddToCartFailures, useAddToCartFailures } from "./add-to-cart-failures";
+import { AddToCartMemoryProvider } from "./add-to-cart-memory";
 import type { AddToCartState } from "./form-state";
 
 const EARPHONE = { id: "p-1", name: "ワイヤレスイヤホン" };
@@ -430,6 +431,24 @@ describe("AddToCartFailures", () => {
 
     expect(new Set(arrive.mock.calls.map(([id]) => id)).size).toBe(2);
     expect(screen.getByRole("alert")).toHaveTextContent("次の理由");
+  });
+
+  // ----- 押した順 -----
+  it.each([
+    { name: "成功", state: SUCCEEDED },
+    { name: "失敗", state: failedAddition("先の理由", { renderId: "render-2" }) },
+  ])("後に押した方の失敗を、先に押した方の$nameで置き換えない", async ({ state }) => {
+    const { rerender } = render(<List place="a" />, { wrapper: AddToCartMemoryProvider });
+
+    const answerFirst = await addAndHold(EARPHONE);
+    rerender(<List place="b" />);
+    const answerSecond = await addAndHold(EARPHONE);
+    rerender(<List place="c" />);
+    await answerSecond(FAILED);
+    await answerFirst(state);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(EARPHONE_FAILED);
+    expect(screen.getByRole("alert")).toHaveTextContent(REASON);
   });
 
   // ----- 商品ごとの扱い -----

@@ -104,6 +104,12 @@ export function toEntryUrl(path: string): string {
  * @returns 親をたどれる構文木
  */
 function parse(path: string, content: string): ts.SourceFile {
+  /**
+   * 中身を、そのまま構文木にする。
+   *
+   * @param text - 読む中身
+   * @returns 構文木
+   */
   const read = (text: string) =>
     ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const source = read(content);

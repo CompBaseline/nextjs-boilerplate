@@ -108,6 +108,12 @@ export const VIEWER_ENTRIES: Readonly<Record<string, EntryRule>> = {
         reason: "カートを空にする確認を開く求めを配るだけで、何も描かない",
       },
       {
+        module: "src/features/cart/facade/add-to-cart/add-to-cart-memory",
+        name: "AddToCartMemoryProvider",
+        reason:
+          "カートに追加した結果を覚えて配るだけで、何も描かない。失敗は、出す部品が操作した人の物として囲む",
+      },
+      {
         module: "src/features/site-info/ui/site-footer/site-footer",
         name: "SiteFooter",
         reason: "固定の案内だけを出す",

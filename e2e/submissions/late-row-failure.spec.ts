@@ -103,6 +103,43 @@ test("商品一覧: 応答を待つ間に条件を変えると、追加の失敗
   await expect(failure).toHaveCount(0);
 });
 
+test("カートに追加: 引き出しが開いた後に失敗すると、引き出しの中に理由が出て、閉じると押した商品の行に残る", async ({
+  page,
+  signInAs,
+}) => {
+  const drawer = page.getByRole("dialog", { name: "カート" });
+  const failure = noticeOf(page, / をカートに追加した結果を確認できませんでした/);
+  const button = page.getByRole("button", { name: "カートに追加", disabled: false });
+  const row = page
+    .getByRole("main")
+    .getByRole("listitem")
+    .filter({ has: button, visible: true })
+    .first();
+  await signInAs("user");
+  await page.setViewportSize({ width: NARROW_WIDTH, height: VIEWPORT_HEIGHT });
+  await page.goto("/products");
+  await expect(page.getByRole("button", { name: /^カート .+を開く$/ })).toHaveAttribute(
+    "aria-haspopup",
+    "dialog",
+  );
+
+  const held = await holdNextAction(page);
+  await row.getByRole("button", { name: "カートに追加" }).click();
+  await held.arrived;
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("alert")).toHaveCount(0);
+  await held.release();
+
+  await expect(drawer.getByRole("alert")).toBeInViewport();
+  await expect(failure).toHaveCount(1);
+
+  await drawer.getByRole("button", { name: "閉じる" }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(failure).toHaveCount(0);
+  await expect(row.getByRole("alert")).toContainText("結果を確認できませんでした");
+  await expect(noticeOf(page, "結果を確認できませんでした")).toHaveCount(1);
+});
+
 test("キャンペーンの停止: 応答を待つ間に別のページへ移ると、失敗は、どのキャンペーンかを添えて一覧の上に出る", async ({
   page,
   backend,

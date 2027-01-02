@@ -1,3 +1,6 @@
+import type { Page } from "@playwright/test";
+
+import { SHOT_ENGINE } from "../lib/browsers";
 import { expect, test } from "../lib/test";
 import { breakpointWidth, loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 
@@ -140,4 +143,190 @@ test("読み足しても終わりが見えたままの高い画面では、送�
   expect(cursors.length).toBeGreaterThan(1);
   await expect(page.locator(`main a[href="/purchases/${codes.at(-1)}"]`)).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+/** 問い合わせの会話が、枠に収まらない画面の大きさ。 */
+const SHORT_VIEWPORT = { width: 1280, height: 520 };
+
+const SCROLLED_UP_PX = 60;
+
+/**
+ * 問い合わせの会話の枠が、どこを映しているかを読む。
+ *
+ * @param page - 対象のページ
+ * @returns いまの位置と、一番下の位置
+ */
+function readConversationPlace(page: Page): Promise<{ top: number; bottom: number }> {
+  return page
+    .getByRole("region", { name: "サポートとのやり取り" })
+    .evaluate(({ clientHeight, scrollHeight, scrollTop }) => ({
+      top: scrollTop,
+      bottom: scrollHeight - clientHeight,
+    }));
+}
+
+/**
+ * 問い合わせの画面を、つながる前で止めて開く。
+ *
+ * @param page - 対象のページ
+ * @param run - つながる前に行う操作と確認。終わると、画面がつながる
+ */
+async function openInquiryBeforeHydration(page: Page, run: () => Promise<void>): Promise<void> {
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  let heldCount = 0;
+  // 同じ場所の CSS まで止めると、待機表示が中身へ替わらない。
+  await page.route("**/_next/static/chunks/**/*.js*", async (route) => {
+    heldCount += 1;
+    await released;
+    await route.fallback();
+  });
+  await page.setViewportSize(SHORT_VIEWPORT);
+
+  try {
+    await page.goto("/mypage/inquiry", { waitUntil: "commit" });
+    await expect.poll(() => heldCount).toBeGreaterThan(0);
+    await expect(page.getByRole("region", { name: "サポートとのやり取り" })).toBeVisible();
+    await run();
+  } finally {
+    release();
+  }
+}
+
+/**
+ * 問い合わせの会話を、端ではない所まで上へ遡る。
+ *
+ * @param page - 対象のページ
+ * @returns 遡った後の位置
+ */
+async function scrollConversationUp(page: Page): Promise<{ top: number; bottom: number }> {
+  await expect
+    .poll(async () => {
+      const { top, bottom } = await readConversationPlace(page);
+
+      return bottom > SCROLLED_UP_PX && bottom - top < 1;
+    })
+    .toBe(true);
+  const opened = await readConversationPlace(page);
+
+  await page.getByRole("region", { name: "サポートとのやり取り" }).hover();
+  await page.mouse.wheel(0, -SCROLLED_UP_PX);
+  await expect
+    .poll(async () => Math.round(opened.top - (await readConversationPlace(page)).top))
+    .toBe(SCROLLED_UP_PX);
+
+  const reading = await readConversationPlace(page);
+  // 端まで遡ると、動かなかったことと、端で止まったことを見分けられない。
+  expect(reading.top).toBeGreaterThan(1);
+
+  return reading;
+}
+
+/**
+ * 2 回描かれるまで待つ。届いた変化による寸法の通知は、次に描くときに届く。
+ *
+ * @param page - 対象のページ
+ */
+function waitForPaint(page: Page): Promise<unknown> {
+  return page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+}
+
+test("問い合わせの会話は、画面がつながる前から一番下を映す", async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== SHOT_ENGINE, "最初の位置の指定を持つのは Chromium だけ");
+  await signIn();
+
+  await openInquiryBeforeHydration(page, async () => {
+    const { top, bottom } = await readConversationPlace(page);
+    expect(bottom).toBeGreaterThan(0);
+    expect(bottom - top).toBeLessThan(1);
+  });
+
+  await page.waitForLoadState("load");
+});
+
+test("画面がつながる前に問い合わせの会話を上へ遡ったら、つながった後も、読んでいる所は動かない", async ({
+  page,
+  signIn,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== SHOT_ENGINE, "最初の位置の指定を持つのは Chromium だけ");
+  let reading = { top: 0, bottom: 0 };
+  await signIn();
+
+  await openInquiryBeforeHydration(page, async () => {
+    reading = await scrollConversationUp(page);
+  });
+
+  await expect(page.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+  await waitForPaint(page);
+  expect(Math.abs((await readConversationPlace(page)).top - reading.top)).toBeLessThan(1);
+});
+
+test("問い合わせの会話を上へ遡った後に新着が届いても、読んでいる所は動かない", async ({
+  page,
+  signIn,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== SHOT_ENGINE, "最初の位置の指定を持つのは Chromium だけ");
+  const arrival = "遡った後に届いた新着";
+  const conversation = page.getByRole("region", { name: "サポートとのやり取り" });
+  const { promise: scrolled, resolve: letArrive } = Promise.withResolvers<void>();
+  let isSubscribing = false;
+  let event: string | null = null;
+
+  // 購読は発券の口と同じ URL へ来させ、method で分ける。発券は POST、購読は GET で届く。
+  await page.route("**/api/inquiries/me/stream-ticket*", async (route) => {
+    const request = route.request();
+
+    if (request.method() === "POST") {
+      isSubscribing = true;
+      await scrolled;
+      await route.fulfill({
+        json: {
+          url: request.url(),
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        },
+      });
+      return;
+    }
+
+    // 応答は 1 回で閉じる。張り直しにも返すと、同じ新着が 2 度届いて、取り直しが始まる。
+    if (event === null) return;
+    const body = event;
+    event = null;
+    await route.fulfill({ contentType: "text/event-stream", body });
+  });
+  await signIn();
+  await page.setViewportSize(SHORT_VIEWPORT);
+  await page.goto("/mypage/inquiry");
+  await expect.poll(() => isSubscribing).toBe(true);
+
+  const reading = await scrollConversationUp(page);
+  await expect(page.getByRole("button", { name: "最新へ移動" })).toBeVisible();
+
+  const sequence = (await conversation.locator("[data-scroll-anchor]").count()) + 1;
+  const now = new Date().toISOString();
+  event = `data: ${JSON.stringify({
+    eventId: "arrival",
+    streamId: "inquiry",
+    sequence: String(sequence),
+    type: "inquiry.message.created.v1",
+    occurredAt: now,
+    schemaVersion: 1,
+    payload: {
+      messageId: "arrival",
+      inquiryId: "0195f0c2-0000-7000-9000-000000000001",
+      author: { kind: "operator" },
+      body: arrival,
+      sequence,
+      createdAt: now,
+    },
+  })}\n\n`;
+  letArrive();
+
+  await expect(conversation.getByText(arrival)).toBeAttached();
+  await waitForPaint(page);
+  const arrived = await readConversationPlace(page);
+  expect(arrived.bottom).toBeGreaterThan(reading.bottom);
+  expect(Math.abs(arrived.top - reading.top)).toBeLessThan(1);
+  await expect(page.getByRole("button", { name: "最新へ移動" })).toBeVisible();
 });

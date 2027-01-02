@@ -1,21 +1,13 @@
 "use client";
 
-import { createContext, type ReactNode, use, useCallback, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useMemo, useRef, useState } from "react";
 
-import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
-import { PersonalContent } from "@/components/personal-content";
+import { AddToCartFailureNotice } from "./add-to-cart-failure-notice";
+import type { AddToCartAnswer } from "./add-to-cart-memory";
 import type { AddToCartState } from "./form-state";
 
-/** 届いた結果と、それがどの商品のものか。 */
-type AddToCartAnswer = {
-  /** 送信先が返した結果。 */
-  readonly result: AddToCartState;
-  /** 入れようとした商品。 */
-  readonly productId: string;
-  /** 利用者に見せる商品名。 */
-  readonly productName: string;
-  /** 同じ商品に、結果の分からない送信が残っているか。 */
-  readonly isOutcomeOpen: boolean;
+/** 行に届いた結果。 */
+type RowAnswer = AddToCartAnswer & {
   /** 送った行。 */
   readonly row: symbol;
 };
@@ -25,13 +17,13 @@ type AddToCartFailuresControls = {
   /** 行が画面に出たことを知らせる。返す関数は、画面から外れたことを知らせる。 */
   readonly attach: (row: symbol) => () => void;
   /** 届いた結果を知らせる。 */
-  readonly report: (answer: AddToCartAnswer) => void;
+  readonly report: (answer: RowAnswer) => void;
   /** 一覧の上に出さなくてよい失敗を除く。行が自分の中に出したか、見ている人が替わったときに呼ぶ。 */
   readonly drop: (result: AddToCartState) => void;
 };
 
 /** 行がまだ出していない失敗。 */
-type PendingFailure = AddToCartAnswer & {
+type PendingFailure = RowAnswer & {
   /** 届いた 1 回ごとに替わる印。 */
   readonly id: symbol;
   /** 送った行が画面から外れているか。 */
@@ -47,32 +39,6 @@ type SeenFailures = {
 };
 
 const AddToCartFailuresContext = createContext<AddToCartFailuresControls | null>(null);
-
-type LateFailureProps = Pick<AddToCartAnswer, "isOutcomeOpen" | "productName" | "result"> &
-  Pick<AddToCartFailuresControls, "drop">;
-
-/** 行の無くなった失敗。届くたびに、操作した人の物として囲み直す。 */
-function LateFailure({ drop, isOutcomeOpen, productName, result }: LateFailureProps) {
-  const discard = useCallback(() => drop(result), [drop, result]);
-
-  if (result.status !== "error" || result.formError === null) return null;
-
-  return (
-    <div>
-      <PersonalContent key={result.sentBy.renderId} {...result.sentBy} onDiscard={discard}>
-        <FormFeedback
-          description={result.formError}
-          title={
-            isOutcomeOpen
-              ? `${productName} をカートに追加した結果を確認できませんでした`
-              : `${productName} をカートに追加できませんでした`
-          }
-          variant="destructive"
-        />
-      </PersonalContent>
-    </div>
-  );
-}
 
 /** `AddToCartFailures` の props。 */
 export type AddToCartFailuresProps = {
@@ -164,7 +130,7 @@ export function AddToCartFailures({ children, place }: AddToCartFailuresProps) {
       <div className="space-y-4">
         {unread.map((failure) =>
           failure.isRowGone ? (
-            <LateFailure drop={controls.drop} key={failure.productId} {...failure} />
+            <AddToCartFailureNotice drop={controls.drop} key={failure.productId} {...failure} />
           ) : null,
         )}
         {children}

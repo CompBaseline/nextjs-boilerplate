@@ -6,17 +6,28 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+const { addToCartAction } = vi.hoisted(() => ({ addToCartAction: vi.fn() }));
+
+vi.mock("@/capabilities/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock("../../facade/add-to-cart/add-to-cart", () => ({ addToCartAction }));
 vi.mock("../../actions", () => ({
   clearCartAction: vi.fn(),
   removeCartItemAction: vi.fn(),
   setCartItemQuantityAction: vi.fn(),
 }));
 
+import { PersonalWatch } from "@/components/personal-content";
 import { hideableArea } from "@/components/personal-layer.fixture";
 import type { Cart } from "@/model/cart/cart";
+import { withOpenSubmission } from "@/model/open-submission.fixture";
+import type { PersonalDrawing, PersonalView } from "@/model/viewer";
 import { useCartStore } from "@/stores/cart-store";
 
 import { CART, CART_WITHOUT_PURCHASABLE, EMPTY_CART } from "../../cart.fixture";
+import { failedAddition } from "../../facade/add-to-cart/add-to-cart.fixture";
+import { AddToCartButton } from "../../facade/add-to-cart/add-to-cart-button";
+import { AddToCartMemoryProvider } from "../../facade/add-to-cart/add-to-cart-memory";
+import type { AddToCartState } from "../../facade/add-to-cart/form-state";
 import { CartHeaderToggle } from "../header-toggle/header-toggle";
 import { CartHeaderDrawer } from "./header-drawer";
 
@@ -34,12 +45,46 @@ function renderDrawer(cart: Cart) {
   );
 }
 
+const PRODUCT = { id: "p-new", name: "編組ケーブル" };
+const REASON = "いまは追加できません。";
+const ADDITION_FAILED = "編組ケーブル をカートに追加できませんでした";
+
+/** 商品のボタンと、引き出しを並べた画面。 */
+function ShopScreen({ cart = CART }: { readonly cart?: Cart }) {
+  return (
+    <AddToCartMemoryProvider>
+      <AddToCartButton productId={PRODUCT.id} productName={PRODUCT.name} stockQuantity={3} />
+      <CartHeaderToggle count={cart.lines.length} />
+      <CartHeaderDrawer cart={cart} onReady={ignore} />
+    </AddToCartMemoryProvider>
+  );
+}
+
+/** 何もしない。 */
+function ignore() {}
+
+/** 商品のボタンを押して引き出しを開き、答えを保留する。 */
+async function addAndHold() {
+  const { promise, resolve } = Promise.withResolvers<AddToCartState>();
+  addToCartAction.mockReturnValueOnce(promise);
+  const button = screen.getByRole("button", { name: "カートに追加" });
+  await userEvent.click(button);
+  const dialog = await screen.findByRole("dialog", { name: "カート" });
+
+  return {
+    button,
+    dialog: within(dialog),
+    answer: (state: AddToCartState) => act(async () => resolve(state)),
+  };
+}
+
 /** カートの入口のボタン。 */
 function entrance(): HTMLElement {
   return screen.getByRole("button", { name: /カート.*開く/ });
 }
 
 beforeEach(() => {
+  addToCartAction.mockReset();
   useCartStore.setState({ isOpen: false });
 });
 
@@ -251,6 +296,120 @@ describe("CartHeaderDrawer", () => {
     await user.click(within(dialog).getByRole("button", { name: "閉じる" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  // ----- 開いている間に届いた、追加の失敗 -----
+  it("開いている間に届いた失敗を、商品名を添えて、先へ進む導線の上に出し、focus は動かさない", async () => {
+    render(<ShopScreen />);
+    const { dialog, answer } = await addAndHold();
+    await waitFor(() => expect(screen.getByRole("dialog")).toHaveFocus());
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+
+    await answer(failedAddition(REASON));
+
+    const alert = dialog.getByRole("alert");
+    expect(alert).toHaveTextContent(ADDITION_FAILED);
+    expect(alert).toHaveTextContent(REASON);
+    expect(dialog.getByRole("heading", { name: "カート" }).compareDocumentPosition(alert)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(alert.compareDocumentPosition(dialog.getByRole("link", { name: "購入手続きへ" }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(screen.getByRole("dialog")).toHaveFocus();
+  });
+
+  it("結果の分からない失敗では、追加できなかったと言い切らない", async () => {
+    render(<ShopScreen />);
+    const { dialog, answer } = await addAndHold();
+
+    await answer(withOpenSubmission(failedAddition(REASON), PRODUCT.id));
+
+    expect(dialog.getByRole("alert")).toHaveTextContent(
+      "編組ケーブル をカートに追加した結果を確認できませんでした",
+    );
+  });
+
+  it("空のカートでも、失敗を出す", async () => {
+    render(<ShopScreen cart={EMPTY_CART} />);
+    const { dialog, answer } = await addAndHold();
+
+    await answer(failedAddition(REASON));
+
+    expect(dialog.getByRole("alert")).toHaveTextContent(ADDITION_FAILED);
+  });
+
+  it("理由の無い失敗では、見出しごと出さない", async () => {
+    render(<ShopScreen />);
+    const { dialog, answer } = await addAndHold();
+
+    await answer(failedAddition(null));
+
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("閉じるとボタンの下にだけ残り、次に開いたときには出さない", async () => {
+    const user = userEvent.setup();
+    render(<ShopScreen />);
+    const { dialog, answer } = await addAndHold();
+    await answer(failedAddition(REASON));
+
+    await user.click(dialog.getByRole("button", { name: "閉じる" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent("カートに追加できませんでした");
+    expect(screen.queryByText(ADDITION_FAILED)).not.toBeInTheDocument();
+
+    await user.click(entrance());
+    expect(within(await screen.findByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("失敗だけを操作した人の物として囲み、続けて失敗したら作り直し、違う人になったら中身を残して捨てる", async () => {
+    const arrive = vi.fn<(id: string, drawing: PersonalDrawing, element: Element) => void>();
+    const watcher = {
+      arrive,
+      leave: vi.fn(),
+      isShown: () => true,
+      reveal: () => true,
+      isConfirmed: () => true,
+      hear: vi.fn(),
+    };
+    const draw = (view: PersonalView) => (
+      <PersonalWatch
+        views={{ views: new Map(arrive.mock.calls.map(([id]) => [id, view])), reasons: new Set() }}
+        watcher={watcher}
+      >
+        <ShopScreen />
+      </PersonalWatch>
+    );
+    const arrivedIn = (panel: HTMLElement) =>
+      new Set(
+        arrive.mock.calls.filter(([, , element]) => panel.contains(element)).map(([id]) => id),
+      );
+    const { rerender } = render(draw({ kind: "shown" }));
+    const { button, dialog, answer } = await addAndHold();
+    await answer(failedAddition("前の理由"));
+    const first = arrivedIn(screen.getByRole("dialog"));
+    expect(first.size).toBe(1);
+
+    addToCartAction.mockResolvedValueOnce(failedAddition("次の理由", { renderId: "render-2" }));
+    // 開いた引き出しの後ろは押せない。続けて届く失敗を作るため、ボタンを直に動かす。
+    await act(async () => button.click());
+    expect(dialog.getByRole("alert")).toHaveTextContent("次の理由");
+    const second = arrivedIn(screen.getByRole("dialog"));
+    expect(second.size).toBe(1);
+    expect(second).not.toEqual(first);
+
+    rerender(draw({ kind: "discarded", reason: "changed" }));
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+    expect(dialog.getByRole("link", { name: "購入手続きへ" })).toBeVisible();
+  });
+
+  it("失敗を出した状態で a11y 自動検査に違反しない", async () => {
+    const { baseElement } = render(<ShopScreen />);
+    const { answer } = await addAndHold();
+    await answer(failedAddition(REASON));
+
+    expect((await axe(baseElement)).violations).toEqual([]);
   });
 
   it("a11y 自動検査に違反しない", async () => {

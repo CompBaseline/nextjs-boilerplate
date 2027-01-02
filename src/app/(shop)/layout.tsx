@@ -2,6 +2,7 @@ import { type ReactNode, Suspense } from "react";
 
 import { AppShell } from "@/components/shell/app-shell/app-shell";
 import { CartClearRequestProvider } from "@/features/cart/clear-request";
+import { AddToCartMemoryProvider } from "@/features/cart/facade/add-to-cart/add-to-cart-memory";
 import { CartRemovalNoticeProvider } from "@/features/cart/removal-memory";
 import {
   CartClearSlot,
@@ -35,37 +36,39 @@ export default function ShopLayout({ children }: { children: ReactNode }) {
   return (
     <CartRemovalNoticeProvider>
       <CartClearRequestProvider>
-        <AppShell
-          siteName={SITE_NAME}
-          navItems={GLOBAL_NAV_ITEMS}
-          navSlot={
-            <Suspense fallback={null}>
-              <AdminNavEntry />
-            </Suspense>
-          }
-          menuNavSlot={
-            <Suspense fallback={null}>
-              <AdminNavEntry replace />
-            </Suspense>
-          }
-          headerActions={
-            <Suspense fallback={null}>
-              <CartHeaderSlot />
-            </Suspense>
-          }
-          sidebar={
-            <Suspense fallback={null}>
-              <CartPanelSlot />
-            </Suspense>
-          }
-          footer={<SiteFooter />}
-        >
-          <ViewerChangeNotice ignoresLapse />
-          {children}
-        </AppShell>
-        <Suspense fallback={null}>
-          <CartClearSlot />
-        </Suspense>
+        <AddToCartMemoryProvider>
+          <AppShell
+            siteName={SITE_NAME}
+            navItems={GLOBAL_NAV_ITEMS}
+            navSlot={
+              <Suspense fallback={null}>
+                <AdminNavEntry />
+              </Suspense>
+            }
+            menuNavSlot={
+              <Suspense fallback={null}>
+                <AdminNavEntry replace />
+              </Suspense>
+            }
+            headerActions={
+              <Suspense fallback={null}>
+                <CartHeaderSlot />
+              </Suspense>
+            }
+            sidebar={
+              <Suspense fallback={null}>
+                <CartPanelSlot />
+              </Suspense>
+            }
+            footer={<SiteFooter />}
+          >
+            <ViewerChangeNotice ignoresLapse />
+            {children}
+          </AppShell>
+          <Suspense fallback={null}>
+            <CartClearSlot />
+          </Suspense>
+        </AddToCartMemoryProvider>
       </CartClearRequestProvider>
     </CartRemovalNoticeProvider>
   );

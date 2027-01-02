@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { useLayoutEffect } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 import { ToastItem } from "./toast-item";
-import { TOAST_POSITION, TOAST_VARIANT, type Toast } from "./toaster.definition";
+import {
+  TOAST_POSITION,
+  TOAST_TICK_INTERVAL_MS,
+  TOAST_VARIANT,
+  type Toast,
+} from "./toaster.definition";
 
 const TOAST: Toast = { id: "1", title: "保存しました" };
 
@@ -23,6 +29,34 @@ function renderItem(toast: Toast, onDismiss = vi.fn()) {
 
   return onDismiss;
 }
+
+/** `duration` が `elapsedMs` の通知を描き、止めるときに時計も `elapsedMs` だけ進める。 */
+function ToastItemOnClock({
+  elapsedMs,
+  onDismiss,
+  paused,
+}: {
+  elapsedMs: number;
+  onDismiss: (id: string) => void;
+  paused: boolean;
+}) {
+  useLayoutEffect(() => {
+    if (paused) vi.advanceTimersByTime(elapsedMs);
+  }, [elapsedMs, paused]);
+
+  return (
+    <ToastItem
+      onDismiss={onDismiss}
+      paused={paused}
+      position={TOAST_POSITION.BOTTOM_RIGHT}
+      toast={{ ...TOAST, duration: elapsedMs }}
+    />
+  );
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("ToastItem", () => {
   it("既定では status として見出しを伝える", () => {
@@ -53,6 +87,24 @@ describe("ToastItem", () => {
 
     expect(onClick).toHaveBeenCalledOnce();
     expect(onDismiss).toHaveBeenCalledWith("1");
+  });
+
+  it("止めた後は閉じず、止めるのをやめると閉じる", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    const props = { elapsedMs: TOAST_TICK_INTERVAL_MS, onDismiss };
+    const { rerender } = render(<ToastItemOnClock {...props} paused={false} />);
+
+    const startedAt = Date.now();
+    rerender(<ToastItemOnClock {...props} paused={true} />);
+    expect(Date.now()).toBe(startedAt + TOAST_TICK_INTERVAL_MS);
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    rerender(<ToastItemOnClock {...props} paused={false} />);
+    act(() => {
+      vi.advanceTimersByTime(TOAST_TICK_INTERVAL_MS);
+    });
+    expect(onDismiss).toHaveBeenCalledExactlyOnceWith("1");
   });
 
   it("destructive な通知の見出しを alert に出す", () => {

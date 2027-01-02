@@ -1,8 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { fn } from "storybook/test";
+import { fn, mocked, screen, userEvent, within } from "storybook/test";
 
+import { withOpenSubmission } from "@/model/open-submission.fixture";
 import { useCartStore } from "@/stores/cart-store";
-import { CART, CART_WITH_ISSUES, EMPTY_CART } from "../../cart.fixture";
+import { CART, CART_WITH_ISSUES, EARPHONE_LINE, EMPTY_CART } from "../../cart.fixture";
+import { addToCartAction } from "../../facade/add-to-cart/add-to-cart";
+import { failedAddition } from "../../facade/add-to-cart/add-to-cart.fixture";
+import { AddToCartButton } from "../../facade/add-to-cart/add-to-cart-button";
+import { AddToCartMemoryProvider } from "../../facade/add-to-cart/add-to-cart-memory";
+import { ADD_TO_CART_OPEN_MESSAGE, type AddToCartState } from "../../facade/add-to-cart/form-state";
 import { CartHeaderToggle } from "../header-toggle/header-toggle";
 import { CartHeaderDrawer } from "./header-drawer";
 
@@ -83,4 +89,57 @@ export const OpenEmpty: Story = {
       return <Story />;
     },
   ],
+};
+
+/** 応答が届くまでの時間。引き出しが開ききってから届く長さにする。 */
+const LATE_ANSWER_MS = 1500;
+
+/** 遅れて返す。 */
+function answerLate(state: AddToCartState) {
+  mocked(addToCartAction).mockImplementation(
+    () => new Promise((resolve) => setTimeout(() => resolve(state), LATE_ANSWER_MS)),
+  );
+}
+
+/** 商品の画面のボタンを添える。押すと引き出しが開く。 */
+const withProduct: Story["decorators"] = [
+  (Story) => (
+    <AddToCartMemoryProvider>
+      <div className="space-y-2 p-4">
+        <p>{EARPHONE_LINE.name}</p>
+        <AddToCartButton
+          productId={EARPHONE_LINE.productId}
+          productName={EARPHONE_LINE.name}
+          stockQuantity={12}
+        />
+      </div>
+      <Story />
+    </AddToCartMemoryProvider>
+  ),
+];
+
+/** 商品のボタンを押し、引き出しの中に知らせが出るのを待つ。 */
+async function addAndWait(canvasElement: HTMLElement, title: string) {
+  await userEvent.click(within(canvasElement).getByRole("button", { name: /^カートに追加/ }));
+  const drawer = await screen.findByRole("dialog", { name: "カート" });
+  await within(drawer).findByText(title, {}, { timeout: LATE_ANSWER_MS * 4 });
+}
+
+/** 商品をカートに入れようとして引き出しが開き、その後で断られた状態。閉じると、理由はボタンの下に残る。 */
+export const OpenWithAddFailure: Story = {
+  decorators: withProduct,
+  beforeEach: () => answerLate(failedAddition("この商品は追加できません。")),
+  play: ({ canvasElement }) =>
+    addAndWait(canvasElement, `${EARPHONE_LINE.name} をカートに追加できませんでした`),
+};
+
+/** 引き出しが開いた後に応答が途切れ、入ったか分からない状態。確かめる明細が、同じ面のすぐ下に並ぶ。 */
+export const OpenWithAddUnknown: Story = {
+  decorators: withProduct,
+  beforeEach: () =>
+    answerLate(
+      withOpenSubmission(failedAddition(ADD_TO_CART_OPEN_MESSAGE), EARPHONE_LINE.productId),
+    ),
+  play: ({ canvasElement }) =>
+    addAndWait(canvasElement, `${EARPHONE_LINE.name} をカートに追加した結果を確認できませんでした`),
 };
