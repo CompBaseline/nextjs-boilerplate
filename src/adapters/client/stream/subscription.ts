@@ -202,10 +202,13 @@ function createSource(
   timeoutMs: number,
 ): StreamSource {
   const source = new EventSource(url);
-  const deadline = globalThis.setTimeout(() => {
+  const deadline = globalThis.setTimeout(onOpenTimeout, timeoutMs);
+
+  /** 接続が開くまでに期限を過ぎたら、接続を閉じてエラーを通知する。 */
+  function onOpenTimeout(): void {
     close();
     handlers.onError();
-  }, timeoutMs);
+  }
 
   /** 開くまでの待機を取り消し、接続を閉じる。 */
   function close(): void {
@@ -458,10 +461,13 @@ export function openStream<T>(options: OpenStreamOptions<T>): StreamSubscription
     if (state.isClosed) return;
 
     const controller = new AbortController();
-    const deadline = globalThis.setTimeout(() => {
+    const deadline = globalThis.setTimeout(onTicketTimeout, startTimeoutMs());
+
+    /** 発券の期限を過ぎたら、要求を打ち切ってタイムアウトを通知する。 */
+    function onTicketTimeout(): void {
       cancel();
       handle({ kind: "ticket-timed-out" });
-    }, startTimeoutMs());
+    }
 
     /** 発券の待機を終わらせ、要求を打ち切る。 */
     function cancel(): void {
