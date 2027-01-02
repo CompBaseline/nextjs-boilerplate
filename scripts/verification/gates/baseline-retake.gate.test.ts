@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -14,6 +15,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
+import { startsOnPullRequest } from "../../lib/workflow-cancellation";
 import { CHECKS, isJobId } from "../static-checks/outcomes";
 
 type Step = {
@@ -1103,21 +1105,36 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
   }
 
   it("画素を決める検査が落ちていれば待ち、名指ししていない検査では待たない", () => {
-    expect(decide([red("typecheck", 1), red("lint", 2), red("baseline-approval", 3)])).toEqual(
-      wait("lint, typecheck"),
-    );
+    const checks = [red("storybook-build", 1), red("static", 7), red("baseline-approval", 3)];
+
+    expect(decide(checks, { 7: { Lint: "failure" } })).toEqual(wait("static, storybook-build"));
     expect(decide([red("baseline-approval", 3)])).toEqual(GO);
+  });
+
+  it("名指しした検査は、どれも PR で起動する job にある", () => {
+    const workflows: readonly { readonly on: unknown; readonly jobs: object }[] = readdirSync(
+      ".github/workflows",
+    )
+      .filter((file) => file.endsWith(".yaml"))
+      .map((file) => parse(readFileSync(`.github/workflows/${file}`, "utf8")));
+    const names = workflows
+      .filter(({ on }) => startsOnPullRequest(on))
+      .flatMap(({ jobs }) => Object.keys(jobs));
+    const listed: readonly string[] = JSON.parse(gate?.env?.["DECIDES_PIXELS"] ?? "[]");
+
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed.filter((name) => !names.includes(name))).toEqual([]);
   });
 
   it.each(["timed_out", "cancelled", "action_required", "知らない結論"])(
     "%s も、通っていないものとして数える",
     (conclusion) => {
-      expect(decide([red("lint", 1, conclusion)])).toEqual(wait("lint"));
+      expect(decide([red("storybook-build", 1, conclusion)])).toEqual(wait("storybook-build"));
     },
   );
 
   it.each(["success", "skipped", "neutral"])("%s なら待たない", (conclusion) => {
-    expect(decide([red("lint", 1, conclusion)])).toEqual(GO);
+    expect(decide([red("storybook-build", 1, conclusion)])).toEqual(GO);
   });
 
   it("終わっていない検査は、終わるまで待ってから決める", () => {
@@ -1134,27 +1151,27 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
   it("期限までに終わらなければ、終わっていない検査を挙げて撮らない", () => {
     expect(
       judge(
-        { checks: [running("lint", 1), running("baseline-approval", 2)] },
+        { checks: [running("storybook-build", 1), running("baseline-approval", 2)] },
         { WAIT_SECONDS: "0" },
       ),
     ).toEqual({
       status: 0,
-      outputs: { deferred: "true", unfinished: "lint" },
+      outputs: { deferred: "true", unfinished: "storybook-build" },
       waits: 0,
     });
   });
 
   it("待ち始めた後に期限が来れば、そこで打ち切る", () => {
-    const checks = [running("lint", 1)];
+    const checks = [running("storybook-build", 1)];
 
     expect(
       judge({ checks, laterChecks: checks }, { WAIT_SECONDS: "2", PASSES: "2" }).outputs,
-    ).toEqual({ deferred: "true", unfinished: "lint" });
+    ).toEqual({ deferred: "true", unfinished: "storybook-build" });
   });
 
   it("落ちた検査があれば、終わっていない検査を待たずに撮らない", () => {
-    expect(judge({ checks: [running("storybook-build", 1), red("lint", 2)] })).toEqual({
-      ...wait("lint"),
+    expect(judge({ checks: [running("static", 1), red("storybook-build", 2)] })).toEqual({
+      ...wait("storybook-build"),
       waits: 0,
     });
   });
@@ -1171,30 +1188,30 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     { branch: "feature/other", repository: "owner/name" },
     { branch: "feature/head", repository: "someone/name" },
   ])("同じ commit でも、$repository の $branch の検査では決めない", (from) => {
-    const passed = { ...red("lint", 2, "success"), from };
+    const passed = { ...red("storybook-build", 2, "success"), from };
 
-    expect(decide([red("lint", 1), passed])).toEqual(wait("lint"));
-    expect(decide([{ ...red("lint", 1), from }])).toEqual(GO);
+    expect(decide([red("storybook-build", 1), passed])).toEqual(wait("storybook-build"));
+    expect(decide([{ ...red("storybook-build", 1), from }])).toEqual(GO);
   });
 
   it("始まった時刻や suite の番号が前後していても、番号が最大の検査を最新とする", () => {
-    const passed = { ...red("lint", 1, "success"), started_at: LATE, suite: 200 };
-    const failed = { ...red("lint", 2), started_at: EARLY, suite: 100 };
+    const passed = { ...red("storybook-build", 1, "success"), started_at: LATE, suite: 200 };
+    const failed = { ...red("storybook-build", 2), started_at: EARLY, suite: 100 };
 
-    expect(decide([failed, passed])).toEqual(wait("lint"));
+    expect(decide([failed, passed])).toEqual(wait("storybook-build"));
   });
 
   it.each(["in_progress", "queued"])("再実行が %s なら、前の結論を使わない", (state) => {
-    const checks = [running("lint", 2, state), red("lint", 1)];
+    const checks = [running("storybook-build", 2, state), red("storybook-build", 1)];
 
     expect(judge({ checks }, { WAIT_SECONDS: "0" }).outputs).toEqual({
       deferred: "true",
-      unfinished: "lint",
+      unfinished: "storybook-build",
     });
   });
 
   it("後の試行が通っていれば待たない", () => {
-    expect(decide([red("lint", 1), red("lint", 2, "success")])).toEqual(GO);
+    expect(decide([red("storybook-build", 1), red("storybook-build", 2, "success")])).toEqual(GO);
   });
 
   it.each([
@@ -1262,7 +1279,9 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     const all = { ...steps, [VERDICT]: "failure" };
 
     expect(decide([red("app-build", 7)], { 7: all })).toEqual(GO);
-    expect(decide([red("app-build", 7), red("lint", 1)], { 7: all })).toEqual(wait("lint"));
+    expect(decide([red("app-build", 7), red("storybook-build", 1)], { 7: all })).toEqual(
+      wait("storybook-build"),
+    );
   });
 
   it("job の step を読めなければ、撮り直さずに失敗する", () => {
@@ -1284,7 +1303,7 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
         {
           DEFERRED: "true",
           FAILED: "",
-          UNFINISHED: "lint",
+          UNFINISHED: "storybook-build",
           LABELLED: labelled,
           SHA: "",
           REASON: "",
@@ -1296,7 +1315,7 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
 
       expect(status).toBe(0);
       expect(comment).toContain("他のチェックが終わらないため");
-      expect(comment).toContain("撮り直していません: lint");
+      expect(comment).toContain("撮り直していません: storybook-build");
       expect(comment).toContain("比較を再実行すると");
       expect(comment.includes("ラベルは付けたままです")).toBe(kept);
       expect(env).toMatchObject({ UNFINISHED: `\${{ steps.gate.outputs.unfinished }}` });
@@ -1307,11 +1326,17 @@ describe("画素を決める検査が落ちているあいだ待つ step", () =>
     const { status, fileAt } = runStep(
       "outcome",
       {},
-      { DEFERRED: "true", FAILED: "lint, static", UNFINISHED: "", LABELLED: "true", SHA: "" },
+      {
+        DEFERRED: "true",
+        FAILED: "static, storybook-build",
+        UNFINISHED: "",
+        LABELLED: "true",
+        SHA: "",
+      },
     );
 
     expect(status).toBe(0);
-    expect(fileAt("comment.md")).toContain("撮り直していません: lint, static");
+    expect(fileAt("comment.md")).toContain("撮り直していません: static, storybook-build");
     expect(fileAt("comment.md")).toContain("ラベルは付けたままです");
   });
 

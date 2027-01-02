@@ -138,11 +138,10 @@ the named kernels with their full file lists.
 Save the gate output under `tmp/arch-check/` (gitignored) and pass its path, so no auditor reads it
 through a filter that drops rows ([0076](../../../docs/adr/0076-inspection-declaration-discipline.md)).
 
-- **PR's Lint result.** The `Lint` workflow ([`.github/workflows/lint.yaml`](../../../.github/workflows/lint.yaml))
-  runs `pnpm lint:ci` — biome, ESLint and `pnpm check:architecture` — and upserts its full log as a PR
-  comment carrying the marker `<!-- lint-result -->`. Use it only when that workflow's run on the PR's
+- **PR's Lint result.** The `Lint` step of `static` ([`.github/workflows/ci.yaml`](../../../.github/workflows/ci.yaml))
+  runs `pnpm lint:ci` — biome, ESLint and `pnpm check:architecture`. Use it only when that step's run on the PR's
   current head has finished, the head equals the local `HEAD`, and no in-scope file carries an
-  uncommitted or untracked change; otherwise the verdict belongs to another tree. The verdict is `緑` or `赤` from that run, and the saved file is the comment's body.
+  uncommitted or untracked change; otherwise the verdict belongs to another tree. The verdict is `緑` or `赤` from that run, and the saved file is that step's log.
 - **Narrowed local run.** `pnpm check:architecture` once, and `pnpm exec eslint` once over the in-scope
   files (the kernel directories under full scope). Record each exit code. The verdict is `緑` only when
   both exited 0.
