@@ -10,6 +10,8 @@ type Step = { id?: string; run?: string };
 const TEMPORARY = "/tmp/e2e-comment-";
 const COMMENT_LIMIT = 14_000;
 
+const suites: readonly string[] = parse(readFileSync(".github/workflows/e2e.yaml", "utf8")).jobs
+  .suites.strategy.matrix.suite;
 const steps: readonly Step[] = parse(readFileSync(".github/workflows/e2e-suite.yaml", "utf8")).jobs
   .run.steps;
 const run = steps.find((step) => step.id === "e2e")?.run ?? "";
@@ -140,7 +142,7 @@ describe("E2E のコメントの本文", { timeout: 30_000 }, () => {
     expect(body.match(/^## /gm)).toHaveLength(1);
   });
 
-  it.each(["visual-a11y", "submissions"])("%s の失敗を独立して報告する", (suite) => {
+  it.each(suites.filter((suite) => suite !== "journey"))("%s の失敗を独立して報告する", (suite) => {
     const result = commentOf({ [suite]: 1, journeys: 5 }, run, undefined, suite);
     expect(result.verdict).toBe("failure");
     expect(result.body).toContain(`## ${suite}\n`);
