@@ -26,6 +26,25 @@ const DENY = [
 ];
 const LITERALS = deriveLiterals(DENY);
 
+const quote = (line: string) => `'${line.replaceAll("'", "'\\''")}'`;
+
+const withoutHanded: GrammarReader = (...args) => {
+  const reading = readGrammar(...args);
+
+  return reading && { ...reading, handed: [] };
+};
+
+const linesRead = (commandLine: string) => {
+  const lines: string[] = [];
+  judge(commandLine, LITERALS, (line, ...rest) => {
+    lines.push(line);
+
+    return readGrammar(line, ...rest);
+  });
+
+  return lines;
+};
+
 describe("deriveLiterals", () => {
   // ----- 正常系 -----
   it("`Bash(...)` から `*` の手前までを綴りとして取り出す", () => {
@@ -898,6 +917,7 @@ describe("judge", () => {
       commands: [],
       plain: [],
       executed: [commandLine],
+      handed: [],
       withoutProse: undefined,
     });
 
@@ -1042,6 +1062,118 @@ describe("judge", () => {
     const commandLine = `cat > a.md <<'E'\nrm -rf dist\nE\n${next}`;
 
     expect(judge(commandLine, LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  // ----- 別のシェルへ渡したコマンド行 -----
+  describe.each([
+    ["-c", (line: string) => `bash -c ${quote(line)}`],
+    ["束ねた -c", (line: string) => `/bin/sh -ec ${quote(line)}`],
+    ["fish", (line: string) => `fish -c ${quote(line)}`],
+    ["ssh", (line: string) => `ssh a ${quote(line)}`],
+    ["eval", (line: string) => `eval ${quote(line)}`],
+    ["前置きの後ろ", (line: string) => `env A=1 bash -c ${quote(line)}`],
+    ["find", (line: string) => `find . -exec bash -c ${quote(line)} \\;`],
+    ["xargs", (line: string) => `ls | xargs bash -c ${quote(line)}`],
+    ["二重に渡す", (line: string) => `ssh a ${quote(`bash -c ${quote(line)}`)}`],
+  ])("A: 渡し方が%sのとき", (_way, hand) => {
+    const literals = deriveLiterals([...DENY, "Bash(git commit --amend *)"]);
+
+    it.each([
+      ['git push "--force"', "git push --force"],
+      ['git "push" --force', "git push --force"],
+      ['rm "-rf" a', "rm -rf"],
+      ['make "tag-patch"', "make tag-patch"],
+      ['/bin/rm "-rf" a', "rm -rf"],
+      ['git -C a push "--force"', "git push --force"],
+      ['ls && git push "--force"', "git push --force"],
+    ])("直接書いて止まる行は、渡しても同じ綴りで止まる（%#）", (line, source) => {
+      expect(judge(line, literals, readGrammar)).toBe(source);
+      expect(judge(hand(line), literals, readGrammar)).toBe(source);
+    });
+
+    it.each([
+      'git commit -m "git push --force"',
+      'git commit -m "--amend"',
+      'echo "rm -rf a"',
+      'rg "git push --force" a.md && echo "ok"',
+      'cd a && ls "b c"',
+    ])("直接書いて通る行は、渡しても通る（%#）", (line) => {
+      expect(judge(line, literals, readGrammar)).toBeUndefined();
+      expect(judge(hand(line), literals, readGrammar)).toBeUndefined();
+    });
+  });
+
+  it.each([
+    ["rm -rf a", "rm -rf"],
+    ["bash -c 'rm -rf a'", "rm -rf"],
+    ["ssh a 'ls; rm -rf b'", "rm -rf"],
+    ["su -c 'rm -rf a' b", "rm -rf"],
+    ["bash <<'E'\nrm -rf a\nE", "rm -rf"],
+    [`bash -c 'git push "--force"'; rm -rf a`, "rm -rf"],
+    ["export A=1 B='c d'; rm -rf a", "rm -rf"],
+    [`${"ssh a ".repeat(6)}rm -rf b`, UNDECIDABLE],
+  ])("B: 渡した行を読まなくても止まる行は、読んでも同じ綴りで止まる（%#）", (line, source) => {
+    expect(judge(line, LITERALS, withoutHanded)).toBe(source);
+    expect(judge(line, LITERALS, readGrammar)).toBe(source);
+  });
+
+  it("B: 代入を引数に取るコマンドを通す", () => {
+    expect(judge("export A=1 B='c d'; declare -a e=(f g)", LITERALS, readGrammar)).toBeUndefined();
+  });
+
+  it("D: シェルが読む本体の中で渡した行も捕まえる", () => {
+    expect(judge(`bash <<'E'\nssh a 'rm "-rf" b'\nE`, LITERALS, readGrammar)).toBe("rm -rf");
+  });
+
+  it("D: 何段渡しても、判定できないとせずに中身で判定する", () => {
+    const peeling: GrammarReader = (line) => ({
+      commands: [],
+      plain: [],
+      executed: [],
+      handed: line.startsWith("a ") ? [line.slice(2)] : [],
+      withoutProse: undefined,
+    });
+
+    expect(judge(`${"a ".repeat(9)}rm -rf b`, LITERALS, peeling)).toBe("rm -rf");
+    expect(judge(`${"a ".repeat(9)}ls`, LITERALS, peeling)).toBeUndefined();
+  });
+
+  it.each([
+    ["渡した行を読まなくても通る本文は、通す", "見本は rm -rf a", undefined],
+    ["渡した行を読まなくても止まる本文は、止めたままにする", "rm -rf a", "rm -rf"],
+  ])("E: 渡した行が文書を書くだけのとき、%s", (_kind, prose, expected) => {
+    const line = `cat <<"E"\n${prose}\nE`;
+
+    expect(judge(line, LITERALS, readGrammar)).toBeUndefined();
+    expect(judge(`bash -c '${line}'`, LITERALS, withoutHanded)).toBe(expected);
+    expect(judge(`bash -c '${line}'`, LITERALS, readGrammar)).toBe(expected);
+  });
+
+  it("E: 取り出した行でも、文書を書くだけの本体を抜いてから判定する", () => {
+    const document = "cat <<'E' | head\nrm -rf a\nE";
+    const handing =
+      (keepsProse: boolean): GrammarReader =>
+      (line, ...rest) => {
+        const reading = readGrammar(line, ...rest);
+        if (line === "ls") return reading && { ...reading, handed: [document] };
+
+        return reading && keepsProse ? { ...reading, withoutProse: undefined } : reading;
+      };
+
+    expect(judge("ls", LITERALS, handing(false))).toBeUndefined();
+    expect(judge("ls", LITERALS, handing(true))).toBe("rm -rf");
+  });
+
+  it.each([
+    ["何度渡しても、直接書いたときと同じ回数だけ", "bash -c 'echo a'; ssh b 'echo a'", 1],
+    ["渡す前の行で止まれば、1 度も", "rm -rf a; bash -c 'echo a'", 0],
+  ])("F: 渡した行を、%s読む", (_kind, commandLine, times) => {
+    const direct = linesRead("echo a");
+
+    expect(direct).toEqual(["echo a", "echo a"]);
+    expect(linesRead(commandLine).filter((line) => line === "echo a")).toHaveLength(
+      direct.length * times,
+    );
   });
 
   it("宣言が空なら、読み取りを呼ばずに通す", () => {
