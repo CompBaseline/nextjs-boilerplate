@@ -58,6 +58,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             api.deps.dev
             api.osv.dev
             ghcr.io

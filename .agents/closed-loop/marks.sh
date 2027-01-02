@@ -157,6 +157,9 @@ publish_held() {
 stamp_held() {
   stamp_file=$1
   stamped=$(date +%s) || return 1
+  if [ -n "${2:-}" ]; then
+    stamped="${stamped} $2"
+  fi
   if [ -s "${stamp_file}" ]; then
     earlier=$(cat "${stamp_file}") || return 1
     publish_held "${stamp_file}" "${earlier}" "${stamped}"
@@ -166,7 +169,11 @@ stamp_held() {
 }
 
 trap release_lock EXIT
-trap 'exit 0' INT TERM
+if [ "${1:-}" = --phase-target ]; then
+  trap 'exit 1' INT TERM
+else
+  trap 'exit 0' INT TERM
+fi
 
 usage() {
   cat <<'USAGE'
@@ -175,6 +182,10 @@ usage() {
   marks.sh --list     現在の窓の打刻を `<name> <epoch>` の行で出す
   marks.sh --window   現在の窓の id を出す（無ければ開く）
   marks.sh --names    書ける打刻の名前を出す
+  marks.sh --feedback-note
+                      現在の Codex の窓に標準入力の所見を保存する
+  marks.sh --phase-target <issue|pr> <番号> 以降の段階打刻に対象を付ける
+  marks.sh --phase-target none             以降の段階打刻の対象指定を外す
   marks.sh --worker-start              担当窓を開始し ID を出す
   marks.sh --worker-note <window-id>    担当窓の所見を標準入力から保存する
   marks.sh --worker-pr <window-id> <pr> 担当窓に PR 番号を記録する
@@ -358,7 +369,7 @@ unattributed() {
   fi
   (printf '打刻していません: %s (%s)\n' "${mark_name}" "${reason}" >&2) || :
   case "${mark_name}" in
-    --worker-*) exit 1 ;;
+    --worker-* | --feedback-note | --phase-target) exit 1 ;;
     *) exit 0 ;;
   esac
 }
@@ -390,20 +401,62 @@ read_window() {
   fi
 }
 
+save_feedback_note() {
+  CLOSED_LOOP_CODEX=1
+  select_direct_session --feedback-note
+  [ "${worker}" -eq 0 ] || unattributed --feedback-note worker-window
+  read_window || unattributed --feedback-note invalid-pointer
+  if [ -z "${current}" ] || is_window_closed "${current}"; then
+    unattributed --feedback-note no-open-window
+  fi
+  expected_window=${current}
+
+  input=$(umask 077; mktemp "${LOOP_DIR}/.feedback.XXXXXXXX") ||
+    unattributed --feedback-note write-failed
+  trap 'rm -f "${input}"; release_lock' EXIT
+  head -c 4097 >"${input}" || unattributed --feedback-note write-failed
+  [ -s "${input}" ] && [ "$(wc -c <"${input}")" -le 4096 ] ||
+    unattributed --feedback-note invalid-note-size
+
+  LOCK_ATTEMPTS=8
+  acquire_lock || unattributed --feedback-note lock-timeout
+  read_window || unattributed --feedback-note invalid-pointer
+  if [ "${current}" != "${expected_window}" ] || is_window_closed "${current}"; then
+    unattributed --feedback-note no-open-window
+  fi
+
+  note="${LOOP_DIR}/marks/${current}/feedbackNote"
+  draft="${LOCK_HELD}/next.${lock_owner}"
+  [ ! -L "${note}" ] && [ ! -d "${note}" ] ||
+    unattributed --feedback-note invalid-note-file
+  mv -f "${input}" "${draft}" || unattributed --feedback-note write-failed
+  mv -f "${draft}" "${note}" || unattributed --feedback-note write-failed
+}
+
 # 閉じた窓に届いた打刻は、次の窓を開いてそこへ入れる。`closedAt` と `openedAt` は例外。
 # 理由は [README](../README.md) を参照。
 prepare_direct() {
   operation=$1
   current=""
   select_direct_session "${operation}"
+  if [ "${operation}" = --phase-target ] && [ -z "${session_id}" ]; then
+    unattributed "${operation}" missing-session-id
+  fi
   if [ "${operation}" = --window ]; then
     read_window || exit 0
     [ -z "${current}" ] || return 0
   fi
   [ "${session_client}" != codex ] || LOCK_ATTEMPTS=8
-  mkdir -p "${LOOP_DIR}" || exit 0
+  if ! mkdir -p "${LOOP_DIR}"; then
+    [ "${operation}" != --phase-target ] || unattributed "${operation}" storage-unavailable
+    exit 0
+  fi
   acquire_lock || unattributed "${operation}" lock-timeout
   read_window || unattributed "${operation}" invalid-pointer
+  if [ "${operation}" = --phase-target ] && [ "${target:-}" = none ] &&
+    { [ -z "${current}" ] || is_window_closed "${current}"; }; then
+    exit 0
+  fi
   if [ -n "${current}" ]; then
     [ "${operation}" != --window ] && is_window_closed "${current}" || return 0
     [ "${operation}" != closedAt ] || exit 0
@@ -543,9 +596,36 @@ case "${1:-}" in
   --names)
     for known in ${KNOWN_MARKS}; do printf '%s\n' "${known}"; done
     ;;
+  --feedback-note)
+    [ "$#" -eq 1 ] || exit 2
+    save_feedback_note
+    ;;
   --window)
     prepare_direct "$1"
     printf '%s\n' "${current}"
+    ;;
+  --phase-target)
+    case "${2:-}:$#" in
+      none:2)
+        target=none
+        ;;
+      issue:3 | pr:3)
+        case "$3" in
+          ''|0*|*[!0-9]*) usage >&2; exit 2 ;;
+          *)
+            [ "${#3}" -le 10 ] || exit 2
+            target="$2:$3"
+            ;;
+        esac
+        ;;
+      *)
+        usage >&2
+        exit 2
+        ;;
+    esac
+    prepare_direct "$1"
+    [ -n "${session_id}" ] || exit 1
+    publish_held "${LOOP_DIR}/marks/${current}/phase-target" "${target}" || exit 1
     ;;
   --list)
     select_direct_session "$1"
@@ -557,7 +637,7 @@ case "${1:-}" in
       file="${dir}/${known}"
       [ -f "${file}" ] || continue
       while IFS= read -r epoch; do
-        [ -n "${epoch}" ] && printf '%s %s\n' "${known}" "${epoch}"
+        [ -n "${epoch}" ] && printf '%s %s\n' "${known}" "${epoch%% *}"
       done <"${file}"
     done
     ;;
@@ -575,7 +655,18 @@ case "${1:-}" in
   *)
     if is_known "$1"; then
       prepare_direct "$1"
-      stamp_held "${LOOP_DIR}/marks/${current}/$1" || unattributed "$1" stamp-failed
+      dir="${LOOP_DIR}/marks/${current}"
+      target=
+      case "$1" in
+        openedAt | closedAt) ;;
+        *)
+          if [ -f "${dir}/phase-target" ]; then
+            target=$(cat "${dir}/phase-target") || unattributed "$1" target-unreadable
+            [ "${target}" != none ] || target=
+          fi
+          ;;
+      esac
+      stamp_held "${dir}/$1" "${target}" || unattributed "$1" stamp-failed
     else
       printf '知らない打刻です: %s\n' "$1" >&2
       printf '書ける名前: %s\n' "${KNOWN_MARKS}" >&2

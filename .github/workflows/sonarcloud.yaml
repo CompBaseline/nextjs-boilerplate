@@ -97,6 +97,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             sonarcloud.io
             api.sonarcloud.io
             scanner.sonarcloud.io
@@ -192,6 +193,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             sonarcloud.io
             api.sonarcloud.io
             scanner.sonarcloud.io
@@ -367,6 +369,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             sonarcloud.io
             api.sonarcloud.io
             scanner.sonarcloud.io

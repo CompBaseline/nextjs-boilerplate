@@ -102,11 +102,14 @@ function versionsByParser(text: string): ReadonlyMap<string, string> {
   const versions = new Map<string, string>();
 
   for (const [key, value] of Object.entries(tools)) {
-    if (typeof value !== "string") {
-      throw new TypeError(`${key} の版が文字列ではありません（テーブル形式の宣言は読めません）`);
+    const version =
+      value !== null && typeof value === "object" && "version" in value ? value.version : value;
+
+    if (typeof version !== "string") {
+      throw new TypeError(`${key} の版が文字列ではありません`);
     }
 
-    versions.set(key, value);
+    versions.set(key, version);
   }
 
   return versions;

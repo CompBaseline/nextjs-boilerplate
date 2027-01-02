@@ -134,6 +134,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             cdn.playwright.dev
             playwright.download.prss.microsoft.com
             storage.googleapis.com
@@ -261,6 +262,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             cdn.playwright.dev
             playwright.download.prss.microsoft.com
             storage.googleapis.com
@@ -361,6 +363,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             cdn.playwright.dev
             playwright.download.prss.microsoft.com
             storage.googleapis.com

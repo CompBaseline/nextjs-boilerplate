@@ -39,10 +39,11 @@ describe("parseAudit", () => {
     expect(parseAudit(audit({ "1": raw() }))).toEqual([advisory()]);
   });
 
-  it("修正版なしの印を undefined へ落とす", () => {
-    expect(
-      parseAudit(audit({ "1": raw({ patched_versions: "<0.0.0" }) }))[0]?.patched,
-    ).toBeUndefined();
+  it("修正版が無い検出は、修正版を持たず、マージも止めない", () => {
+    const parsed = parseAudit(audit({ "1": raw({ patched_versions: null }) }));
+
+    expect(parsed).toEqual([advisory({ patched: undefined })]);
+    expect(parsed.filter((entry) => isBlocking(entry, NONE))).toEqual([]);
   });
 
   it("複数の finding の経路を 1 つに畳む", () => {
@@ -101,8 +102,8 @@ describe("parseAudit", () => {
     expect(() => parseAudit("not json")).toThrow();
   });
 
-  it("必須の欄を欠く検出を落とす", () => {
-    expect(() => parseAudit(audit({ "1": raw({ severity: undefined }) }))).toThrow();
+  it.each(["severity", "patched_versions"])("必須の欄 %s を欠く検出を落とす", (field) => {
+    expect(() => parseAudit(audit({ "1": raw({ [field]: undefined }) }))).toThrow(field);
   });
 });
 

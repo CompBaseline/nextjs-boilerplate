@@ -51,6 +51,18 @@ describe("readRegularFile", () => {
       expect.objectContaining({ code: "ENOENT" }),
     );
   });
+
+  it("サイズ上限のある読み取りでは上限超過とリンクを拒む", () => {
+    const root = temporary();
+    const file = path.join(root, "file");
+    const link = path.join(root, "link");
+    writeFileSync(file, "内容");
+    symlinkSync(file, link);
+
+    expect(readRegularFile(file, 6)).toBe("内容");
+    expect(() => readRegularFile(file, 5)).toThrow(RangeError);
+    expect(() => readRegularFile(link, 6)).toThrow();
+  });
 });
 
 describe("hasEntry", () => {

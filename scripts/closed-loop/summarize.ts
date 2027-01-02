@@ -104,7 +104,7 @@ export const FINDING_KINDS: readonly FindingKind[] = [
   "developer-experience",
 ];
 
-/** モデルが返した読解。 */
+/** モデルが返した読解または Codex が保存した所見。 */
 export type Summary = {
   readonly sections: Readonly<Record<string, string>>;
   readonly kinds: readonly FindingKind[];
@@ -382,11 +382,17 @@ function flatten(text: string): string {
  * 長い英数字の並びは、**空白を潰す前の本文どうし**で比べます。潰した後では、離れた語がつながって
  * 当たることがあります。
  *
+ * @typeParam CandidateText - 照合元の本文を持つ候補の型
  * @param text - 検査する節の本文
  * @param candidates - 渡した候補
+ * @param maxQuoteChars - 元の文が長いときに照合する連続文字数の上限
  * @returns 候補の逐語を含めば真
  */
-export function containsQuote(text: string, candidates: readonly Candidate[]): boolean {
+export function containsQuote<CandidateText extends Pick<Candidate, "text">>(
+  text: string,
+  candidates: readonly CandidateText[],
+  maxQuoteChars = QUOTE_RUN_CHARS,
+): boolean {
   const flat = flatten(text);
 
   return candidates.some((candidate) => {
@@ -395,14 +401,15 @@ export function containsQuote(text: string, candidates: readonly Candidate[]): b
     }
 
     const source = flatten(candidate.text);
-    const run = Math.min(source.length, QUOTE_RUN_CHARS);
+    const run = Math.min(source.length, maxQuoteChars);
 
     if (run < SHORT_QUOTE_CHARS) {
       return false;
     }
 
-    for (let i = 0; i + run <= source.length; i += 1) {
-      if (flat.includes(source.slice(i, i + run))) {
+    const [shorter, longer] = source.length <= flat.length ? [source, flat] : [flat, source];
+    for (let i = 0; i + run <= shorter.length; i += 1) {
+      if (longer.includes(shorter.slice(i, i + run))) {
         return true;
       }
     }
@@ -457,7 +464,8 @@ export function dropSecretSections(
  *
  * どれも「所見なし」ではありません。
  */
-export type ReadingGap = "読解済み" | "読解を省いた" | "モデルを呼べなかった" | "材料が無かった";
+export type ReadingGap =
+  "読解済み" | "読解を省いた" | "モデルを呼べなかった" | "材料が無かった" | "保存済みの所見";
 
 /**
  * 読解の状態を決める。

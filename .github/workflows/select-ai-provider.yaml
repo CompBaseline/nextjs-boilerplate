@@ -47,6 +47,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
 
       - name: Resolve the provider
         id: select

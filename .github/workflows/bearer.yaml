@@ -68,6 +68,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             api.cycode.com
 
       - name: Checkout

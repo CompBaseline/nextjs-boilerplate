@@ -71,16 +71,35 @@ describe("readPins", () => {
     ]);
   });
 
+  it("配布物を指定する pin から版と免除を読む", () => {
+    expect(
+      readPins(`[tools]
+# tools-cooldown-ignore: 2026-12-30 に外す。
+"github:rtk-ai/rtk" = { version = "1.4.0", matching_regex = '^rtk-oss-.*' }
+`),
+    ).toEqual([
+      {
+        key: "github:rtk-ai/rtk",
+        version: "1.4.0",
+        line: 3,
+        ignore: { condition: "2026-12-30 に外す。", line: 2 },
+      },
+    ]);
+  });
+
   // ----- 異常系 -----
   it("[tools] が無ければ落とす", () => {
     expect(() => readPins(`[settings]\npipx.uvx = true\n`)).toThrow("[tools] テーブルがありません");
   });
 
-  it("版が文字列でない pin は落とす", () => {
-    expect(() => readPins(`[tools]\n"aqua:a/b" = { version = "1.0.0" }\n`)).toThrow(
-      "aqua:a/b の版が文字列ではありません",
-    );
-  });
+  it.each(["{ version = 1 }", "{ matching = 'oss' }", '["1.0.0", "2.0.0"]'])(
+    "版を文字列で一つ指定していない pin %s は落とす",
+    (declaration) => {
+      expect(() => readPins(`[tools]\n"aqua:a/b" = ${declaration}\n`)).toThrow(
+        "aqua:a/b の版が文字列ではありません",
+      );
+    },
+  );
 
   it("見出しに行末コメントがあっても [tools] として読む", () => {
     expect(readPins(`[tools] # 固定する版\n"aqua:a/b" = "1.0.0"\n`)).toHaveLength(1);

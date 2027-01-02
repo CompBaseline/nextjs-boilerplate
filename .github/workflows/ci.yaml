@@ -194,8 +194,8 @@ jobs:
 
             pnpm install --frozen-lockfile --ignore-scripts || {
               code=1
-              echo "--- pnpm-lock.yaml does not describe package.json ---"
-              echo "Run 'pnpm install' locally and commit the updated lockfile."
+              echo "--- pnpm install --frozen-lockfile --ignore-scripts failed ---"
+              echo "Read the pnpm error above. If it says pnpm-lock.yaml is not up to date, run 'pnpm install' locally and commit the updated lockfile."
             }
 
             git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml || {

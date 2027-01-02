@@ -199,7 +199,10 @@ export function waitDominated(issues: readonly FeedbackIssue[]): readonly number
       }
 
       const opened = MARK_ORDER.indexOf("prOpenedAt");
-      const beforeOpening = issue.observation.phases.filter((phase) => {
+      const { phases, pr } = issue.observation;
+      const hasTargets = phases.some((phase) => phase.target !== undefined);
+      const beforeOpening = phases.filter((phase) => {
+        if (hasTargets && phase.target !== `pr:${pr}`) return false;
         const from = MARK_ORDER.indexOf(phase.from);
         const to = MARK_ORDER.indexOf(phase.to);
         return from >= 0 && from < to && to <= opened;
