@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { CI_WORKFLOW, type CiRun, readCiRuns, trustedRun } from "./runs";
+import { CI_WORKFLOW } from "../../lib/actions-runs";
+import { type CiRun, readCiRuns, trustedRun } from "./runs";
 
 const HEAD = "c".repeat(40);
 const ORIGIN = { base: "b".repeat(40), head: HEAD, headBranch: "feature/a", pull: 7 };
@@ -19,12 +20,6 @@ function ciRun(overrides: Partial<CiRun> = {}): CiRun {
     ...overrides,
   };
 }
-
-describe("CI_WORKFLOW", () => {
-  it("PR の検査を呼ぶ workflow を指す", () => {
-    expect(CI_WORKFLOW).toBe(".github/workflows/ci.yaml");
-  });
-});
 
 describe("readCiRuns", () => {
   const run = {

@@ -1,3 +1,4 @@
+import { ANSWERING_JOB } from "../delivery/inherit/checks.ts";
 import type { Run } from "./runs.ts";
 
 /** 別の必須チェックとして答えを出す workflow。 */
@@ -22,13 +23,51 @@ type NeededJob = {
  * `needs` で待った job のうち、通っていないものを挙げる。
  *
  * @remarks
- * 起動しなかった job は、差分がその検査に届かないと答えがあるときだけ通す。
+ * 起動しなかった job は、差分がその検査に届かないか、直前の commit から引き継ぐと答えがあるときだけ
+ * 通す。引き継いだ job は {@link findInheritedNeeds} が挙げ、呼ぶ側が確かめる。引き継ぐかを決める job
+ * 自身は、尋ねることが無ければ起動しない。
  *
  * @param source - `toJSON(needs)` の文字列
  * @returns 通っていない job の名前と結果
  * @throws 読めないとき、1 つも載っていないとき
  */
 export function findFailedNeeds(source: string): string[] {
+  const jobs = readNeeds(source);
+
+  return [...jobs]
+    .filter(
+      ([id, job]) =>
+        job?.result !== "success" &&
+        id !== ANSWERING_JOB &&
+        !isOutOfScope(id, job, jobs) &&
+        !isInherited(id, job, jobs),
+    )
+    .map(([id, job]) => `${id}（${String(job?.result)}）`);
+}
+
+/**
+ * `needs` で待った job のうち、直前の commit の結果を引き継いで起動しなかったものを挙げる。
+ *
+ * @param source - `toJSON(needs)` の文字列
+ * @returns job の id
+ * @throws 読めないとき、1 つも載っていないとき
+ */
+export function findInheritedNeeds(source: string): string[] {
+  const jobs = readNeeds(source);
+
+  return [...jobs]
+    .filter(([id, job]) => !isOutOfScope(id, job, jobs) && isInherited(id, job, jobs))
+    .map(([id]) => id);
+}
+
+/**
+ * `needs` を job ごとに読む。
+ *
+ * @param source - `toJSON(needs)` の文字列
+ * @returns job の id と記録
+ * @throws 読めないとき、1 つも載っていないとき
+ */
+function readNeeds(source: string): ReadonlyMap<string, NeededJob> {
   const needs: unknown = JSON.parse(source);
   if (typeof needs !== "object" || needs === null || Array.isArray(needs)) {
     throw new TypeError("needs が object として読めません");
@@ -36,11 +75,8 @@ export function findFailedNeeds(source: string): string[] {
 
   const jobs = Object.entries(needs as Readonly<Record<string, NeededJob>>);
   if (jobs.length === 0) throw new Error("needs に job が 1 つもありません");
-  const deciding = new Map(jobs).get(DECIDING_JOB);
 
-  return jobs
-    .filter(([id, job]) => job?.result !== "success" && !isOutOfScope(id, job, deciding))
-    .map(([id, job]) => `${id}（${String(job?.result)}）`);
+  return new Map(jobs);
 }
 
 /**
@@ -48,14 +84,34 @@ export function findFailedNeeds(source: string): string[] {
  *
  * @param id - job の id。答えの名前も同じ
  * @param job - 見る job
- * @param deciding - 答えを出した job
+ * @param jobs - `needs` の全部
  * @returns 起動せず、答えを出した job が通っていて、その答えが `false` なら true
  */
-function isOutOfScope(id: string, job: NeededJob, deciding: NeededJob | undefined): boolean {
+function isOutOfScope(id: string, job: NeededJob, jobs: ReadonlyMap<string, NeededJob>): boolean {
+  const deciding = jobs.get(DECIDING_JOB);
+
   return (
     job?.result === "skipped" &&
     deciding?.result === "success" &&
     deciding.outputs?.[id] === "false"
+  );
+}
+
+/**
+ * 直前の commit から引き継ぐという答えがあって、起動しなかった job か。
+ *
+ * @param id - job の id。答えの名前も同じ
+ * @param job - 見る job
+ * @param jobs - `needs` の全部
+ * @returns 起動せず、答えを出した job が通っていて、その答えが `inherit` なら true
+ */
+function isInherited(id: string, job: NeededJob, jobs: ReadonlyMap<string, NeededJob>): boolean {
+  const deciding = jobs.get(ANSWERING_JOB);
+
+  return (
+    job?.result === "skipped" &&
+    deciding?.result === "success" &&
+    deciding.outputs?.[id] === "inherit"
   );
 }
 

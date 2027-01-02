@@ -6,9 +6,10 @@
 import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-
 import { apiReader, PULL_REQUEST_FIELDS, readBehind, readRuns } from "../../lib/actions-runs.js";
 import { errorMessage } from "../../lib/error-message.js";
+import { confirmInheritance } from "../inherit/confirm.js";
+import { connect as connectInheritance } from "../inherit/github.js";
 import {
   gather,
   readCandidate,
@@ -78,6 +79,7 @@ async function main(): Promise<number> {
 function connect(repository: string): Source {
   const { graphql, json, pages } = apiReader(gh, repository);
   const root = `repos/${repository}`;
+  const inheritance = connectInheritance({ json, pages }, root);
 
   return {
     candidate: async (number) =>
@@ -94,6 +96,8 @@ function connect(repository: string): Source {
       readStatuses(await json([`${root}/commits/${sha}/status?per_page=100`])),
     scanSteps: async (runId, scan) =>
       readScanSteps(await pages(`${root}/actions/runs/${runId}/jobs?filter=latest`), scan),
+    jobs: async (runId, attempt) => (await inheritance.jobs(runId, attempt)).finished,
+    inheritable: async (subject) => (await confirmInheritance(inheritance, subject)).ids,
     unresolved: async (number) => {
       let total = 0;
       let after: string | null = null;

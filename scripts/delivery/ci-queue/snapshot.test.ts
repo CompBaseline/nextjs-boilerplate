@@ -1,12 +1,24 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MiscountedList, type PullRequest, type Run } from "../../lib/actions-runs";
 import type { HoldRecord } from "./record";
+import { LINGERING_JOBS } from "./runs";
 import { lingeringJobs, type Scope, snapshotReader } from "./snapshot";
 
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 const TEST = ".github/workflows/a11y.yaml";
 const LINT = ".github/workflows/lint.yaml";
+
+beforeEach(() => {
+  vi.spyOn(LINGERING_JOBS, "has").mockImplementation((workflow) => workflow === TEST);
+  vi.spyOn(LINGERING_JOBS, "get").mockImplementation((workflow) =>
+    workflow === TEST ? "report" : undefined,
+  );
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const pull = (over: Partial<PullRequest> = {}): PullRequest => ({
   number: 7,
@@ -59,7 +71,7 @@ const reader = (
 
     return found;
   });
-  const jobs = vi.fn(async () => [{ name: "a11y-comment", finished: false }]);
+  const jobs = vi.fn(async () => [{ name: "report", finished: false }]);
   const pullRequest = vi.fn(async () => pull());
   const read = snapshotReader(
     { runs: async () => [], unfinished: async () => [], run: readRun, jobs, pullRequest },
@@ -340,7 +352,7 @@ describe("lingeringJobs", () => {
   it("残る job だけの run と、残っている job の数を返す", async () => {
     const jobs = async () => [
       { name: "test-shard", finished: true },
-      { name: "a11y-comment", finished: false },
+      { name: "report", finished: false },
     ];
 
     expect(await lingeringJobs({ jobs }, [waiting])).toEqual(new Map([[1, 1]]));
@@ -349,7 +361,7 @@ describe("lingeringJobs", () => {
   it("ほかの job も終わっていない run は含めない", async () => {
     const jobs = async () => [
       { name: "test-shard", finished: false },
-      { name: "a11y-comment", finished: false },
+      { name: "report", finished: false },
     ];
 
     expect(await lingeringJobs({ jobs }, [waiting])).toEqual(new Map());

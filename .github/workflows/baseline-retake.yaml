@@ -326,8 +326,11 @@ jobs:
             fi
 
             # A comparison that did not start is listed under the name of the job that calls it.
-            job="$(jq -r --arg name "$name" '[.jobs[] | select(.name == "\($name) / \($name)"
-              or (.name == $name and .conclusion == "skipped"))][0]
+            job="$(jq -r --arg name "$name" '
+              .jobs as $jobs
+              | (if $name == "e2e" and any($jobs[]; .name | startswith("e2e / suites ("))
+                 then "e2e / suites (visual-a11y) / run" else "\($name) / \($name)" end) as $comparison
+              | [$jobs[] | select(.name == $comparison or (.name == $name and .conclusion == "skipped"))][0]
               | if . == null then "missing" else "\(.conclusion) \(.started_at) \(.completed_at // "-")" end' <<<"$jobs")"
 
             # `-` sorts before every time, so a job without an end time matches no report.

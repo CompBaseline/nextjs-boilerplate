@@ -1,6 +1,7 @@
 // 読む順と、答えの組み立て。
 import { errorMessage } from "../../lib/error-message.ts";
-import { COMPARISONS, type FinishedJob, type Verdict, verdictFor } from "./comparisons.ts";
+import type { FinishedJob } from "../../lib/finished-jobs.ts";
+import { COMPARISONS, type Verdict, verdictFor } from "./comparisons.ts";
 import { type Merge, originOf, type Push } from "./merge.ts";
 import { type CiRun, trustedRun } from "./runs.ts";
 

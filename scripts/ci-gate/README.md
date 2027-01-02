@@ -12,6 +12,8 @@ that `ci-gate` cannot answer: whether the measurements that `run-a11y` and `run-
 
 - **The jobs it waits for** (`needs`) — every one has to be `success`. A skipped job is red too, unless `static` passed and
   answered `false` under the name of that job. The answer means that the change cannot reach the check, and no answer leaves it red.
+  For a baseline retake, the gate also verifies a claimed [inherited result](../delivery/inherit/README.md) against the parent
+  and the PR's base SHA before accepting a skipped job.
 - **The other workflow runs** that a `pull_request` event started on the same head commit of the same pull request
 
 It reads the list again until nothing is unfinished and two readings in a row agree, because a run can be added while it

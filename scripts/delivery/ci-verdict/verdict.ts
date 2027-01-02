@@ -3,6 +3,7 @@ import {
   currentRuns,
   isSettling,
   isUnfinished,
+  REJUDGING_WORKFLOWS,
   type Run,
   type RunState,
   workflowName,
@@ -14,12 +15,6 @@ import {
   type Reading,
   type Scan,
 } from "./answers.js";
-
-/** どの run も初めから判断し直すので、飛ばされていない中でいちばん新しい run だけで決める workflow。 */
-export const REJUDGING_WORKFLOWS: ReadonlySet<string> = new Set([
-  ".github/workflows/baseline-approval.yaml",
-  ".github/workflows/label-gate.yaml",
-]);
 
 /**
  * PR で走査をして、code scanning へ報告を送る workflow。
@@ -105,7 +100,10 @@ export function pullRequestNumber(value: string): number {
  * @param now - いまの時刻（ミリ秒）
  * @returns 答え
  */
-export function verdictOf({ reading, later, unreported }: Evidence, now: number): Verdict {
+export function verdictOf(
+  { reading, later, unreported, judged, unconfirmed }: Evidence,
+  now: number,
+): Verdict {
   const { pull, runs, checks, statuses, unresolved } = reading;
 
   return {
@@ -120,6 +118,12 @@ export function verdictOf({ reading, later, unreported }: Evidence, now: number)
       ...unreported.map(
         (name) => `走査をしたのに、結果の検査が無いか、報告を送っていません: ${name}`,
       ),
+      ...(judged
+        ? []
+        : [
+            "CI が、いまの base に対して調べた結果ではありません。base を取り込むか commit を足して、CI を走らせ直してください",
+          ]),
+      ...unconfirmed.map((id) => `検査が走っておらず、走らなくてよいと確かめられません: ${id}`),
       ...(unresolved === 0 ? [] : [`未解決の会話があります: ${unresolved} 件`]),
       ...(JSON.stringify(reading) === JSON.stringify(later)
         ? []
