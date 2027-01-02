@@ -384,7 +384,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Neither step below is `continue-on-error`, for the reason `bearer.yaml` states: findings that
+      # Neither step below is `continue-on-error`, for the reason `code-scan.yaml` states: findings that
       # did not reach code scanning would look the same as no findings.
       - name: Download the SonarCloud report
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

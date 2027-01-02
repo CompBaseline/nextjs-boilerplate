@@ -139,10 +139,10 @@ pnpm check:ui --offline   # 整合性だけ（通信しない）
 
 GitHub API へは記録件数ぶんのリクエストを出すため、未認証の 60 req/hr では足りません。`gh` の認証を使うので、実行には `gh` が必要です。
 
-CI は [`shadcn-drift.yaml`](../../../.github/workflows/shadcn-drift.yaml) で 2 つに分けています。
+CI は 2 つに分けています。
 
-- **台帳の整合性** — `src/components/**` を触った pull request で実行します。通信せず、原因もレビュー中の変更にあるため、ここは落として構いません
-- **上流の追従確認** — 毎週月曜の定期実行と `workflow_dispatch` だけで動かし、pull request では動かしません。上流の drift はレビュー中の変更が原因ではなく、それで PR を落とすと作者が直せない理由で作業が止まるためです
+- **台帳の整合性** — [`ci.yaml`](../../../.github/workflows/ci.yaml) の `static` が、すべての pull request で実行します。通信せず、原因もレビュー中の変更にあるため、ここは落として構いません
+- **上流の追従確認** — [`shadcn-drift.yaml`](../../../.github/workflows/shadcn-drift.yaml) が、毎週月曜の定期実行と `workflow_dispatch` だけで動かし、pull request では動かしません。上流の drift はレビュー中の変更が原因ではなく、それで PR を落とすと作者が直せない理由で作業が止まるためです
 
 ## 上流の変更を取り込む
 
