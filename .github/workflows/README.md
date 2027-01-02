@@ -99,31 +99,41 @@ or filter it down to a character set that cannot form markup before passing it (
 | --- | --- | --- | --- |
 | CI | `ci.yaml` | `static` / `report` / `app-build` / `app-report` / `heavy-report` / `ci-gate`, and one job for each check it calls | `static` runs the light checks as steps of one job. Once the preparation has succeeded, a failed check does not stop the ones after it, and each reports its own verdict. `app-build` builds the app once, and checks the render modes, the bundle size against base and the startup on that output, each as a step with its own verdict. `report` and `app-report` start only when there is a result to post or an earlier red comment to settle, and check out the base. **The heavy checks start after `static` passes**: it calls `test.yaml`, `vrt.yaml`, `e2e.yaml`, `dast.yaml` and the other files that start with `workflow_call`, except the ones `static` answered the change cannot reach. `heavy-report` posts their results, because a file that receives a secret must not post. `ci-gate` gathers the results of the checks among the jobs above, not of the jobs that only post, and of the other workflows that ran on the same PR; what it does not look at is in [`scripts/ci-gate`](../../scripts/ci-gate/README.md) |
 | Label Gate | `label-gate.yaml` | `label-gate` | Keeps a measurement that `run-a11y` or `run-lighthouse` asked for from failing unnoticed: waits for it, and turns red when it failed. It does not stop someone with write access from avoiding a measurement. It starts on every push and every label, because a label can be applied after `ci-gate` has answered. In a private repository each start is billed as at least one minute ([`scripts/ci-gate`](../../scripts/ci-gate/README.md)) |
-| Lint | `lint.yaml` | `lint` | Checks the whole repository except Markdown with biome (full profile) (scope is `files.includes` in `biome.json`) |
-| Markdown Lint | `md-lint.yaml` | `md-lint` | Runs markdownlint + mermaid diagram syntax + Claude instruction checks and Claude/Codex definition parity (`skill-lint`) |
-| Typecheck | `typecheck.yaml` | `typecheck` | Checks types with `tsc --noEmit` |
 | Test | `test.yaml` | `test` | Runs Vitest for the application itself (`src` / `docs-viewer` / `tokens` / `mocks`) with a 100% coverage hard gate, and octocov reports coverage, diff, and run time to the PR |
 | Scripts Check | `scripts-check.yaml` | `scripts-check` | Runs Vitest for the helper scripts (`scripts/**`) at 100% coverage, and applies the export-to-describe 1:1 gate across the whole repository. A manual run can select one directory or one test file under `scripts/` without the full-suite coverage threshold. Leave both inputs empty to run the full suite |
-| Dead Code | `dead-code.yaml` | `dead-code` | Detects files / exports / dependencies unreachable from any entry point. `src/components/**` is declared as an entry point, being the surface consumers use, and unused items there are not questioned |
 | Storybook Build | `storybook-build.yaml` | `storybook-build` | Checks that `build-storybook` passes. Vitest imports stories directly so it does not reach addon or builder resolution, and the `vrt` build is "the stage before comparison", so its failure reads as something else. Kept separate from delivery (`deploy-docs`) |
 | Purge Verify | `purge-verify.yaml` | `purge-verify` | In a throwaway checkout, runs the preliminary setup step when present, purges the sample, and checks that formatting, checks, build, and test pass on the purged tree, and that nothing is missing or excess and no dangling references remain <!-- sample:line --> |
 | Strip Verify | `strip-verify.yaml` | `strip-verify` | In a throwaway checkout, strips the boilerplate-only text and checks that formatting, checks, build, and test pass on the stripped tree, and that not a single marker remains. **It includes itself among what is stripped** (`SELF_DESTRUCT_PATHS` in [`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts)). Stripping is not optional, so the creating side is left with nothing for it to verify. **It starts only on promotion PRs (base is `develop` / `staging` / `production`) and by `workflow_dispatch`**, and does not start on any other PR <!-- boilerplate-only:line --> |
-| Lockfile Drift | `lockfile-drift.yaml` | `lockfile-drift` | Checks that the lockfile matches `package.json` and that install does not rewrite tracked files |
-| Package Version | `package-version.yaml` | `package-version` | Checks that `version` in `package.json` matches the version the PR's base claims. The version has one source, the release branch name (= the next version counted from the tag), and stamping happens inside the procedure in which `make branch-*` cuts the branch. A PR whose base is not a release branch returns green as unchanged |
-| Tokens Drift | `tokens-drift.yaml` | `tokens-drift` | Checks that the hand-written token SSOT and the tracked generated CSS match |
-| Actions Lint | `actions-lint.yaml` | `actions-lint` | Checks the workflow definitions themselves with actionlint (`run:` shells via shellcheck), composite action `run:` shells with `make actions-shellcheck`, tracked `*.sh` with `make shellcheck`, secret leakage into jobs that post PR comments with `make actions-comment-secret-lint`, mise pin consistency with `make actions-mise-pin-lint`, reconciliation of declared and actual required status checks with `make actions-required-check-lint`, and static analysis of the definitions themselves with `make actions-zizmor` |
-| Actions Pin | `actions-pin.yaml` | `actions-pin` | Checks that `uses:` is SHA-pinned exactly as in `.github/actions-pin.toml` |
-| Images Pin | `images-pin.yaml` | `images-pin` | Checks that container image references are digest-pinned exactly as in `docker/images-pin.toml` |
 | Accessibility | `a11y.yaml` | `a11y` / `a11y-comment` | Runs axe on every story. It rides the same digest-pinned container as the captures, so no extra runner is added ([0050](../../docs/adr/0050-test-verification-methods.md)'s decision to check every story by riding the visual regression run). **Being a real browser, it reaches color contrast** — component tests' `vitest-axe` runs in jsdom and therefore disables contrast. It checks only the one theme that is captured, so violations that appear only in the other theme are not reached ([`vrt/README.md`](../../vrt/README.md)). The job is separated from VRT because if a11y failures entered the retake set, retaking would not fix them while the baseline images alone became approved. The skip decision has 3 layers — **it does not run at all on an ordinary PR** ("Deferred Checks" above), even with a reason to run it skips if the diff does not reach a story, and even if it reaches one it omits axe when the inputs that decide the picture are the same as the last time they passed ([`vrt/README.md`](../../vrt/README.md)). When it fails outside a PR, an issue is opened per branch |
 | After Merge | `after-merge.yaml` | `decide`, and one job for each check it calls | On a push to a protected branch, decides whether E2E and the story comparison have to run again, and calls the ones that do. Each is left out only when the pull request is confirmed to have compared the same tree and passed; when that cannot be confirmed, the check runs ([`scripts/delivery/after-merge/README.md`](../../scripts/delivery/after-merge/README.md)) |
 | E2E | `e2e.yaml` / `e2e-suite.yaml` | `e2e` | Runs three suites in parallel on separate runners. `journey` checks user flows and browser errors in Chromium, Firefox and WebKit, then checks maintenance mode and indexable metadata in separate app starts. `visual-a11y` compares screen images at every viewport band and checks screen accessibility. `submissions` checks outcomes after lost responses and concurrent writes against a stateful test receiver. The browsers run in the pinned Playwright container. The `e2e` job collects the results and `heavy-report` posts them on the PR. Relevant PRs, After Merge and the daily schedule use the same suites. See [E2E coverage](../../e2e/README.md#what-it-checks). |
 | Baseline Approval | `baseline-approval.yaml` | `baseline-approval` | Requires the `baseline-approve` label on PRs where baseline images move. It checks not only whether the label is present but that it was applied to the images the PR points at now (an old approval is not carried over to a new set), and removing the label withdraws the approval. PR review approval is not used because what is approved is the baseline images, not the whole PR ([`vrt/README.md`](../../vrt/README.md)) |
 | VisualRegressionTest | `vrt.yaml` | `vrt-shard` / `vrt` | Builds Storybook and compares every story with baseline images in a digest-pinned Playwright container. Reports stories with differences to the PR as a table, and outputs images as an artifact (`vrt-diff`). A full run also checks that baseline images and capture targets correspond 1:1. The skip decision has 2 layers — if the PR's diff does not reach pictures `ci.yaml` does not start it, and even if it does, `make vrt` checks the hash of the inputs that decide the picture against the value at the time the baseline images were captured, and omits the comparison if they match ([`vrt/README.md`](../../vrt/README.md)). `vrt` composes the comment and `heavy-report` posts it. If the baseline store is private, `vrt-shard` holds the App's secret, and a job holding a secret must not compose comment bodies. **Capture is split across 4 machines by `vrt-shard`** — cost is proportional to the number of stories, while the 4 cores of one machine are already filled by `playwright.config.ts`, so the only lever to shorten wall time is the number of machines. **The verdict is the aggregating `vrt`, not the matrix side** — the matrix reports one by one, as in `vrt-shard (1)`, and none of those speaks for every story |
-| Deferred Checks | `deferred-checks.yaml` | `deferred-checks` | Recommends `run-a11y` and `run-lighthouse` for diffs whose structure calls for them. If no check matches, the line-count threshold in [`volume.ts`](../../scripts/verification/deferred-checks/volume.ts) controls the fallback. It omits labels already applied and Lighthouse when the diff already makes it run. The recommendation is advisory. |
 
 After the walk-through, `e2e` also runs a start connected to a receiver that counts completions (`make e2e-submissions`), reusing the same build. <!-- sample:line -->
 
 **Here `ci-gate` and `label-gate` read nothing and pass at once**; the reading form takes effect when boilerplate-only material is stripped. <!-- boilerplate-only:line -->
+
+### The light checks share one job
+
+They are the steps of `static` in `ci.yaml`, because they share a setup and a trigger. Each reports its own verdict, and `make` or `pnpm` runs the same check locally.
+
+| Check | Contents |
+| --- | --- |
+| `tokens-drift` | Checks that the hand-written token SSOT and the tracked generated CSS match |
+| `package-version` | Checks that `version` in `package.json` matches the version the PR's base claims. The version has one source, the release branch name (= the next version counted from the tag), and stamping happens inside the procedure in which `make branch-*` cuts the branch. A PR whose base is not a release branch returns green as unchanged |
+| `component-classes` | Detects undefined classes that Tailwind does not output |
+| `shadcn-manifest` | Detects divergence between the import ledger and the actual files |
+| `actions-pin` | Checks that `uses:` is SHA-pinned exactly as in `.github/actions-pin.toml` |
+| `images-pin` | Checks that container image references are digest-pinned exactly as in `docker/images-pin.toml` |
+| `lockfile-drift` | Checks that the lockfile matches `package.json` and that install does not rewrite tracked files |
+| `deferred-checks` | Recommends `run-a11y` and `run-lighthouse` for diffs whose structure calls for them. If no check matches, the line-count threshold in [`volume.ts`](../../scripts/verification/deferred-checks/volume.ts) controls the fallback. It omits labels already applied and Lighthouse when the diff already makes it run. The recommendation is advisory. |
+| `md-lint` | Runs markdownlint + mermaid diagram syntax + Claude instruction checks and Claude/Codex definition parity (`skill-lint`) |
+| `dead-code` | Detects files / exports / dependencies unreachable from any entry point. `src/components/**` is declared as an entry point, being the surface consumers use, and unused items there are not questioned |
+| `actions-lint` | Checks the workflow definitions themselves with actionlint (`run:` shells via shellcheck), composite action `run:` shells with `make actions-shellcheck`, tracked `*.sh` with `make shellcheck`, secret leakage into jobs that post PR comments with `make actions-comment-secret-lint`, mise pin consistency with `make actions-mise-pin-lint`, reconciliation of declared and actual required status checks with `make actions-required-check-lint`, and static analysis of the definitions themselves with `make actions-zizmor` |
+| `typecheck` | Checks types with `tsc --noEmit` |
+| `lint` | Checks the whole repository except Markdown with biome (full profile) (scope is `files.includes` in `biome.json`) |
+| `gen-drift` | Checks that generating again from the committed contract changes nothing under `src/adapters/gen` and `mocks`, and that the contract is the one the artifacts were generated from |
 
 ### Do not write a machine count into parallelism
 
@@ -145,10 +155,8 @@ if the weekly run were stopped, the narrowing would no longer hold. None of them
 | Workflow | File | Job name | Contents |
 | --- | --- | --- | --- |
 | Dependency and Secrets | `dependency-and-secrets.yaml` | `dependency-and-secrets` / `dependency-and-secrets-report` | Runs the short checks over secrets and dependencies one after another in one job (below). Each check has its own verdict, and the rest run even when one fails |
-| SAST | `sast.yaml` | `sast` | Looks at the code we wrote with opengrep. **It keeps a baseline of 0**, so a detection fails it. Accepted findings are placed in the source as `// nosemgrep:` with a reason. **Rules are not pulled from the registry**; it reads `opengrep/opengrep-rules` at a pinned commit ("Do not pull SAST rules from a registry" below) |
+| Code Scan | `code-scan.yaml` | `code-scan` / `code-scan-report` | Runs opengrep, Bearer and DevSkim over the code we wrote, one after another in one job (below). Each has its own verdict, and the rest run even when one fails |
 | CodeQL Scan | `codeql.yaml` | `codeql` | Answers the same question with GitHub's analysis. Stopping the merge on a high detection is a code scanning setting; this job fails only when the analysis itself did not run |
-| Bearer Scan | `bearer.yaml` | `bearer` | Looks at the points where values leave the process, together with the classification of those values. **Does not fail** (below) |
-| DevSkim Scan | `devskim.yaml` | `devskim` | Regex checks with no language front end. Reads **files that checks building a syntax tree do not open**. **Does not fail** (below) |
 | OpenSSF Scorecard | `scorecard.yaml` | `scorecard` | Measures the repository's own settings. Does not run on PRs |
 | SonarQube Cloud Scan | `sonarcloud.yaml` | `preflight` / `sonarcloud` / `sonarcloud-report` | **The only check that needs an external account.** Without `SONAR_TOKEN` it does not run and tells the PR "not configured" while staying green. Whether to remove it is chosen in one step of setup |
 | DAST | `dast.yaml` | `dast` | **The only one that reads responses.** Starts the app, fires HTTP at it with OWASP ZAP, and looks at the delivered surface. Known gaps are held by the list in `.github/zap/rules.tsv`, and **findings not on the list turn it red** |
@@ -168,6 +176,18 @@ They share a setup and a trigger, so one runner carries them all. The checks tha
 
 Posting to the PR is done by `dependency-and-secrets-report`. The job that runs the checks holds only read permissions, and this job starts only when there is a result to post. The posting job **checks out the base** — `./.github/actions/**` runs from the checked-out tree, so taking the PR's tree would run the PR's code with write permission.
 
+### The three scans share one job
+
+They share a setup and a trigger as well. DevSkim comes first because it reads the whole tree, and the later steps add files to it.
+
+| Scan | Contents |
+| --- | --- |
+| `sast` | Looks at the code we wrote with opengrep. **It keeps a baseline of 0**, so a detection fails it. Accepted findings are placed in the source as `// nosemgrep:` with a reason. **Rules are not pulled from the registry**; it reads `opengrep/opengrep-rules` at a pinned commit ("Do not pull SAST rules from a registry" below) |
+| `bearer` | Looks at the points where values leave the process, together with the classification of those values. **Does not fail** (below) |
+| `devskim` | Regex checks with no language front end. Reads **files that checks building a syntax tree do not open**. **Does not fail** (below) |
+
+Sending to code scanning and posting to the PR are done by `code-scan-report`, for the same reason as `dependency-and-secrets-report`: the job that scans holds only read permissions, and this job starts only when there is something to send and runs no code from the PR. **A report that was not written or did not arrive fails the job, for all three.**
+
 ### Known gaps in the delivered surface are kept as a list
 
 `dast` is a gate from day one. **But a permanently red required check stops every PR, including the PRs that shrink that list.** A wall needs a passable form to work as a wall.
@@ -184,14 +204,14 @@ Each line has its reversal condition written on it. A line whose condition is me
 
 | Wiring | Jobs / checks | What turns it red |
 | --- | --- | --- |
-| Gate | `sast` / `dast` | The job's exit code |
-| Gate | `secret-scan` / `dependency-audit` / `dependency-gate` / `osv-gate` | The check's verdict. The job fails if any one of them fails |
+| Gate | `dast` | The job's exit code |
+| Gate | `sast` / `secret-scan` / `dependency-audit` / `dependency-gate` / `osv-gate` | The check's verdict. The job fails if any one of them fails |
 | Gate | `dependency-review` | The check's verdict. The job fails if it fails |
 | Report only | `dependency-scan` / `osv-scan` | Nothing turns it red (fails only when the scanner did not run) |
 | Sent to code scanning | `bearer` / `devskim` | GitHub's check on **alerts newly introduced by the diff** |
 | Sent to code scanning | `codeql` / `sonarcloud` | Same as above |
 
-**"Does not fail" applies only to findings; if the mechanism breaks, it fails.** For `bearer` / `devskim` / `scorecard` the report is the entire output, so a scan that did not run, SARIF that was not written, or an upload that did not arrive would all be the same green as a clean result. `sonarcloud` fails too when its findings do not reach code scanning, because a passing quality gate does not mean there are no findings. In a private repository that cannot use code scanning, the upload fails every time, so these checks stay red. **A gate that does not check cannot be told apart from "no violations"** ("Do not use `paths:` filters" below).
+**"Does not fail" applies only to findings; if the mechanism breaks, it fails.** For `bearer` / `devskim` / `scorecard` the report is the entire output, so a scan that did not run, SARIF that was not written, or an upload that did not arrive would all be the same green as a clean result. `sast` fails too when its report does not reach code scanning, because the list of alerts would stop following the tree. `sonarcloud` fails too when its findings do not reach code scanning, because a passing quality gate does not mean there are no findings. In a private repository that cannot use code scanning, the upload fails every time, so these checks stay red. **A gate that does not check cannot be told apart from "no violations"** ("Do not use `paths:` filters" below).
 
 The third is wiring that separates "does not fail" from "does not show": the job returns green, but alerts the diff introduced turn the PR red.
 
@@ -219,10 +239,9 @@ Checks targeting the design system components (`src/components/**`). Like the ot
 
 | Workflow | File | Job name | Contents |
 | --- | --- | --- | --- |
-| Component Classes | `component-classes.yaml` | `component-classes` | Detects undefined classes that Tailwind does not output |
-| shadcn Drift | `shadcn-drift.yaml` | `shadcn-manifest` / `upstream` | Detects divergence between the import ledger and the actual files (`shadcn-manifest`), and upstream updates (`upstream`) |
+| shadcn Drift | `shadcn-drift.yaml` | `upstream` | Detects upstream updates |
 
-`upstream` goes out to the network, so it is skipped on PRs (`if:`) and runs only on the weekly schedule. **Not registered** —
+`upstream` goes out to the network, so it does not start on PRs and runs only on the weekly schedule. **Not registered** —
 because it would stop work for a reason the PR author cannot fix: upstream moved.
 
 ## Workflow List (Event-Driven)
@@ -273,7 +292,7 @@ On a PR that edits this workflow itself, only `build` runs as a self-check (`dep
 
 **Only jobs that keep reporting their name on every PR may be registered.** Registering a context that is not reported blocks the PR forever ("Do not use `paths:` filters" below). `deploy-docs`'s `docs-build` is narrowed by `paths:` to changes to itself, so it is not registered.
 
-This condition is checked mechanically by `make actions-required-check-lint` (run by the `actions-lint` job). When it fails is owned by `.makefiles/README.md` ([`.makefiles/README.md`](../../.makefiles/README.md)).
+This condition is checked mechanically by `make actions-required-check-lint` (run by the `actions-lint` check of `static`). When it fails is owned by `.makefiles/README.md` ([`.makefiles/README.md`](../../.makefiles/README.md)).
 
 Jobs that skip their steps via `diff-scope` may be registered, because neither the job name nor the context report changes; only whether the steps inside run changes ("Do not use `paths:` filters" below). **The checks that `ci.yaml` calls may not**: their context is named after both jobs (`vrt / vrt`), and it is not reported when the call does not start. `ci-gate` answers for them.
 
@@ -334,9 +353,9 @@ CI is the authority for every check but one. [lefthook](../../.lefthook.yaml) ho
 
 ## Common Skeleton
 
-Every workflow keeps the following. Deviating requires amending the ADR. The reference implementation of the step layout is `lint.yaml`, which also carries comments on what each step is for.
+Every workflow keeps the following. Deviating requires amending the ADR. The reference implementation of the step layout is `dependency-and-secrets.yaml`, which also carries comments on what each step is for.
 
-- **SHA pins for actions** — `uses: owner/repo@<40hex> # <tag>`. Moving tags are forbidden. **The SSOT for the version is the tag in the trailing comment**, and the tag → SHA mapping is held by [`../actions-pin.toml`](../actions-pin.toml). Resolve with `make actions-pin-resolve`, apply with `make actions-pin-apply`, check with `make actions-pin-check` (run by the `actions-pin` job and the pre-push hook; details in [`.makefiles/README.md`](../../.makefiles/README.md))
+- **SHA pins for actions** — `uses: owner/repo@<40hex> # <tag>`. Moving tags are forbidden. **The SSOT for the version is the tag in the trailing comment**, and the tag → SHA mapping is held by [`../actions-pin.toml`](../actions-pin.toml). Resolve with `make actions-pin-resolve`, apply with `make actions-pin-apply`, check with `make actions-pin-check` (run by the `actions-pin` check of `static` and the pre-push hook; details in [`.makefiles/README.md`](../../.makefiles/README.md))
 - **Minimal permissions** — top level is `contents: read`. Only jobs that write PR comments add `pull-requests: write`
 - **concurrency** — `${{ github.workflow }}-${{ github.ref }}` / `cancel-in-progress: true`. Consecutive pushes to the same PR do not pile up old runs. A file that another workflow calls writes its own name instead of `github.workflow`, which is the name of the caller there, and a group shared with the caller cancels it. The daily runs of `e2e.yaml` and `vrt-guard.yaml` have a group of their own, so a run after a merge and the daily run do not cancel each other. **Delivery is the only exception to cancelling**: the group is a shared resource name (`pages`) with `cancel-in-progress: false` ([0072](../../docs/adr/0072-ci-configuration.md)). There is not one destination per ref but only one, and cutting a deploy in flight would serve a partially transferred artifact on the live site. A workflow that a label can start cancels the run in progress only for the label that asks for it; any other label waits for that run, so it neither discards a measurement nor replaces its result with one that checked nothing. **Tipping it to `false` to pile up protected-branch checks is also forbidden** — results for an old tree would be reported after, and overtake, results for a newer tree. Not reading a cancelled run as a failure is the responsibility of the condition expression (`!cancelled()`)
 - **bullfrog** — the first step of every job, before checkout, **blocks** outbound traffic (`block`) and removes sudo (`enable-sudo: false`). The SSOT for allowed destinations, allowed IPs, and the jobs that keep sudo is the single [`../egress.yaml`](../egress.yaml); `make egress-apply` applies it and `make egress-check` fails on drift (same shape as `actions-pin`; why it cannot be moved into a composite action is in [0072](../../docs/adr/0072-ci-configuration.md)). **The basis for adding a destination is measurement** — measured from the run's job summary and debug log (procedure: [`../egress.yaml`](../egress.yaml)) — and anything whose record is incomplete stays at `audit` in the declaration. **A job keeps sudo only when its steps cannot run without it** — a Docker run that mounts a host path or shares a host namespace is the usual case — and the exception carries that evidence in the declaration
@@ -365,11 +384,11 @@ What is passed is a list of "**what cannot affect me**", not a list of what does
 | job | Excluded scope |
 | --- | --- |
 | The `bundle-budget` step of `app-build` | Documentation and AI agent configuration + what never reaches a route's download (stories / tests) |
-| `vrt` / `a11y` / `e2e` / `lighthouse` / `deferred-checks` / `test` / `app-build` / `dead-code` | Documentation and AI agent configuration only |
+| `vrt` / `a11y` / `e2e` / `lighthouse` / `test` / `app-build`, and the `deferred-checks` and `dead-code` steps of `static` | Documentation and AI agent configuration only |
 | `storybook-build` | Same as above + what the Storybook bundle never imports |
-| `gen-drift` | Same as above + what neither the generator nor the formatting pass after it can turn into a change in the generated directories |
-| `sast` / `devskim` | Documentation and AI agent configuration (+ `public/` for SAST) |
-| `bearer` | Same as above + what is outside `src` (the catalog / baseline images / the generated documentation site) |
+| The `gen-drift` step of `static` | Same as above + what neither the generator nor the formatting pass after it can turn into a change in the generated directories |
+| The `sast` and `devskim` steps of `code-scan` | Documentation and AI agent configuration (+ `public/` for SAST) |
+| The `bearer` step of `code-scan` | Same as above + what is outside `src` (the catalog / baseline images / the generated documentation site) |
 | `dast` | Same as above + what does not appear in delivered responses (stories / tests / CSS / tokens) |
 
 ### Only dependency scanners write the "can affect" side

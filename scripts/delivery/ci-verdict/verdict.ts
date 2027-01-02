@@ -28,9 +28,9 @@ import {
  */
 export const SCANS: readonly Scan[] = [
   {
-    workflow: ".github/workflows/bearer.yaml",
-    scan: { job: "bearer", name: "Require the SARIF to exist" },
-    report: { job: "bearer", name: "Upload the SARIF to code scanning" },
+    workflow: ".github/workflows/code-scan.yaml",
+    scan: { job: "code-scan", name: "Require the SARIF to exist (Bearer)" },
+    report: { job: "code-scan-report", name: "Upload the SARIF to code scanning (Bearer)" },
     check: "Bearer",
   },
   {
@@ -40,15 +40,15 @@ export const SCANS: readonly Scan[] = [
     check: "CodeQL",
   },
   {
-    workflow: ".github/workflows/devskim.yaml",
-    scan: { job: "devskim", name: "Require the SARIF to exist" },
-    report: { job: "devskim", name: "Upload the SARIF to code scanning" },
+    workflow: ".github/workflows/code-scan.yaml",
+    scan: { job: "code-scan", name: "Require the DevSkim SARIF to exist" },
+    report: { job: "code-scan-report", name: "Upload the DevSkim SARIF to code scanning" },
     check: "devskim",
   },
   {
-    workflow: ".github/workflows/sast.yaml",
-    scan: { job: "sast", name: "Run the SAST gate" },
-    report: { job: "sast", name: "Upload the SARIF to code scanning" },
+    workflow: ".github/workflows/code-scan.yaml",
+    scan: { job: "code-scan", name: "Run the SAST gate" },
+    report: { job: "code-scan-report", name: "Upload the opengrep SARIF to code scanning" },
     check: "Opengrep",
   },
   {

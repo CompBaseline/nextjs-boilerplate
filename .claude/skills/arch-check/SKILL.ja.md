@@ -121,11 +121,10 @@ auditor を立てない。それらに関わる行は、それらが import す�
 ゲートの出力は `tmp/arch-check/`（追跡外）へ保存してそのパスを渡す。行を落とすフィルター越しに auditor が
 読むことが無いようにするためである（[0076](../../../docs/adr/0076-inspection-declaration-discipline.ja.md)）。
 
-- **PR の Lint の結果。** `Lint` workflow（[`.github/workflows/lint.yaml`](../../../.github/workflows/lint.yaml)）
-  は `pnpm lint:ci` —— biome・ESLint・`pnpm check:architecture` —— を回し、ログ全体を
-  `<!-- lint-result -->` の印を持つ PR コメントとして上書きする。使ってよいのは、PR の現在の head に
-  対するその workflow の実行が終わっていて、head が手元の `HEAD` と同じで、in-scope のファイルに未コミット・
-  未追跡の変更が無いときだけである。そうでなければその判定は別の木のものである。判定はその実行の `緑` / `赤`、保存するファイルはコメントの本文。
+- **PR の Lint の結果。** `static` の `Lint` の step（[`.github/workflows/ci.yaml`](../../../.github/workflows/ci.yaml)）
+  は `pnpm lint:ci` —— biome・ESLint・`pnpm check:architecture` —— を回す。使ってよいのは、PR の現在の head に
+  対するその step の実行が終わっていて、head が手元の `HEAD` と同じで、in-scope のファイルに未コミット・
+  未追跡の変更が無いときだけである。そうでなければその判定は別の木のものである。判定はその実行の `緑` / `赤`、保存するファイルはその step のログ。
 - **範囲を絞った手元の実行。** `pnpm check:architecture` を 1 回、`pnpm exec eslint` を in-scope の
   ファイル（full スコープならカーネルのディレクトリ）に対して 1 回。それぞれの終了コードを記録する。
   判定が `緑` になるのは両方が 0 で終えたときだけ。

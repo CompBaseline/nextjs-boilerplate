@@ -41,7 +41,11 @@ jobs:
       pull-requests: read
     outputs:
       needed: ${{ steps.need.outputs.needed }}
+      # The attempt is in the name, so a re-run neither fails to hand its own report over nor leaves the
+      # posting job the one of the attempt before.
+      report: static-report-${{ github.run_attempt }}
       status: ${{ job.status }}
+      nudge: ${{ steps.deferred-checks.outputs.comment }}
       # Whether the diff can reach a heavy check. Named after the job it answers for, because
       # `scripts/ci-gate` lets a job that did not start pass only on a `false` under its own name.
       test: ${{ steps.heavy-scope.outputs.relevant }}
@@ -220,6 +224,7 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         shell: bash
         env:
+          # `GITHUB_REF_NAME` is `<number>/merge` here. It names no version, and the check would skip.
           PACKAGE_VERSION_REF: ${{ github.base_ref }}
         run: make version-stamp-check 2>&1 | tee "${LOGS}/package-version.log"
 
@@ -247,8 +252,8 @@ jobs:
         shell: bash
         run: make images-pin-check 2>&1 | tee "${LOGS}/images-pin.log"
 
-      # The three steps for the deferred checks are advice, so none of them fails the job.
-      # `deferred-checks.yaml` posts what they say.
+      # The three steps for the deferred checks are advice, so none of them fails the job. `report`
+      # posts what they say: which of the checks that wait for a later run this diff has earned.
       - name: Decide whether the deferred checks are still deferred
         id: deferred-checks-cadence
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
@@ -278,14 +283,26 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          # The same number as in `deferred-checks.yaml`, which says what it is for.
+          # The changed-line count past which the comment appears when the structure of the diff names
+          # no label. There is no theoretical basis for 400, and crossing it costs only a comment. If it
+          # nags, raise it; if things land unchecked, lower it.
           ALERT_AT: "400"
         run: >-
           pnpm exec tsx scripts/verification/deferred-checks nudge
           "origin/${BASE_REF}" "${ALERT_AT}" "${LOGS}/deferred-checks.md"
           2>&1 | tee "${LOGS}/deferred-checks.log"
 
-      # Which check is for what is written in `actions-lint.yaml`.
+      # The definitions of the automation itself. Each target covers what the others cannot see:
+      #
+      # - `actionlint` calls shellcheck for every `run:`, and skips it in silence when it is not
+      #   installed. It rejects a composite action, whose shell `actions-shellcheck` reads.
+      # - `actions-comment-secret-lint` keeps a secret out of a job that posts a comment. The runner
+      #   masks its log, not a file that a step wrote.
+      # - `actions-mise-pin-lint` compares the three places that declare the version of mise.
+      # - `actions-required-check-lint` finds a required name that no pull request would report.
+      # - `actions-zizmor` reads the expressions inside `${{ }}`.
+      # - `shellcheck` takes the tracked `*.sh`, which neither the tests nor the coverage reach.
+      # - `egress-check` compares the allowed hosts of each job with `.github/egress.yaml`.
       - name: Actions lint
         id: actions-lint
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
@@ -317,6 +334,8 @@ jobs:
         shell: bash
         run: pnpm lint:md 2>&1 | tee "${LOGS}/md-lint.log"
 
+      # `scripts/**` and `.github/**` are not listed: knip reads the former as internal code, and
+      # finds in the latter which binaries are used.
       - name: Decide whether the diff can reach what knip reads
         id: dead-code-scope
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
@@ -349,6 +368,8 @@ jobs:
         shell: bash
         run: pnpm lint:ci 2>&1 | tee "${LOGS}/lint.log"
 
+      # Tests are not listed: `mocks/` holds handwritten ones, and the formatting after the
+      # generation rewrites them inside the directory this check compares.
       - name: Decide whether the diff can reach the generated artifacts
         id: gen-drift-scope
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
@@ -370,6 +391,7 @@ jobs:
             tokens/*
             *.css
 
+      # `git status`, because `git diff` does not show a file that a new schema adds.
       - name: Gen drift
         id: gen-drift
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.gen-drift-scope.outputs.relevant == 'true' }}
@@ -426,16 +448,24 @@ jobs:
       # `report` turns red when this is missing, so a failed transfer stays out of the verdict.
       - name: Hand the report to the posting job
         continue-on-error: true
-        if: ${{ !cancelled() && steps.need.outputs.needed != '' && steps.need.outputs.needed != '[]' }}
+        if: >-
+          ${{
+            !cancelled()
+            && steps.need.outputs.needed != ''
+            && (steps.need.outputs.needed != '[]' || steps.deferred-checks.outputs.comment == 'true')
+          }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: static-report
-          path: ${{ env.LOGS }}/report.md
-          retention-days: 1
+          name: static-report-${{ github.run_attempt }}
+          path: |
+            ${{ env.LOGS }}/report.md
+            ${{ env.LOGS }}/deferred-checks.md
+          # A re-run of a failed job reads this again, and GitHub allows one for 30 days.
+          retention-days: 30
           if-no-files-found: error
 
-  # Posts the result of `static`, and starts only when there is something to post or an earlier
-  # red comment to settle. It holds the write permission, so it runs no code of the pull request:
+  # Posts the result of `static` and the advice about the deferred checks, and starts only when there
+  # is something to post or an earlier red comment to settle. It holds the write permission, so it runs no code of the pull request:
   # it checks out the base, installs nothing, and reads the report as text.
   report:
     needs: static
@@ -444,7 +474,7 @@ jobs:
       ${{
         !cancelled()
         && needs.static.outputs.needed != ''
-        && needs.static.outputs.needed != '[]'
+        && (needs.static.outputs.needed != '[]' || needs.static.outputs.nudge == 'true')
         && github.event.pull_request.head.repo.full_name == github.repository
         && github.event.pull_request.user.login != 'dependabot[bot]'
       }}
@@ -486,7 +516,7 @@ jobs:
       - name: Take the report
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: static-report
+          name: ${{ needs.static.outputs.report }}
           path: ${{ runner.temp }}/static-report
 
       # A run that is no longer the newest would overwrite the comment with an old result.
@@ -507,7 +537,7 @@ jobs:
           fi
 
       - name: Comment the result on PR
-        if: steps.head.outputs.current == 'true'
+        if: steps.head.outputs.current == 'true' && needs.static.outputs.needed != '[]'
         uses: ./.github/actions/upsert-pr-comment
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -517,6 +547,43 @@ jobs:
             ${{ needs.static.outputs.status == 'success' && '## ✅ Static checks: PASS' || '## ❌ Static checks: FAIL' }}
           body-file: ${{ runner.temp }}/static-report/report.md
           details-summary: "static checks log"
+
+      # Posted when the result above could not be: neither says anything about the other.
+      - name: Comment the advice about the deferred checks on PR
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' && needs.static.outputs.nudge == 'true' }}
+        uses: ./.github/actions/upsert-pr-comment
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          marker: "<!-- deferred-checks-nudge -->"
+          title: "## 🔎 先送りにしている検査の案内"
+          body-file: ${{ runner.temp }}/static-report/deferred-checks.md
+
+      # The action above posts nothing for a missing body and stays green, and the artifact is handed
+      # over when only one of the two was written. The verdict of `static` is not touched.
+      - name: Require every body that was asked for
+        id: bodies
+        if: ${{ !cancelled() && steps.head.outputs.current == 'true' }}
+        shell: bash
+        env:
+          BODIES: ${{ runner.temp }}/static-report
+          RESULT: ${{ needs.static.outputs.needed != '[]' }}
+          NUDGE: ${{ needs.static.outputs.nudge == 'true' }}
+        run: |
+          missing=0
+
+          # demand <asked for> <file>
+          demand() {
+            local asked="$1" file="$2"
+
+            if [ "${asked}" = true ] && [ ! -f "${BODIES}/${file}" ]; then
+              echo "::error::投稿する本文がありません: ${file}"
+              missing=1
+            fi
+          }
+
+          demand "${RESULT}" report.md
+          demand "${NUDGE}" deferred-checks.md
+          exit "${missing}"
 
   # A commit that only moves the pointer to the baseline images changes nothing the checks below read,
   # so each takes the result of the parent commit when it really ran and passed there. Everything that
@@ -625,6 +692,9 @@ jobs:
       pull-requests: read
     outputs:
       needed: ${{ steps.need.outputs.needed }}
+      # The attempt is in the name, so a re-run neither fails to hand its own report over nor leaves the
+      # posting job the one of the attempt before.
+      report: app-build-report-${{ github.run_attempt }}
       status: ${{ job.status }}
 
     env:
@@ -869,9 +939,10 @@ jobs:
         if: ${{ !cancelled() && steps.need.outputs.needed != '' && steps.need.outputs.needed != '[]' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: app-build-report
+          name: app-build-report-${{ github.run_attempt }}
           path: ${{ env.LOGS }}/report.md
-          retention-days: 1
+          # A re-run of a failed job reads this again, and GitHub allows one for 30 days.
+          retention-days: 30
           if-no-files-found: error
 
   # Posts the result of `app-build`, under the same rules as `report`.
@@ -923,7 +994,7 @@ jobs:
       - name: Take the report
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: app-build-report
+          name: ${{ needs.app-build.outputs.report }}
           path: ${{ runner.temp }}/app-build-report
 
       # A run that is no longer the newest would overwrite the comment with an old result.

@@ -43,6 +43,9 @@ const STEPS = SCANS.flatMap(({ workflow, scan, report }) => [
   { workflow, ...report },
 ]);
 
+/** 走査をする workflow。1 つが複数の走査を持つことがある。 */
+const SCANNING = new Set(SCANS.map(({ workflow }) => workflow));
+
 const definitions = new Map(
   listWorkflowFiles(ROOT).map((file) => {
     const doc = parseWorkflowDocument(file, readFileSync(join(ROOT, file), "utf8"));
@@ -84,7 +87,21 @@ describe("ci-verdict が前提にする workflow", () => {
       .map(({ file }) => file);
 
     expect(reporting.length).toBeGreaterThan(0);
-    expect(SCANS.map(({ workflow }) => workflow).sort()).toEqual(reporting.sort());
+    expect([...SCANNING].sort()).toEqual(reporting.sort());
+  });
+
+  it("code scanning へ報告を送る step の全部が、走査の一覧にある", () => {
+    const sending = [...SCANNING].flatMap((workflow) =>
+      jobsIn(workflow).flatMap(({ id, steps }) =>
+        steps
+          .filter(({ uses }) => REPORTING.test(uses ?? ""))
+          .map(({ name }) => `${workflow} ${id} ${name}`),
+      ),
+    );
+
+    expect(
+      SCANS.map(({ workflow, report }) => `${workflow} ${report.job} ${report.name}`).sort(),
+    ).toEqual(sending.sort());
   });
 
   it.each(STEPS)("$workflow の「$name」が、一覧に書いた job に 1 つだけある", (step) => {
@@ -120,7 +137,7 @@ describe("ci-verdict が前提にする workflow", () => {
     expect(marks?.[0]?.["continue-on-error"]).toBeUndefined();
   });
 
-  it.each(SCANS)("$workflow は、PR の種類や path で起動を絞っていない", ({ workflow }) => {
+  it.each([...SCANNING])("%s は、PR の種類や path で起動を絞っていない", (workflow) => {
     const { on } = workflows.find(({ file }) => file === workflow) ?? {};
 
     expect(on).toHaveProperty("pull_request", null);
@@ -140,11 +157,19 @@ describe("ci-verdict が前提にする workflow", () => {
   it.each(SCANS)("$check の走査と報告は、run の job から、したか飛ばしたかを読める", (scan) => {
     const page = (conclusion: string) => {
       const names = [...new Set([scan.scan.job, scan.report.job])];
-      const steps = [scan.scan, scan.report].map(({ name }) => ({ name, conclusion }));
+      const stepsOf = (job: string) =>
+        [scan.scan, scan.report]
+          .filter((step) => step.job === job)
+          .map(({ name }) => ({ name, conclusion }));
 
       return {
         total_count: names.length,
-        jobs: names.map((name, index) => ({ id: index + 1, name, conclusion, steps })),
+        jobs: names.map((name, index) => ({
+          id: index + 1,
+          name,
+          conclusion,
+          steps: stepsOf(name),
+        })),
       };
     };
 
