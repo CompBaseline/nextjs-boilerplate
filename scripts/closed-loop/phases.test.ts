@@ -18,6 +18,33 @@ function windowOf(marks: Record<string, readonly number[]>): WindowMarks {
 }
 
 describe("toPhases", () => {
+  it("異なる対象の打刻と未帰属の打刻を区間としてつながない", () => {
+    const phases = toPhases({
+      id: "w1-test",
+      marks: { openedAt: [100], implStartedAt: [110, 130], commitAt: [120, 150], closedAt: [180] },
+      phaseTargets: {
+        "issue:21": { implStartedAt: [110], commitAt: [150] },
+        "pr:42": { implStartedAt: [130], commitAt: [120] },
+      },
+    });
+    expect(phases).toEqual([
+      {
+        target: "issue:21",
+        name: "implStartedAt → commitAt",
+        from: "implStartedAt",
+        to: "commitAt",
+        seconds: 40,
+      },
+      {
+        target: "pr:42",
+        name: "implStartedAt → commitAt",
+        from: "implStartedAt",
+        to: "commitAt",
+        seconds: -10,
+      },
+    ]);
+  });
+
   // ----- 正常系 -----
   it("隣り合う打刻のあいだを区間にする", () => {
     const phases = toPhases(windowOf({ openedAt: [100], implStartedAt: [160], closedAt: [400] }));
@@ -78,6 +105,50 @@ describe("toPhases", () => {
 });
 
 describe("toAnomalies", () => {
+  it("同じ対象で観測された段の間からだけ欠けた段を報告する", () => {
+    expect(
+      toAnomalies({
+        id: "w1-test",
+        marks: {
+          openedAt: [100],
+          implStartedAt: [120],
+          commitAt: [130],
+          prOpenedAt: [160],
+          closedAt: [180],
+        },
+        phaseTargets: {
+          "issue:21": { implStartedAt: [120], prOpenedAt: [160] },
+          "pr:42": { commitAt: [130] },
+        },
+      }),
+    ).toEqual([{ kind: "段が飛んでいる", detail: "issue:21 の 刻まれていない: commitAt" }]);
+  });
+
+  it("対象を越えた見かけの逆転を無視し、同じ対象内の逆転を記録する", () => {
+    const window = {
+      id: "w1-test",
+      marks: { openedAt: [100], commitAt: [160], reviewStartedAt: [110], closedAt: [190] },
+      phaseTargets: {
+        "issue:21": { commitAt: [160], reviewStartedAt: [150] },
+        "pr:42": { reviewStartedAt: [110] },
+      },
+    };
+    const reversal = {
+      kind: "順序が逆",
+      detail: "issue:21 の reviewStartedAt が commitAt より早い（10 秒）",
+    };
+    expect(toAnomalies(window)).toEqual([reversal]);
+    expect(
+      toAnomalies({
+        ...window,
+        marks: { openedAt: [100], commitAt: [160], reviewStartedAt: [110] },
+      }),
+    ).toEqual([
+      { kind: "窓が開いたまま", detail: "closedAt がない。集計の対象は閉じた窓だけ" },
+      reversal,
+    ]);
+  });
+
   // ----- 正常系 -----
   it("順序どおりに閉じた窓は所見を出さない", () => {
     expect(

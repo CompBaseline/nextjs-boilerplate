@@ -8,6 +8,7 @@
 export type WindowMarks = {
   readonly id: string;
   readonly marks: Readonly<Record<string, readonly number[]>>;
+  readonly phaseTargets?: Readonly<Record<string, WindowMarks["marks"]>>;
 };
 
 /** 段の区間。`from` から `to` までの実測。 */
@@ -16,6 +17,7 @@ export type Phase = {
   readonly from: string;
   readonly to: string;
   readonly seconds: number;
+  readonly target?: string;
 };
 
 /** 窓についての所見。どれも打刻だけから決まる。 */
@@ -121,6 +123,19 @@ function phaseOrder(window: WindowMarks): readonly string[] {
  * どの段でそれだけ掛かったのかは言えないので、区間の名前が `from → to` を持ちます。
  */
 export function toPhases(window: WindowMarks): readonly Phase[] {
+  if (window.phaseTargets === undefined) return phasesForTarget(window);
+
+  return Object.entries(window.phaseTargets).flatMap(([target, marks]) =>
+    phasesForTarget({ id: window.id, marks }).map((phase) => ({ ...phase, target })),
+  );
+}
+
+/**
+ * 同じ対象に帰属する打刻から段の区間を求める。
+ * @param window - 1 つの対象に絞った打刻。旧形式の窓には窓全体の打刻を渡す
+ * @returns 同じ対象の隣り合う段の区間
+ */
+function phasesForTarget(window: WindowMarks): readonly Phase[] {
   const present = phaseOrder(window).flatMap((name) => {
     const at = markAt(window, name);
 
@@ -158,20 +173,38 @@ export function toPhases(window: WindowMarks): readonly Phase[] {
  */
 export function toAnomalies(window: WindowMarks): readonly Anomaly[] {
   const found: Anomaly[] = [];
-  const order = phaseOrder(window);
-  const stamped = order.filter((name) => markAt(window, name) !== null);
-
-  // 窓の開閉そのものは段の境界ではない。それしか無い窓は「飛ばした」のではなく、
-  // 何も起きなかった窓である。両者を同じ所見にすると、後者が段の数ぶんの雑音を出す。
-  const crossed = stamped.filter((name) => name !== "openedAt" && name !== "closedAt");
-
-  if (crossed.length === 0) {
+  if (!isSubstantive(window)) {
     found.push({ kind: "打刻が開始だけ", detail: "窓は開いたが、どの段の境界も越えていない" });
   }
-
   if (markAt(window, "closedAt") === null) {
     found.push({ kind: "窓が開いたまま", detail: "closedAt がない。集計の対象は閉じた窓だけ" });
   }
+
+  const targeted = window.phaseTargets;
+  if (targeted === undefined) return [...found, ...phaseAnomalies(window)];
+
+  for (const [target, marks] of Object.entries(targeted)) {
+    found.push(
+      ...phaseAnomalies({ id: window.id, marks }).map((anomaly) => ({
+        ...anomaly,
+        detail: target + " の " + anomaly.detail,
+      })),
+    );
+  }
+  return found;
+}
+
+/**
+ * 同じ対象で観測した段の順序逆転と途中の欠落を調べる。
+ * @param window - 対象内の打刻。旧形式では窓全体の打刻
+ * @returns 打刻した段どうしの所見
+ */
+function phaseAnomalies(window: WindowMarks): readonly Anomaly[] {
+  const found: Anomaly[] = [];
+  const order = phaseOrder(window);
+  const crossed = order.filter(
+    (name) => name !== "openedAt" && name !== "closedAt" && markAt(window, name) !== null,
+  );
 
   let previous: { name: string; at: number } | null = null;
 
