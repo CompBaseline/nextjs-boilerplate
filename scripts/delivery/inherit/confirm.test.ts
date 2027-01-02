@@ -263,6 +263,15 @@ describe("confirmInheritance", () => {
     ).toEqual([]);
   });
 
+  it("base が記録されていても合成コミットの記録が無ければ引き継がない", async () => {
+    const withoutMerge = [
+      { name: "static", state: "passed" as const, steps: [baseMark(TIP)] },
+      ...RAN.slice(1),
+    ];
+
+    expect(await inherited({ jobs: async () => jobs(withoutMerge) })).toEqual([]);
+  });
+
   it("親の合成コミットに外部検査の失敗があれば、引き継ぎを証明できない", async () => {
     await expect(
       inherited({

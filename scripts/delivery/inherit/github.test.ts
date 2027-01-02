@@ -95,6 +95,19 @@ describe("connect", () => {
       ],
       [],
     ],
+    [
+      "結果を処理できていない走査",
+      [
+        {
+          id: 1,
+          status: "completed",
+          conclusion: "neutral",
+          app: { slug: "github-advanced-security" },
+          output: { annotations_count: 0 },
+        },
+      ],
+      [],
+    ],
   ])("%sがあれば実行一覧を断る", async (_, checkRuns, statuses) => {
     const source = connect(
       {
@@ -111,6 +124,31 @@ describe("connect", () => {
     );
 
     await expect(source.runs(PARENT)).rejects.toThrow("外部検査や commit status が揃っていません");
+  });
+
+  it("飛ばされた走査に指摘が無く、commit status が緑なら外部検査を通す", async () => {
+    const source = connect(
+      {
+        json: async () => ({ total_count: 1, statuses: [{ state: "success" }] }),
+        pages: async () => [
+          {
+            total_count: 1,
+            check_runs: [
+              {
+                id: 1,
+                status: "completed",
+                conclusion: "skipped",
+                app: { slug: "github-advanced-security" },
+                output: { annotations_count: 0 },
+              },
+            ],
+          },
+        ],
+      },
+      "repos/o/r",
+    );
+
+    await expect(source.verifyExternal(PARENT)).resolves.toBeUndefined();
   });
 
   it("実行一覧の総数が合っていても、対応する実行が無い check suite があれば断る", async () => {

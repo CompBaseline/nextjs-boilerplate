@@ -79,7 +79,7 @@ async function refuteInheritance(
     return { passed: false, reason: "引き継いだ検査の base を確認できません" };
   }
   const api = apiReader(
-    ([, path = ""]) => untilRead(() => readPage(path, (body) => body, session)),
+    ([, path]) => untilRead(() => readPage(String(path), (body) => body, session)),
     "",
   );
   const { ids, reason } = await confirmInheritance(connect(api, ""), {

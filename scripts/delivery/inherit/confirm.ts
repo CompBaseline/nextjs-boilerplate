@@ -119,7 +119,7 @@ function problemIn({ finished, states }: RunJobs, base: string): string | undefi
     return "直前の commit の CI が、いまの base と合わせた木を調べたと確かめられません";
   }
   const isRed = states.some(({ name, state }) => {
-    const [caller = ""] = name.split(" / ");
+    const caller = name.replace(/ \/ .*/s, "");
 
     return !REPEATED_JOBS.has(caller) && !isClean(state);
   });
