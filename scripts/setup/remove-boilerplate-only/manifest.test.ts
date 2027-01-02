@@ -147,7 +147,7 @@ describe("SELF_DESTRUCT_PATHS", () => {
 
       for (const relativePath of scanTargets()) {
         for (const [, area] of (readUtf8File(path.join(ROOT_DIR, relativePath)) ?? "").matchAll(
-          /scripts\/([a-z0-9][a-z0-9-]*)/g,
+          /scripts\/((?:(?:development|verification|delivery|maintenance)\/)?[a-z0-9][a-z0-9-]*)/g,
         )) {
           const key = `scripts/${area}`;
 

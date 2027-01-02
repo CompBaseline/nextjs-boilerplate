@@ -89,7 +89,7 @@ When you deliberately take a version inside the window, declare it in the commen
 - **The reversal condition includes the date the window closes, as `YYYY-MM-DD`.** An exemption is needed only while the pin is inside the window,
   and the day it closes is the day of withdrawal. An exemption with no date, or one that expires before the window closes, is a violation
 - An exemption left on a pin that has satisfied the window is a violation. Its reversal condition has been met, so remove it
-- An exemption also appears in the suppression inventory ([`suppression-expiry`](../suppression-expiry/)) under the name `<key>@<version>`,
+- An exemption also appears in the suppression inventory ([`suppression-expiry`](../maintenance/suppression-expiry/)) under the name `<key>@<version>`,
   and fails weekly once past its deadline
 
 This format carries the same three items as the other suppressions (target, reason, removal condition), and it lives in one place next to the

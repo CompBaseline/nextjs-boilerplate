@@ -41,7 +41,7 @@ E2E_PARTNER_PORT ?= 3102
 # BFF を別 origin から呼ばせる相手として、起動時に宣言する origin (HTTP_ALLOWED_ORIGINS)。
 # コンテナから見た上のサーバである。ブラウザの中で文書を偽装する手は採らない —— Chromium は
 # 偽装した文書を公開ネットワーク由来と扱い、ホスト (プライベート IP) への fetch を Private Network
-# Access で止める (scripts/e2e/partner-origin.ts)。宣言と spec が同じ綴りを読むよう、コンテナへも渡す。
+# Access で止める (scripts/verification/e2e/partner-origin.ts)。宣言と spec が同じ綴りを読むよう、コンテナへも渡す。
 E2E_ALLOWED_ORIGIN ?= http://host.docker.internal:$(E2E_PARTNER_PORT)
 
 # 生成物をホストの所有者で書き出すために渡す。compose 側の既定 (1000) は Linux の初回
@@ -209,7 +209,7 @@ e2e-run: e2e-build
 	fi; \
 	APP_ENV=$(E2E_APP_ENV) HTTP_ALLOWED_ORIGINS=$(E2E_ALLOWED_ORIGIN) $(E2E_APP_ENV_EXTRA) ./node_modules/.bin/next start --hostname "$$hostname" --port $(E2E_PORT) > tmp/e2e/server.log 2>&1 & \
 	server_pid=$$!; \
-	node --import tsx scripts/e2e/index.ts serve-partner "$$hostname" $(E2E_PARTNER_PORT) > tmp/e2e/partner.log 2>&1 & \
+	node --import tsx scripts/verification/e2e/index.ts serve-partner "$$hostname" $(E2E_PARTNER_PORT) > tmp/e2e/partner.log 2>&1 & \
 	partner_pid=$$!; \
 	booted=0; \
 	for _ in $$(seq 1 $(E2E_BOOT_TIMEOUT)); do \
@@ -231,7 +231,7 @@ e2e-run: e2e-build
 		echo "❌ アプリが $(E2E_BOOT_TIMEOUT) 秒で応答を返しませんでした。"; exit 1; \
 	fi; \
 	if [ "$$BASELINE_RETAKE" = "1" ] && [ -z "$$E2E_ONLY$$E2E_ARGS" ]; then \
-		pnpm exec tsx scripts/e2e clear-screens; \
+		pnpm exec tsx scripts/verification/e2e clear-screens; \
 	fi; \
 	if [ -n "$$interrupted" ]; then exit $$interrupted; fi; \
 	$(E2E_COMMAND)

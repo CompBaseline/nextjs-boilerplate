@@ -11,7 +11,7 @@ import { ErrorKind } from "@/errors/error-kind";
  *
  * 呼び出し側に値を綴りのまま書かせるのは、この宣言を検査が読むためです
  * （`project-rules/no-user-scoped-in-cached-module`）。綴りを定数へ寄せると検査が黙って外れるので、
- * `scripts/scope-spelling.gate.test.ts` が綴りのままであることを見張ります。
+ * `scripts/development/gates/scope-spelling.gate.test.ts` が綴りのままであることを見張ります。
  */
 export type DataScope = "public" | "user-scoped";
 

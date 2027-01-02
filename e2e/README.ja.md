@@ -21,7 +21,7 @@ story 単位の検査（[`vrt/`](../vrt/README.ja.md)）とは**見ている対�
 | 履歴 | 被せた面と画面遷移が同じ履歴を奪い合わないか | 競合するのは実ブラウザーの履歴操作どうしで、jsdom には相手が居ない |
 | つながる前の送信 | client JavaScript を読み終える前にフォームを押しても、画面全体が結果つきで返るか | ブラウザーはフォームをページ遷移として送り、サーバーが応答をレンダリングする。コンポーネントテストにはどちらも無く、document が欠けた応答でもステータスは 200 のままになる |
 | Cross Browser | レンダリングエンジン固有の破綻 | 1 つのエンジンで通ることは、他の 2 つで通ることを意味しない |
-| 別 origin | 宣言した origin から BFF が読めること・宣言に無い origin からの書き込みが止まること | preflight の自動発行と CORS の読み取り制限は実ブラウザーにしか無い。宣言した origin の文書は起動側が別ポートに立てる（`scripts/e2e/partner-origin.ts`。偽装すると Chromium の Private Network Access に止められる） |
+| 別 origin | 宣言した origin から BFF が読めること・宣言に無い origin からの書き込みが止まること | preflight の自動発行と CORS の読み取り制限は実ブラウザーにしか無い。宣言した origin の文書は起動側が別ポートに立てる（`scripts/verification/e2e/partner-origin.ts`。偽装すると Chromium の Private Network Access に止められる） |
 | 画面単位の見た目 | 画面 1 枚ぶんのベースライン画像との比較 | コンポーネントの比較を全部足しても、並べた結果にはならない |
 | 画面単位の a11y | landmark・`main`・h1 と、配信される document（[`lib/a11y-rules.ts`](lib/a11y-rules.ts)） | story はコンポーネントを単独でレンダリングするのでこの 4 つが成立せず、Storybook の iframe document を評価してしまう |
 | 不在の面 | 1 件が見つからないとき、レイアウトシェルの内側の not-found 境界が受け、導線を保ったまま不在を伝えるか | **どの境界が受けるかは segment のツリーが決める。**レンダリングテストはコンポーネントを単独でレンダリングするので segment を持たない |
@@ -318,7 +318,7 @@ seed はリクエストの URL から導かれるので、暦日で区切る画�
 feature と Route Handler の内部へ触れてよいのが app レイヤーだけであり、検査の側がその境界を越えても
 eslint の境界検査は `src/**` しか見ないためである（[0008](../docs/adr/0008-frontend-responsibility.ja.md)）。
 **コピーした先は 1 つに保つ。**叩く側が複数あり（ブラウザーから叩く `lib/test.ts`、ホストのプロセスから
-叩く `scripts/lighthouse/`）、別々にコピーすると path を変えたときに片方だけが古い綴りを送り続ける。
+叩く `scripts/verification/lighthouse/`）、別々にコピーすると path を変えたときに片方だけが古い綴りを送り続ける。
 そのとき起きるのは「ログインへ送られた画面を計測して緑になる」ことで、赤くならない。面の経路の
 ずれは、宣言を build の出力と突き合わせる [`lib/screens.ts`](lib/screens.ts) が捕まえる。
 
@@ -591,7 +591,7 @@ E2E の報告が無い commit では画面を 1 枚も撮り直さない。1 対
 
 spec は開く先を文字列で書くので、**指す先が消えても型検査には掛からない**。実物で落ちるのは
 E2E だが、E2E は費用のため PR ごとには回らない（`.github/workflows/e2e.yaml`）。
-[`scripts/e2e-routes.gate.test.ts`](../scripts/e2e-routes.gate.test.ts) が、`*.spec.ts` の中の経路を
+[`scripts/verification/gates/e2e-routes.gate.test.ts`](../scripts/verification/gates/e2e-routes.gate.test.ts) が、`*.spec.ts` の中の経路を
 `src/app` の実在する route と突き合わせてこの隙間を埋める。ゲートが拾うのは **`/` で始まる文字列
 リテラル**だけで、クエリとフラグメントと末尾の区切りを落として route と突き合わせる
 （[`scripts/lib/e2e-routes.ts`](../scripts/lib/e2e-routes.ts)）。経路はリテラルで書く。

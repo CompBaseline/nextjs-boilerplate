@@ -617,7 +617,7 @@ the heads of open PRs) are kept; everything else is deleted. **The premise is th
 | Execution | `make baseline-prune` (`DRY_RUN=1` for the list only) |
 
 Execution is left to a person because what is deleted cannot be restored. The retention conditions live in
-[`scripts/baseline-store/retention.ts`](../scripts/baseline-store/retention.ts) with reasons and removal conditions.
+[`scripts/delivery/baseline-store/retention.ts`](../scripts/delivery/baseline-store/retention.ts) with reasons and removal conditions.
 
 After a revert, the set being reverted to may already have been pruned. So
 on branches starting with `revert-`, a retake runs without the label. A revert is by definition an operation that "returns to a previously approved
@@ -684,7 +684,7 @@ Running it when already wired re-points it. Moving organisations or renaming the
 | `../baseline/images/` | The baseline image store (submodule) |
 | `../playwright.config.ts` | Execution environment and comparison conditions |
 | `../scripts/vrt/` | Extracts the table and the retake scope from run results, and hashes the inputs that decide the picture |
-| [`../scripts/baseline-store/`](../scripts/baseline-store/) | The store's ref names, and computing what pruning deletes |
+| [`../scripts/delivery/baseline-store/`](../scripts/delivery/baseline-store/) | The store's ref names, and computing what pruning deletes |
 | [`../.github/actions/setup-baselines`](../.github/actions/setup-baselines/action.yaml) | Fetches only the recorded commit in CI |
 | [`../.github/actions/diff-scope`](../.github/actions/diff-scope/action.yaml) | At CI's entry point, decides whether the diff can reach the picture |
 

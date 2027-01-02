@@ -30,7 +30,7 @@ README が持ち、ルールの先頭コメントはその所有者を名指す�
 | [`no-markup-outside-ui-layers`](no-markup-outside-ui-layers.ts) | UI を置いてよいレイヤーの外にある DOM マークアップ（[`architecture.ts`](../architecture.ts) の `UI_KERNELS`）。見るのは host 要素（小文字始まり）だけで、Provider の合成やフラグメントは JSX でも通す。指摘は要素ではなく置き場に対するものなので、報告はファイルにつき 1 件。テストは対象外 |
 | [`no-raw-font-weight`](no-raw-font-weight.ts) | 太さの直接指定（`font-medium` 等）。書体が持たない段は丸められ強調にならない（[0026](../docs/adr/0026-styling-system.ja.md)、規約は `src/components/README.md`「文字の太さ」）。`font-normal` は打ち消しなので対象外。test と story の除外は `eslint.config.ts` の `ignores` が持つ |
 | [`no-request-url-base`](no-request-url-base.ts) | 要求の URL を基準に組んだ行き先（`new URL("/login", request.url)`）。プロキシの後ろでは、内側の host へ送る（規約は `src/app/README.md`「監査の観点」）。`request` の `url` と `nextUrl`、その `origin` と `href`、それを入れた `const` を見る。引数や分割代入で受け取った値は見ない。対象のファイルと、`src/proxy.ts` を外す理由は `eslint.config.ts` が持つ |
-| [`no-user-scoped-in-cached-module`](no-user-scoped-in-cached-module.ts) | サーバーへ保存されるキャッシュ（`use cache`）を持つモジュールからの、user-scoped な取得エンドポイントの import（[0056](../docs/adr/0056-data-classification-cache-boundary.ja.md) の段 2）。判定はモジュール単位で、import 先とその 1 段先の綴りの宣言を読む。型だけの import はどちらの段でも通す —— 型は実行時に消え、キャッシュへ値を持ち込まない。値を 1 つでも引く import は数える。1 段先で client を組む kernel（[`architecture.ts`](../architecture.ts) の `HTTP_CLIENT_FACTORY`）は数えない（綴りが残っていることは `scripts/scope-spelling.gate.test.ts` が見張る） |
+| [`no-user-scoped-in-cached-module`](no-user-scoped-in-cached-module.ts) | サーバーへ保存されるキャッシュ（`use cache`）を持つモジュールからの、user-scoped な取得エンドポイントの import（[0056](../docs/adr/0056-data-classification-cache-boundary.ja.md) の段 2）。判定はモジュール単位で、import 先とその 1 段先の綴りの宣言を読む。型だけの import はどちらの段でも通す —— 型は実行時に消え、キャッシュへ値を持ち込まない。値を 1 つでも引く import は数える。1 段先で client を組む kernel（[`architecture.ts`](../architecture.ts) の `HTTP_CLIENT_FACTORY`）は数えない（綴りが残っていることは `scripts/development/gates/scope-spelling.gate.test.ts` が見張る） |
 
 ## ルールが共有する線引き
 
@@ -79,7 +79,7 @@ UI を置いてよいレイヤー、接続ポイント、client を組む kernel
 import して読む。ルールの option（`meta.schema`）や定数へコピーすると、宣言が動いたときに片方だけが
 古くなる。同じ理由で、分類（user-scoped）のような**宣言そのものを読める**ものは実ファイルの綴りを
 読み、一覧を持たない —— その綴りが崩れても lint は何も言わなくなるだけなので、綴りが残っている
-ことは別のゲート（`scripts/scope-spelling.gate.test.ts`）が件数ごと主張する。
+ことは別のゲート（`scripts/development/gates/scope-spelling.gate.test.ts`）が件数ごと主張する。
 
 **2 つ以上のルールが同じ判定を要るなら、その述語は 1 つのモジュールが持つ**
 （[`cache-directive.ts`](cache-directive.ts) が例）。片方にだけ綴りが増えて、もう片方が黙って

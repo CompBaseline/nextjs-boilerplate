@@ -265,14 +265,14 @@ jobs:
           # The evidence is the JSON report Playwright wrote, not the tail of the log: it
           # already separates the stories that failed from the ones that passed, and it
           # carries how many of how many — which the last 80 lines cannot say
-          # (`scripts/test-report`). The tail is passed alongside and is used only
+          # (`scripts/verification/test-report`). The tail is passed alongside and is used only
           # where the report cannot decide — a run that died before writing one.
           #
           # Handed over as `authored`: the body is this repository's prose, and axe's own text
           # — rule ids and help prose this repository does not author — sits inside a fence
           # sized to its own content, so it cannot become markup.
           tail -n 200 /tmp/a11y-full.log > /tmp/a11y-full.tail 2>/dev/null || : > /tmp/a11y-full.tail
-          pnpm exec tsx scripts/test-report \
+          pnpm exec tsx scripts/verification/test-report \
             tmp/vrt/report.json /tmp/a11y-full.tail /tmp/a11y-evidence.txt ||
             cat <<'FALLBACK' > /tmp/a11y-evidence.txt
           （違反の一覧を組み立てられませんでした。実行ログと `a11y-report` artifact を見てください。）
@@ -293,7 +293,7 @@ jobs:
           # Degrades to a fixed body rather than failing: the step that raises the issue does
           # not gate on this one, so a failure here would file an empty issue (README.md,
           # "A failure outside a PR becomes an issue").
-          pnpm exec tsx scripts/ci-report issue-body \
+          pnpm exec tsx scripts/delivery/ci-report issue-body \
             --heading '違反の詳細:' \
             --kind authored \
             --evidence /tmp/a11y-evidence.txt \

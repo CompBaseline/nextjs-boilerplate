@@ -176,7 +176,7 @@ jobs:
           # Degrades to a fixed body rather than failing: the step that raises the issue does
           # not gate on this one, so a failure here would file an empty issue (README.md,
           # "A failure outside a PR becomes an issue").
-          pnpm exec tsx scripts/ci-report issue-body \
+          pnpm exec tsx scripts/delivery/ci-report issue-body \
             --kind "${kind}" \
             --evidence /tmp/vrt-evidence.md \
             --run-url "${RUN_URL}" \

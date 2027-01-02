@@ -90,7 +90,7 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
     pinActions: ["SonarSource/sonarqube-scan-action"],
     docBlocks: [
       {
-        file: "scripts/ci-verdict/verdict.ts",
+        file: "scripts/delivery/ci-verdict/verdict.ts",
         block: `  {
     workflow: ".github/workflows/ci.yaml",
     scan: { job: "sonarcloud / sonarcloud", name: "Run the SonarCloud scan" },
@@ -429,7 +429,7 @@ export const SCANNER_DOMAINS: readonly ScannerDomain[] = [
     pinActions: ["github/codeql-action"],
     docBlocks: [
       {
-        file: "scripts/ci-verdict/verdict.ts",
+        file: "scripts/delivery/ci-verdict/verdict.ts",
         block: `  {
     workflow: ".github/workflows/codeql.yaml",
     scan: { job: "codeql", name: "Perform CodeQL Analysis" },

@@ -22,7 +22,7 @@ const PUBLISHED_SURFACE = ["src/components/**/*.{ts,tsx}"];
  * - `date-fns` — 日付演算の採用ライブラリ。置いてあること自体が提供物。採用を取り下げたら外す
  * - `@commitlint/cli` — `make commitlint` が起動する（knip は Makefile を読まない）。起動元が TypeScript 側へ移ったら外す
  * - `lefthook` — git hook 経由。hook 未導入のチェックアウト（CI）でだけ未使用に見える。hook の導入がチェックアウト時に済むようになったら外す
- * - `lighthouse` — `scripts/lighthouse/` が子プロセスで起動する（理由は同 `index.ts`）。import へ戻せたら外す
+ * - `lighthouse` — `scripts/verification/lighthouse/` が子プロセスで起動する（理由は同 `index.ts`）。import へ戻せたら外す
  * - `chrome-devtools-mcp` — CLI を `pnpm exec` で起動する。観測の「掘る」レーンの道具を差し替えたら外す
  */
 const NON_IMPORTED_DEPENDENCIES = [
@@ -36,7 +36,7 @@ const NON_IMPORTED_DEPENDENCIES = [
 /**
  * 依存として持たない実行ファイル。各項目の末尾が撤去条件。
  *
- * - `make` — `scripts/review/` が build のレシピを呼ぶ（手順を写さない）。build の起動元が TypeScript 側へ移ったら外す
+ * - `make` — `scripts/verification/review/` が build のレシピを呼ぶ（手順を写さない）。build の起動元が TypeScript 側へ移ったら外す
  * - `codex` — `scripts/sync-ai/` が利用者環境の CLI を起動する（導入しない）。スキルの同期を Codex に委ねなくなったら外す
  */
 const NON_DEPENDENCY_BINARIES = ["make", "codex"];
