@@ -1032,8 +1032,8 @@ describe("openStream", () => {
     await settle();
 
     expect(stream.requestConnection.mock.calls).toEqual([
-      [TICKET_PATH, VIEWER],
-      [TICKET_PATH, VIEWER],
+      [TICKET_PATH, VIEWER, expect.any(AbortSignal)],
+      [TICKET_PATH, VIEWER, expect.any(AbortSignal)],
     ]);
     expect(stream.sources).toHaveLength(1);
     expect(stream.delays()).toEqual([]);
@@ -1140,6 +1140,22 @@ describe("openStream", () => {
 
     await settle();
 
+    expect(stream.requestConnection).not.toHaveBeenCalled();
+  });
+
+  it("見えた直後に接続開始の通知で閉じたら、発券を始めない", () => {
+    const onConnecting = vi.fn();
+    const stream = harness({
+      hidden: true,
+      onState: ({ kind }) => {
+        if (kind === "connecting") onConnecting();
+      },
+    });
+    onConnecting.mockImplementationOnce(() => stream.subscription.close());
+
+    stream.show();
+
+    expect(onConnecting).toHaveBeenCalledOnce();
     expect(stream.requestConnection).not.toHaveBeenCalled();
   });
 
@@ -1404,6 +1420,7 @@ describe("openStream", () => {
     function openWithBrowserDefaults(
       onEvents: (events: readonly ParsedEvent[]) => void = () => undefined,
       onState: (state: StreamState) => void = () => undefined,
+      onRefused: () => void = () => undefined,
     ) {
       return openStream<ParsedEvent>({
         ticketPath: TICKET_PATH,
@@ -1413,9 +1430,112 @@ describe("openStream", () => {
         onEvents,
         onState,
         onResync: () => undefined,
-        onRefused: () => undefined,
+        onRefused,
       });
     }
+
+    it("発券が期限切れになるたびに打ち切り、3 回続くと知らせる", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      const fetchImpl = vi
+        .fn<typeof fetch>(() => new Promise(() => undefined))
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              globalThis.setTimeout(() => resolve(ticketResponse()), 31_000);
+            }),
+        )
+        .mockImplementationOnce(() => new Promise(() => undefined))
+        .mockImplementationOnce(() => new Promise(() => undefined))
+        .mockResolvedValueOnce(ticketResponse());
+      vi.stubGlobal("fetch", fetchImpl);
+      vi.stubGlobal("EventSource", FakeEventSource);
+      const refused = vi.fn();
+      const subscription = openWithBrowserDefaults(undefined, undefined, refused);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fetchImpl.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(750 + 59_999);
+      expect(fetchImpl.mock.calls[1]?.[1]?.signal?.aborted).toBe(false);
+      expect(FakeEventSource.instances).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1 + 1_500 + 119_999);
+      expect(refused).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(refused).toHaveBeenCalledOnce();
+      expect(fetchImpl.mock.calls[2]?.[1]?.signal?.aborted).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(FakeEventSource.instances).toHaveLength(1);
+      subscription.close();
+    });
+
+    it("開かない接続を閉じて発券からやり直し、開いた接続には期限を適用しない", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      const fetchImpl = vi.fn<typeof fetch>(async () => ticketResponse());
+      vi.stubGlobal("fetch", fetchImpl);
+      vi.stubGlobal("EventSource", FakeEventSource);
+      const onState = vi.fn();
+      const subscription = openWithBrowserDefaults(undefined, onState);
+
+      await vi.advanceTimersByTimeAsync(29_999);
+      const first = FakeEventSource.instances[0];
+      expect(first?.closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(first?.closed).toBe(true);
+      expect(onState).toHaveBeenLastCalledWith({ kind: "reconnecting" });
+      first?.emit("open", new Event("open"));
+      expect(onState).toHaveBeenLastCalledWith({ kind: "reconnecting" });
+
+      await vi.advanceTimersByTimeAsync(750);
+      const second = FakeEventSource.instances[1];
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      second?.emit("open", new Event("open"));
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(second?.closed).toBe(false);
+      expect(onState).toHaveBeenLastCalledWith({ kind: "open" });
+      subscription.close();
+    });
+
+    it("3 回目の期限切れで張り直しを知らせた直後に閉じたら、受信停止を知らせない", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      const fetchImpl = vi.fn<typeof fetch>(() => new Promise(() => undefined));
+      vi.stubGlobal("fetch", fetchImpl);
+      const refused = vi.fn();
+      let reconnects = 0;
+      const subscription = openWithBrowserDefaults(
+        undefined,
+        ({ kind }) => {
+          if (kind !== "reconnecting") return;
+
+          reconnects += 1;
+          if (reconnects === 3) subscription.close();
+        },
+        refused,
+      );
+
+      await vi.advanceTimersByTimeAsync(30_000 + 750 + 60_000 + 1_500 + 120_000 + 3_000);
+
+      expect(reconnects).toBe(3);
+      expect(refused).not.toHaveBeenCalled();
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+    });
+
+    it("購読を閉じると待機中の発券を取り消し、張り直さない", async () => {
+      vi.useFakeTimers();
+      const fetchImpl = vi.fn<typeof fetch>(() => new Promise(() => undefined));
+      vi.stubGlobal("fetch", fetchImpl);
+      vi.stubGlobal("EventSource", FakeEventSource);
+      const onState = vi.fn();
+      const subscription = openWithBrowserDefaults(undefined, onState);
+
+      subscription.close();
+      expect(fetchImpl.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(fetchImpl).toHaveBeenCalledOnce();
+      expect(onState.mock.calls).toEqual([[{ kind: "connecting" }]]);
+    });
 
     it("発券の中継を POST で叩き、返った URL へ開始位置を載せて繋ぐ", async () => {
       const fetchImpl = vi.fn<typeof fetch>(async () => ticketResponse());
