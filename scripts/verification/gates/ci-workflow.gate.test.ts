@@ -939,7 +939,7 @@ describe("Scripts Check の対象指定", () => {
 
     const fakeCommands = [
       'make() { printf "make\\n%s\\n" "$1"; }',
-      'pnpm() { printf "pnpm\\n%s\\n" "${!#}"; }',
+      `pnpm() { printf "pnpm\\n%s\\n" "\${!#}"; }`,
     ].join("\n");
     const result = spawnSync("bash", ["-e", "-c", `${fakeCommands}\n${run}`], {
       cwd: process.cwd(),
