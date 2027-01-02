@@ -15,6 +15,7 @@ import { dirname, join, relative } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { parse } from "yaml";
 
+import { INHERITED } from "../../delivery/inherit/checks";
 import { stripMarkers } from "../../setup/lib/markers"; // boilerplate-only:line
 import { CHECKS, type JobId } from "../static-checks/outcomes";
 
@@ -867,6 +868,19 @@ const SILENT = ["purge-verify"];
 const calledBy = ({ uses }: Job): Workflow =>
   read((uses ?? "").replace("./.github/workflows/", "").replace(".yaml", ""));
 
+/** 直前の commit から結果を引き継げる検査。 */
+const INHERITABLE = new Set(INHERITED.map(({ id }) => id));
+
+/** 引き継ぎの答えを見る部分を除いた、起動の条件。 */
+function conditionOf(id: string, { if: condition = "" }: Job): string {
+  if (!INHERITABLE.has(id)) return condition;
+  const [, rest] =
+    /^\$\{\{ !cancelled\(\) && (.+) && \(needs\.inherit\.result .+\) \}\}$/.exec(condition) ?? [];
+  if (rest === undefined) throw new Error(`読めない条件です: ${condition}`);
+
+  return rest;
+}
+
 type State = { readonly result: string; readonly answer: string };
 
 /** `==`、`!=` と `&&` だけでできた条件を、`static` の結論と答えで評価する。 */
@@ -881,9 +895,13 @@ function starts(condition: string, { result, answer }: State): boolean {
 }
 
 describe("前段の後に起動する検査", () => {
-  it("test、vrt、e2e、dast のほかにもあり、どれも static だけを待つ", () => {
+  it("test、vrt、e2e、dast のほかにもあり、static と、引き継げるなら inherit だけを待つ", () => {
     expect(heavy.map(([id]) => id)).toEqual(expect.arrayContaining(SCOPED));
-    for (const [id, body] of heavy) expect([id, body.needs]).toEqual([id, "static"]);
+    for (const [id, body] of heavy) {
+      const awaited = INHERITABLE.has(id) ? ["static", "inherit"] : ["static"];
+
+      expect([id, [body.needs].flat()]).toEqual([id, awaited]);
+    }
   });
 
   it.each(heavy)(
@@ -891,15 +909,17 @@ describe("前段の後に起動する検査", () => {
     (id, body) => {
       const scoped = SCOPED.includes(id);
 
-      if (scoped) expect(body.if).toContain(`needs.static.outputs.${id} `);
+      const condition = conditionOf(id, body);
+
+      if (scoped) expect(condition).toContain(`needs.static.outputs.${id} `);
       for (const answer of ["true", "", "false"]) {
         const expected = !(scoped && answer === "false");
-        expect([answer, starts(body.if ?? "", { result: "success", answer })]).toEqual([
+        expect([answer, starts(condition, { result: "success", answer })]).toEqual([
           answer,
           expected,
         ]);
         for (const result of ["failure", "cancelled", "skipped"]) {
-          expect([result, answer, starts(body.if ?? "", { result, answer })]).toEqual([
+          expect([result, answer, starts(condition, { result, answer })]).toEqual([
             result,
             answer,
             false,
@@ -1731,7 +1751,12 @@ describe("ci.yaml の ci-gate", () => {
     // skip は必須を満たしてしまうので、skip になりうる条件は置けない。
     expect(reading.if).toBe("always()");
     expect([...(reading.needs ?? [])].toSorted()).toEqual(others.toSorted());
-    expect(reading.permissions).toEqual({ contents: "read", actions: "read", checks: "read" });
+    expect(reading.permissions).toEqual({
+      contents: "read",
+      actions: "read",
+      checks: "read",
+      statuses: "read",
+    });
   });
 
   it("結果を読む step は、失敗をそのまま伝え、PR の head と番号を渡す", () => {
@@ -1740,6 +1765,7 @@ describe("ci.yaml の ci-gate", () => {
       env: {
         GH_TOKEN: `\${{ secrets.GITHUB_TOKEN }}`,
         NEEDS: `\${{ toJSON(needs) }}`,
+        BASE_SHA: `\${{ github.event.pull_request.base.sha }}`,
         PR_NUMBER: `\${{ github.event.pull_request.number }}`,
         HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
         HEAD_BRANCH: `\${{ github.event.pull_request.head.ref }}`,

@@ -1,3 +1,6 @@
+import { confirmInheritance } from "../delivery/inherit/confirm.ts";
+import { connect } from "../delivery/inherit/github.ts";
+import { apiReader } from "../lib/actions-runs.ts";
 import { errorMessage } from "../lib/error-message.ts";
 import { CONFIRM_INTERVAL, DEADLINE, pollInterval } from "./pace.ts";
 import {
@@ -16,7 +19,7 @@ import {
   untilRead,
 } from "./reader.ts";
 import { parseRunsPage, type Run } from "./runs.ts";
-import { findFailedNeeds, isSuperseded, judgeRuns } from "./verdict.ts";
+import { findFailedNeeds, findInheritedNeeds, isSuperseded, judgeRuns } from "./verdict.ts";
 
 const SUPERSEDED = "同じ PR に新しい実行があります";
 
@@ -40,15 +43,56 @@ export async function runGate(needs: string, subject: Subject, ports: Ports): Pr
     if (failedNeeds.length > 0) {
       return { passed: false, reason: `通っていない job: ${failedNeeds.join("、")}` };
     }
-    return await waitForRuns(subject, {
+    const session: Session = {
       ports,
       deadline: ports.now() + DEADLINE,
       resumeAt: 0,
       pauses: 0,
-    });
+    };
+    const verdict = await waitForRuns(subject, session);
+    if (!verdict.passed) return verdict;
+    const inherited = findInheritedNeeds(needs);
+    const lost =
+      inherited.length === 0 ? null : await refuteInheritance(inherited, subject, session);
+
+    return lost ?? verdict;
   } catch (error) {
     return { passed: false, reason: `結論を出せません: ${errorMessage(error)}` };
   }
+}
+
+/**
+ * 引き継いだ job が、直前の commit で通っていることを、自分で確かめる。
+ *
+ * @param inherited - 引き継いだ job の id
+ * @param subject - 答える対象
+ * @param session - 読み続ける間に持ち回るもの
+ * @returns 確かめられない job があれば、赤の結論。無ければ null
+ * @throws 時間切れのとき、読めないとき
+ */
+async function refuteInheritance(
+  inherited: readonly string[],
+  { baseBranch, baseSha, headSha, pullRequest }: Subject,
+  session: Session,
+): Promise<Conclusion | null> {
+  if (!baseBranch || !baseSha) {
+    return { passed: false, reason: "引き継いだ検査の base を確認できません" };
+  }
+  const api = apiReader(
+    ([, path]) => untilRead(() => readPage(String(path), (body) => body, session)),
+    "",
+  );
+  const { ids, reason } = await confirmInheritance(connect(api, ""), {
+    head: headSha,
+    base: baseBranch,
+    baseSha,
+    pull: pullRequest,
+  });
+  const lost = inherited.filter((id) => !ids.includes(id));
+
+  return lost.length === 0
+    ? null
+    : { passed: false, reason: `引き継げない job: ${lost.join("、")}（${reason}）` };
 }
 
 /**

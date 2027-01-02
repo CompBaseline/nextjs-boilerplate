@@ -35,6 +35,8 @@ export type Subject = {
   readonly pullRequest: number;
   readonly headSha: string;
   readonly headBranch: string;
+  readonly baseBranch?: string | undefined;
+  readonly baseSha?: string | undefined;
 };
 
 /** 結論を出せずに終わる理由。 */

@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isMap } from "yaml";
+import { REJUDGING_WORKFLOWS } from "../../lib/actions-runs";
+import { baseMark, SCOPING_JOB } from "../../lib/judged-base";
 import { startsOnPullRequest } from "../../lib/workflow-cancellation";
 import {
   listWorkflowFiles,
@@ -10,7 +12,7 @@ import {
   readWorkflowMaps,
 } from "../../lib/workflow-files";
 import { type Reading, readScanSteps } from "../ci-verdict/answers";
-import { REJUDGING_WORKFLOWS, SCANS, verdictOf } from "../ci-verdict/verdict";
+import { SCANS, verdictOf } from "../ci-verdict/verdict";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 /** code scanning へ報告を送る action。 */
@@ -18,6 +20,7 @@ const REPORTING = /^github\/codeql-action\/(analyze|upload-sarif)@/;
 
 type WorkflowStep = {
   readonly name?: string;
+  readonly if?: string;
   readonly uses?: string;
   readonly "continue-on-error"?: boolean;
 };
@@ -122,6 +125,18 @@ describe("ci-verdict が前提にする workflow", () => {
     expect(job).toMatchObject({ name: undefined, strategy: undefined });
   });
 
+  it("CI は、合成コミットの親と一致した base SHA を step の名前に 1 つだけ残す", () => {
+    const job = jobsIn(CI).find(({ id }) => id === SCOPING_JOB);
+    const marks = job?.steps.filter(
+      ({ name }) => name === baseMark(`\${{ github.event.pull_request.base.sha }}`),
+    );
+
+    expect(job).toMatchObject({ name: undefined, strategy: undefined });
+    expect(marks).toHaveLength(1);
+    expect(marks?.[0]?.if).toBe("steps.judged-input.outputs.matched == 'true'");
+    expect(marks?.[0]?.["continue-on-error"]).toBeUndefined();
+  });
+
   it.each([...SCANNING])("%s は、PR の種類や path で起動を絞っていない", (workflow) => {
     const { on } = workflows.find(({ file }) => file === workflow) ?? {};
 
@@ -200,8 +215,10 @@ describe("ci-verdict が前提にする workflow", () => {
     expect(job?.steps?.at(-1)?.name).toBe("Fail if a check that ran left no result");
     expect(job?.steps?.at(-1)?.["continue-on-error"]).toBeUndefined();
     expect(
-      verdictOf({ reading, later: reading, unreported: [] }, Date.parse("2026-01-01T01:00:00Z"))
-        .reasons,
+      verdictOf(
+        { reading, later: reading, unreported: [], judged: true, unconfirmed: [] },
+        Date.parse("2026-01-01T01:00:00Z"),
+      ).reasons,
     ).toEqual([expect.stringMatching(/^失敗: ci（run 1）/)]);
   });
 
