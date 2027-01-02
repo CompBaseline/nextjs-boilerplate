@@ -219,13 +219,13 @@ jobs:
         if: ${{ !cancelled() && steps.setup-mise.outcome == 'success' }}
         uses: ./.github/actions/setup-deps
 
-      - name: Run the Bearer scan
+      - name: Run the scan (Bearer)
         id: bearer
         if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.bearer-scope.outputs.relevant == 'true' }}
         timeout-minutes: 5
         run: make bearer-sarif BEARER_SARIF_FILE="${REPORTS}/bearer.sarif"
 
-      - name: Require the Bearer SARIF to exist
+      - name: Require the SARIF to exist (Bearer)
         id: bearer-sarif
         if: ${{ !cancelled() && steps.bearer.outcome == 'success' }}
         run: test -s "${REPORTS}/bearer.sarif"
@@ -391,7 +391,7 @@ jobs:
           checkout_path: ${{ github.workspace }}/scanned
           category: devskim
 
-      - name: Upload the Bearer SARIF to code scanning
+      - name: Upload the SARIF to code scanning (Bearer)
         if: ${{ !cancelled() && steps.take.outcome == 'success' && contains(fromJSON(needs.code-scan.outputs.sarif), 'bearer') }}
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:

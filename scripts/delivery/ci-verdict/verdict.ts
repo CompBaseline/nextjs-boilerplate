@@ -29,8 +29,8 @@ import {
 export const SCANS: readonly Scan[] = [
   {
     workflow: ".github/workflows/code-scan.yaml",
-    scan: { job: "code-scan", name: "Require the Bearer SARIF to exist" },
-    report: { job: "code-scan-report", name: "Upload the Bearer SARIF to code scanning" },
+    scan: { job: "code-scan", name: "Require the SARIF to exist (Bearer)" },
+    report: { job: "code-scan-report", name: "Upload the SARIF to code scanning (Bearer)" },
     check: "Bearer",
   },
   {
