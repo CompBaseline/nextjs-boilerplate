@@ -7,7 +7,7 @@
 指定した PR のコミットを Jobs API の実績で比較する。認証済みの `gh` で GitHub を読み、結果を JSON で出力する。
 
 ```sh
-pnpm exec tsx scripts/maintenance/ci-usage tmp/ci-usage-input.json
+pnpm exec tsx scripts/maintenance/ci-usage < tmp/ci-usage-input.json
 ```
 
 ## 入力

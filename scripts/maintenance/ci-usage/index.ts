@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { text } from "node:stream/consumers";
 import { promisify } from "node:util";
 import { apiReader, listed } from "../../lib/actions-runs.js";
 import { errorMessage } from "../../lib/error-message.js";
@@ -8,15 +8,14 @@ import { compareUsage, readInput } from "./report.js";
 const run = promisify(execFile);
 
 /**
- * 入力ファイルの PR head を GitHub から読み、集計結果を標準出力へ書く。
- * @throws 入力ファイルや GitHub の答えを読めないとき
+ * 標準入力で指定した PR head を GitHub から読み、集計結果を標準出力へ書く。
+ * @throws 入力や GitHub の答えを読めないとき
  */
 async function main(): Promise<void> {
-  const file = process.argv[2];
-  if (!file || process.argv.length !== 3) {
-    throw new Error("使い方: pnpm exec tsx scripts/maintenance/ci-usage <計測対象の JSON>");
+  if (process.argv.length !== 2 || process.stdin.isTTY) {
+    throw new Error("使い方: pnpm exec tsx scripts/maintenance/ci-usage < tmp/ci-usage-input.json");
   }
-  const input = readInput(JSON.parse(await readFile(file, "utf8")));
+  const input = readInput(JSON.parse(await text(process.stdin)));
   const api = apiReader(async (args) => {
     const { stdout } = await run("gh", [...args], { timeout: 30_000, maxBuffer: 16 * 1024 * 1024 });
     return stdout;

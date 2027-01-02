@@ -3,7 +3,7 @@
 Compares selected PR commits using the Jobs API. It reads GitHub through an authenticated `gh` session and prints JSON.
 
 ```sh
-pnpm exec tsx scripts/maintenance/ci-usage tmp/ci-usage-input.json
+pnpm exec tsx scripts/maintenance/ci-usage < tmp/ci-usage-input.json
 ```
 
 ## Input
