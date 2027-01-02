@@ -73,6 +73,7 @@ jobs:
       # and an earlier FAIL comment is overwritten by the stand-down body instead of
       # being left beside a green check.
       status: ${{ steps.a11y.outputs.status || 'success' }}
+      report: ${{ steps.handover.outcome == 'success' && format('a11y-comment-{0}', github.run_attempt) || '' }}
 
     # A step's `if` cannot read `secrets`, only `env`. The app id is not a secret.
     env:
@@ -244,10 +245,11 @@ jobs:
           if-no-files-found: warn
 
       - name: Hand the comment body to the commenting job
-        if: always() && github.event_name == 'pull_request' && (steps.a11y.outputs.status != '' || steps.standdown.outcome == 'success')
+        id: handover
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.a11y.outputs.status != '' || steps.standdown.outcome == 'success') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: a11y-comment
+          name: a11y-comment-${{ github.run_attempt }}
           path: /tmp/a11y-full.log
           retention-days: 1
           if-no-files-found: error
@@ -333,7 +335,7 @@ jobs:
   # Holds no secret beyond `GITHUB_TOKEN`, matching how `vrt.yaml` splits reporting
   # from the job that produces the body.
   a11y-comment:
-    if: always() && github.event_name == 'pull_request'
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.a11y.outputs.report != '' }}
     needs: a11y
     runs-on: ubuntu-24.04
     permissions:
@@ -377,7 +379,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: a11y-comment
+          name: ${{ needs.a11y.outputs.report }}
           path: /tmp/a11y-comment
 
       - name: Comment the accessibility result on PR

@@ -104,6 +104,41 @@ describe("ci-queue が前提にする workflow", () => {
     expect(renamed).toEqual([]);
   });
 
+  it("a11y の投稿は取り消されていない PR で、同じ試行の投稿用ファイルがある場合だけ始まる", () => {
+    const jobs = jobsIn(".github/workflows/a11y.yaml");
+    const measurement = jobs.find(({ name }) => name === "a11y")?.job;
+    const comment = jobs.find(({ name }) => name === "a11y-comment")?.job;
+
+    expect(measurement?.["outputs"]).toHaveProperty(
+      "report",
+      `\${{ steps.handover.outcome == 'success' && format('a11y-comment-{0}', github.run_attempt) || '' }}`,
+    );
+    expect(measurement?.["steps"]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "handover",
+          if: `\${{ !cancelled() && github.event_name == 'pull_request' && (steps.a11y.outputs.status != '' || steps.standdown.outcome == 'success') }}`,
+          with: expect.objectContaining({
+            name: `a11y-comment-\${{ github.run_attempt }}`,
+            "if-no-files-found": "error",
+          }),
+        }),
+      ]),
+    );
+    expect(comment?.["needs"]).toBe("a11y");
+    expect(comment?.["if"]).toBe(
+      `\${{ !cancelled() && github.event_name == 'pull_request' && needs.a11y.outputs.report != '' }}`,
+    );
+    expect(comment?.["steps"]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "body",
+          with: expect.objectContaining({ name: `\${{ needs.a11y.outputs.report }}` }),
+        }),
+      ]),
+    );
+  });
+
   it("触れない workflow の一覧が、ほかのブランチと group を共有する workflow と一致する", () => {
     const shared = workflows.filter(({ concurrencies }) => concurrencies.some(sharesGroup));
 

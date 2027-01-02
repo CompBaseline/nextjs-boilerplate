@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isUnfinished,
   type Job,
@@ -8,6 +8,7 @@ import {
 } from "../../lib/actions-runs";
 import { type Desk, type Ending, hold, refusalOf, resume } from "./control";
 import type { HoldRecord } from "./record";
+import { LINGERING_JOBS } from "./runs";
 
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
@@ -233,6 +234,17 @@ const verdictOnRequired = ({ inList, byId }: (typeof ANSWERS)[number]): Verdict 
 };
 
 describe("hold", () => {
+  beforeEach(() => {
+    vi.spyOn(LINGERING_JOBS, "has").mockImplementation((workflow) => workflow === TEST);
+    vi.spyOn(LINGERING_JOBS, "get").mockImplementation((workflow) =>
+      workflow === TEST ? "report" : undefined,
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   // ----- 正常系 -----
   it("終わっていない run だけを取り消し、2 回続けて 0 本になるまで待つ", async () => {
     const done = run(3, { state: "passed" });
@@ -408,7 +420,7 @@ describe("hold", () => {
   it("取り消しの後も残る job だけの run は、待たずに終える", async () => {
     const work = desk({
       runs: [[run(1, { workflow: TEST })]],
-      jobs: [{ name: "a11y-comment", finished: false }],
+      jobs: [{ name: "report", finished: false }],
     });
 
     expect((await hold(work.value, 7, null)).settled).toBe(true);

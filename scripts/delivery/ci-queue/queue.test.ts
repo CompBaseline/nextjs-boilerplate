@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PullRequest, Run } from "../../lib/actions-runs";
 import {
   type Entry,
@@ -10,6 +10,7 @@ import {
   slotCount,
 } from "./queue";
 import type { HoldRecord } from "./record";
+import { LINGERING_JOBS } from "./runs";
 
 const HEAD = "a".repeat(40);
 const NOW = Date.parse("2026-01-01T01:00:00Z");
@@ -144,6 +145,17 @@ describe("requireOpen", () => {
 });
 
 describe("observe", () => {
+  beforeEach(() => {
+    vi.spyOn(LINGERING_JOBS, "has").mockImplementation((workflow) => workflow === TEST);
+    vi.spyOn(LINGERING_JOBS, "get").mockImplementation((workflow) =>
+      workflow === TEST ? "report" : undefined,
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const reader = (runs: readonly Run[], ...unfinished: readonly string[]) => ({
     runs: async () => runs,
     run: vi.fn(async (id: number) => lint({ id })),
@@ -158,7 +170,7 @@ describe("observe", () => {
   it("止めた run に、取り消しの後も残る job だけがあれば、その数を数える", async () => {
     const saved = held({ id: 1, workflow: TEST, attempt: 1 });
 
-    expect(await observe(reader([run()], "a11y-comment"), pull(7), saved)).toEqual({
+    expect(await observe(reader([run()], "report"), pull(7), saved)).toEqual({
       pull: pull(7),
       runs: [run()],
       doubtful: false,
@@ -170,19 +182,19 @@ describe("observe", () => {
 
   it("止めた run でほかの job が動いていれば、残っているだけとは数えない", async () => {
     const saved = held({ id: 1, workflow: TEST, attempt: 1 });
-    const subject = await observe(reader([run()], "a11y-comment", "a11y"), pull(7), saved);
+    const subject = await observe(reader([run()], "report", "a11y"), pull(7), saved);
 
     expect(subject.lingering).toEqual(new Map());
   });
 
   it("止めた記録が無くても、残る job だけの run を数える", async () => {
-    const subject = await observe(reader([run()], "a11y-comment"), pull(7), null);
+    const subject = await observe(reader([run()], "report"), pull(7), null);
 
     expect(subject.lingering).toEqual(new Map([[1, 1]]));
   });
 
   it("止めた記録にあって一覧に無い run だけを、直接読んで足す", async () => {
-    const source = reader([run()], "a11y-comment");
+    const source = reader([run()], "report");
     const subject = await observe(source, pull(7), both);
 
     expect(subject.runs).toEqual([run(), lint({})]);
@@ -191,14 +203,14 @@ describe("observe", () => {
 
   it("止めた記録と食い違う run があれば、判定不能にする", async () => {
     const saved = held({ id: 1, workflow: TEST, attempt: 2 });
-    const subject = await observe(reader([run()], "a11y-comment"), pull(7), saved);
+    const subject = await observe(reader([run()], "report"), pull(7), saved);
 
     expect(subject.doubtful).toBe(true);
   });
 
   it("止めた記録にある run がほかの PR のものと返れば、判定不能にする", async () => {
     const source = {
-      ...reader([run()], "a11y-comment"),
+      ...reader([run()], "report"),
       run: async () => lint({ pullRequests: [8] }),
     };
 
@@ -222,7 +234,7 @@ describe("observe", () => {
   it("前の head を止めた記録は使わない", async () => {
     const saved = { ...held({ id: 1, workflow: TEST, attempt: 1 }), head: { name: "a", sha: "c" } };
 
-    expect((await observe(reader([run()], "a11y-comment"), pull(7), saved)).record).toBeNull();
+    expect((await observe(reader([run()], "report"), pull(7), saved)).record).toBeNull();
   });
 });
 
