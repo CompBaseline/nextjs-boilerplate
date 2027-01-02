@@ -1,14 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Run } from "../../lib/actions-runs";
-import { lingers, readRemainingCalls } from "./runs";
+import { LINGERING_JOBS, lingers, readRemainingCalls } from "./runs";
 
 const HEAD = "a".repeat(40);
+const TEST = ".github/workflows/test.yaml";
 
 const run = (over: Partial<Run> = {}): Run => ({
   id: 1,
   head: HEAD,
-  workflow: ".github/workflows/a11y.yaml",
+  workflow: TEST,
   state: "passed",
   attempt: 1,
   createdAt: "2026-01-01T00:00:00Z",
@@ -61,12 +62,22 @@ describe("readRemainingCalls", () => {
 });
 
 describe("lingers", () => {
+  beforeEach(() => {
+    vi.spyOn(LINGERING_JOBS, "get").mockImplementation((workflow) =>
+      workflow === TEST ? "report" : undefined,
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   // ----- 正常系 -----
   const comparison = { name: "a11y", finished: true };
 
   it("取り消しの後も残る job だけが終わっていなければ、残っているだけとみなす", () => {
     expect(
-      lingers(run({ state: "waiting" }), [comparison, { name: "a11y-comment", finished: false }]),
+      lingers(run({ state: "waiting" }), [comparison, { name: "report", finished: false }]),
     ).toBe(true);
   });
 
@@ -75,7 +86,7 @@ describe("lingers", () => {
       "ほかの job も終わっていない",
       [
         { ...comparison, finished: false },
-        { name: "a11y-comment", finished: false },
+        { name: "report", finished: false },
       ],
     ],
     ["次の job がまだ一覧に無い", [comparison]],
@@ -87,6 +98,6 @@ describe("lingers", () => {
   it("ほかの workflow の、同じ名前の job は残る job とみなさない", () => {
     const lint = run({ workflow: ".github/workflows/lint.yaml", state: "running" });
 
-    expect(lingers(lint, [{ name: "a11y-comment", finished: false }])).toBe(false);
+    expect(lingers(lint, [{ name: "report", finished: false }])).toBe(false);
   });
 });
