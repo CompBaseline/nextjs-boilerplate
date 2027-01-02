@@ -5,7 +5,7 @@ import { confirmInheritance, type Subject } from "./confirm.ts";
 import type { Source } from "./github.ts";
 
 /** 引き継ぐか、走らせるか。 */
-export type Answer = "inherit" | "run";
+type Answer = "inherit" | "run";
 
 /** 検査の id ごとの答えと、その理由。 */
 export type Decision = {
