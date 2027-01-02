@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
+import { CI_WORKFLOW } from "../../lib/actions-runs";
 import { COMPARISONS } from "../after-merge/comparisons";
-import { CI_WORKFLOW } from "../after-merge/runs";
 
 type Step = {
   readonly id?: string;
@@ -52,7 +52,7 @@ describe("merge の後の実行", () => {
   it.each(COMPARISONS)(
     "$name が見る job は、ci.yaml から呼ぶ job に、同じ名前である",
     (comparison) => {
-      for (const name of [comparison.verdict, ...comparison.comparing]) {
+      for (const name of [comparison.verdict, ...comparison.machines]) {
         const [caller = ""] = name.split(" / ");
 
         expect(calledJob(name)?.steps).toBeDefined();
@@ -63,13 +63,13 @@ describe("merge の後の実行", () => {
     },
   );
 
-  it.each(COMPARISONS)("$name が見る台は、比べる job の台の全部である", ({ comparing }) => {
-    const [first = ""] = comparing;
+  it.each(COMPARISONS)("$name が見る台は、比べる job の台の全部である", ({ machines }) => {
+    const [first = ""] = machines;
     const matrix = calledJob(first)?.strategy?.matrix;
     const base = first.replace(/ \(\d+\)$/, "");
 
     expect(Object.keys(matrix ?? {}).length).toBeLessThanOrEqual(1);
-    expect(comparing).toEqual(
+    expect(machines).toEqual(
       matrix === undefined
         ? [base]
         : Object.values(matrix)
@@ -80,16 +80,19 @@ describe("merge の後の実行", () => {
 
   it.each(COMPARISONS)(
     "$name が見る step は、比べる job に 1 つだけある",
-    ({ comparing, step }) => {
-      for (const name of comparing) {
-        expect(calledJob(name)?.steps?.filter((each) => each.name === step)).toHaveLength(1);
+    ({ machines, steps }) => {
+      for (const name of machines) {
+        for (const step of steps) {
+          expect(calledJob(name)?.steps?.filter((each) => each.name === step)).toHaveLength(1);
+        }
       }
     },
   );
 
   it("VRT の印は、比べて通ったときだけ付く", () => {
-    const { step, comparing = [] } = COMPARISONS.find(({ name }) => name === "vrt") ?? {};
-    const mark = calledJob(comparing[0] ?? "")?.steps?.find(({ name }) => name === step);
+    const { steps: [step] = [], machines = [] } =
+      COMPARISONS.find(({ name }) => name === "vrt") ?? {};
+    const mark = calledJob(machines[0] ?? "")?.steps?.find(({ name }) => name === step);
 
     expect(mark?.if).toBe(
       "steps.vrt.outputs.compared == 'true' && steps.vrt.outputs.status == 'success'",

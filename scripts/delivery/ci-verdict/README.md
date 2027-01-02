@@ -22,6 +22,7 @@ verdict is then refused by GitHub.
 | --- | --- |
 | The PR | It is closed, conflicts with its base, or is behind it. GitHub has not worked out yet whether it conflicts |
 | Runs of GitHub Actions on the head, started by `pull_request` | One failed, was cancelled or has not finished. Required or not makes no difference. It cannot tell which PR a run belongs to. A run is finished in the list while one of its checks is not |
+| Results inherited after a [baseline retake](../inherit/README.md) | A skipped check lacks a reason in the CI run, or the parent's results or the base SHA no longer support the claimed inheritance |
 | Checks and commit statuses from outside GitHub Actions | One failed or has not finished |
 | The check code scanning adds for each tool | It has an annotation, which is a new finding, even when its conclusion is success. Its result could not be processed. A job ran the scan, but the check is not there or the report was not sent |
 | Review conversations | One is unresolved, an outdated one included |

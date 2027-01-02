@@ -73,6 +73,8 @@ function readSubject(): Subject {
     pullRequest: Number(required("PR_NUMBER")),
     headSha: required("HEAD_SHA"),
     headBranch: required("HEAD_BRANCH"),
+    baseBranch: process.env["GITHUB_BASE_REF"],
+    baseSha: process.env["BASE_SHA"],
   };
 }
 

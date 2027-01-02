@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-
-import type { PullRequest, Run } from "../../lib/actions-runs";
+import { CI_WORKFLOW, type PullRequest, type Run } from "../../lib/actions-runs";
+import type { FinishedJob } from "../../lib/finished-jobs";
+import { baseMark } from "../../lib/judged-base";
+import { INHERITED, inheritedMark } from "../inherit/checks";
 import {
   type Check,
   gather,
@@ -18,6 +20,26 @@ import {
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 const MERGE = "c".repeat(40);
+
+const done = (name: string, ...steps: readonly string[]): FinishedJob => ({
+  name,
+  succeeded: true,
+  steps: steps.map((step) => ({ name: step, succeeded: true })),
+});
+const scoping = (base: string): FinishedJob => done("static", baseMark(base));
+
+/** 全部の検査が走って通った CI の job。 */
+const JOBS = [scoping(BASE), ...INHERITED.map(({ verdict }) => done(verdict))];
+
+/** 挙げた検査を引き継いだ CI の job。 */
+function inheriting(...ids: readonly string[]): readonly FinishedJob[] {
+  const absent = INHERITED.filter(({ id }) => ids.includes(id)).map(({ verdict }) => verdict);
+
+  return [
+    ...JOBS.filter(({ name }) => !absent.includes(name)),
+    done("inherit", ...ids.map(inheritedMark)),
+  ];
+}
 
 const SCAN: Scan = {
   workflow: ".github/workflows/codeql.yaml",
@@ -69,6 +91,8 @@ const source = (over: Partial<Source> = {}): Source => ({
   checks: async (sha) => (sha === HEAD ? [check()] : []),
   statuses: async () => [],
   scanSteps: async () => ({ scanned: true, reported: true }),
+  jobs: async () => JOBS,
+  inheritable: async () => [],
   unresolved: async () => 0,
   ...over,
 });
@@ -214,11 +238,88 @@ describe("gather", () => {
     expect((await gathered({ checks: async () => [], ...over })).unreported).toEqual([]);
   });
 
+  it("CI が引き継いだと書いた検査を、この PR の head と base で確かめる", async () => {
+    const asked: unknown[] = [];
+    const { unconfirmed } = await gathered({
+      runs: async () => [run({ id: 4, workflow: CI_WORKFLOW })],
+      jobs: async (id) => {
+        asked.push([id, 1]);
+        return inheriting("test");
+      },
+      inheritable: async (subject) => {
+        asked.push(subject);
+        return ["test", "dast"];
+      },
+    });
+
+    expect(unconfirmed).toEqual([]);
+    expect(asked).toEqual([[4, 1], { head: HEAD, base: "release/v1.0.0", baseSha: BASE, pull: 7 }]);
+  });
+
+  it("通っていない CI の run と、ほかの workflow の run からは、走らなかった検査を探さない", async () => {
+    const jobs = async () => {
+      throw new Error("読んではいけません");
+    };
+    const runs = async () => [
+      run({ id: 4, workflow: CI_WORKFLOW, state: "failed" }),
+      run({ id: 5, workflow: ".github/workflows/lighthouse.yaml" }),
+    ];
+
+    expect(await gathered({ runs, jobs })).toMatchObject({ judged: true, unconfirmed: [] });
+  });
+
+  it("通った CI の run が、どれもいまの base を調べていれば、その base の結果とみなす", async () => {
+    const runs = async () => [
+      run({ id: 4, workflow: CI_WORKFLOW }),
+      run({ id: 5, workflow: CI_WORKFLOW }),
+    ];
+
+    expect((await gathered({ runs })).judged).toBe(true);
+  });
+
+  it.each([
+    { when: "前の run だけが、ほかの base を調べた", id: 4, replaced: [scoping("d".repeat(40))] },
+    { when: "後の run だけが、ほかの base を調べた", id: 5, replaced: [scoping("d".repeat(40))] },
+    { when: "前の run だけが、調べた base を残していない", id: 4, replaced: [] },
+    { when: "後の run だけが、調べた base を残していない", id: 5, replaced: [] },
+  ])("$whenなら、いまの base の結果とみなさない", async ({ id: other, replaced }) => {
+    const runs = async () => [
+      run({ id: 4, workflow: CI_WORKFLOW }),
+      run({ id: 5, workflow: CI_WORKFLOW }),
+    ];
+    const inherited = inheriting("test");
+    const jobs = async (id: number) =>
+      id === other ? [...replaced, ...inherited.slice(1)] : inherited;
+
+    expect((await gathered({ runs, jobs })).judged).toBe(false);
+  });
+
+  it("引き継いだと書いた検査が無ければ、直前の commit を読まない", async () => {
+    const inheritable = async () => {
+      throw new Error("読んではいけません");
+    };
+
+    expect(
+      (await gathered({ runs: async () => [run({ workflow: CI_WORKFLOW })], inheritable }))
+        .unconfirmed,
+    ).toEqual([]);
+  });
+
   it("未解決の会話の数を渡す", async () => {
     expect((await gathered({ unresolved: async () => 2 })).reading.unresolved).toBe(2);
   });
 
   // ----- 異常系 -----
+  it("走っていない検査のうち、理由が無いものと、引き継ぎを確かめられないものを挙げる", async () => {
+    const { unconfirmed } = await gathered({
+      runs: async () => [run({ workflow: CI_WORKFLOW })],
+      jobs: async () => inheriting("test", "dast").filter(({ name }) => name !== "app-build"),
+      inheritable: async () => ["dast"],
+    });
+
+    expect(unconfirmed).toEqual(["app-build", "test"]);
+  });
+
   it.each([[[]], [[check({ app: "外の app" })]]])(
     "走査が動いたのに、code scanning の検査が無い道具を 1 回だけ挙げる",
     async (checks) => {
