@@ -410,9 +410,17 @@ The plan is approved and implementation begins — the boundary between deciding
 only this skill knows. Stamp it, so this repository's own feedback loop can later say how long each
 phase actually took (ADR [0081](../../../docs/adr/0081-development-window-as-feedback-unit.md)):
 
+Before the first stage mark, set the target to the confirmed issue in the task worktree. Set it
+again when changing issues. Use the confirmed GitHub issue number in `ISSUE_NUMBER`. If setting the
+target fails, retry and report stage marks you could not attribute.
+After the last stage mark for the issue, clear the target with
+`.agents/closed-loop/marks.sh --phase-target none` before moving to unrelated work.
+
 ```sh
-.agents/closed-loop/marks.sh planApprovedAt 2>/dev/null || true
-.agents/closed-loop/marks.sh implStartedAt 2>/dev/null || true
+if .agents/closed-loop/marks.sh --phase-target issue "$ISSUE_NUMBER"; then
+  .agents/closed-loop/marks.sh planApprovedAt 2>/dev/null || true
+  .agents/closed-loop/marks.sh implStartedAt 2>/dev/null || true
+fi
 ```
 
 Follow the approved plan. These triggers are deliberately mechanical — relying on you to *notice* that

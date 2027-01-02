@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   collectWindows,
@@ -56,8 +56,16 @@ function isolatedMarks() {
       run("sh", [script, ...options], {
         env: { ...env, CODEX_THREAD_ID: "worker-test" },
       }),
-    direct: (name: string, ids: Record<string, string> = {}) =>
-      run("sh", [script, name], { env: { ...env, ...ids } }),
+    direct: (
+      name: string,
+      ids: Record<string, string> = {},
+      input?: string,
+      args: readonly string[] = [],
+    ) => {
+      const result = run("sh", [script, name, ...args], { env: { ...env, ...ids } });
+      if (input !== undefined) result.child.stdin?.end(input);
+      return result;
+    },
     hook: (event: string, session: string, trigger = "manual") => {
       const payload = {
         session_id: session,
@@ -134,6 +142,54 @@ describe("toEpochs", () => {
 });
 
 describe("collectWindows", () => {
+  it("閉じた窓の対象を解除しても、新しい窓を開かない", async () => {
+    const fixture = isolatedMarks();
+    await fixture.worker(["--phase-target", "issue", "21"]);
+    await fixture.worker(["closedAt"]);
+    await fixture.worker(["--phase-target", "none"]);
+    expect(fixture.windows()).toHaveLength(1);
+    expect(fixture.windows()[0]?.marks["closedAt"]).toEqual([expect.any(Number)]);
+  });
+
+  it("セッションが不明なら対象設定は失敗として返す", async () => {
+    const fixture = isolatedMarks();
+    await fixture.worker(["--phase-target", "issue", "21"]);
+    await expect(
+      fixture.direct("--phase-target", { CLOSED_LOOP_CODEX: "1" }, undefined, ["issue", "42"]),
+    ).rejects.toMatchObject({ code: 1 });
+    await fixture.worker(["commitAt"]);
+    expect(fixture.windows()[0]?.phaseTargets).toEqual({
+      "issue:21": { commitAt: [expect.any(Number)] },
+    });
+  });
+
+  it("同じ開発窓で対象を切り替えた場合も、打刻ごとの対象を保持する", async () => {
+    const fixture = isolatedMarks();
+    await fixture.worker(["--phase-target", "issue", "21"]);
+    await fixture.worker(["implStartedAt"]);
+    await fixture.worker(["--phase-target", "pr", "42"]);
+    await fixture.worker(["commitAt"]);
+    await fixture.worker(["--phase-target", "none"]);
+    await fixture.worker(["reviewStartedAt"]);
+
+    const [window] = fixture.windows();
+    expect(window?.marks).toMatchObject({
+      implStartedAt: [expect.any(Number)],
+      commitAt: [expect.any(Number)],
+      reviewStartedAt: [expect.any(Number)],
+    });
+    expect(window?.phaseTargets).toEqual({
+      "issue:21": { implStartedAt: window?.marks["implStartedAt"] },
+      "pr:42": { commitAt: window?.marks["commitAt"] },
+    });
+    const list = await fixture.worker(["--list"]);
+    expect(list.stdout).toMatch(/^commitAt \d+$/m);
+    expect(list.stdout).not.toContain("pr:42");
+    await expect(fixture.worker(["--phase-target", "issue", "01"])).rejects.toMatchObject({
+      code: 2,
+    });
+  });
+
   it("共通ディレクトリに置いた担当窓の読み取り元を元の作業ツリーへ戻す", () => {
     expect(
       collectWindows(
@@ -196,6 +252,10 @@ describe("collectWindows", () => {
     await repo.hook("pre-compact", "worker-test", "auto");
     expect((await repo.worker(["--worker-start"])).stdout.trim()).toBe(first);
     expect(readFileSync(join(base, first, "worker-note"), "utf8")).toBe("kind: ci\n");
+    await expect(
+      repo.direct("--feedback-note", { CODEX_THREAD_ID: "worker-test" }, "所見"),
+    ).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("worker-window") });
+    expect(existsSync(join(base, first, "feedbackNote"))).toBe(false);
     expect(existsSync(join(base, first, "closedAt"))).toBe(false);
     await repo.hook("pre-compact", "worker-test");
     expect(existsSync(join(base, first, "closedAt"))).toBe(true);
@@ -282,6 +342,60 @@ describe("collectWindows", () => {
     expect(other.windows().map((w) => w.marks)).toEqual([
       { openedAt: epoch, reviewStartedAt: epoch, mergedAt: epoch },
     ]);
+  });
+
+  it("開いている本人の Codex 窓だけに所見を保存し、更新はその一件を置き換える", async () => {
+    const repo = isolatedMarks();
+    const a = { CODEX_THREAD_ID: "a" };
+    await expect(repo.direct("--feedback-note", a, "最初の所見")).rejects.toMatchObject({
+      code: 1,
+    });
+    await repo.hook("session-start", "a");
+    await repo.hook("session-start", "b");
+    const windows = repo.windows();
+    const note = (sessionId: string) =>
+      join(
+        repo.loop,
+        "marks",
+        windows.find((window) => window.codex?.sessionId === sessionId)?.id ?? "",
+        "feedbackNote",
+      );
+
+    await repo.direct("--feedback-note", a, "最初の所見\n");
+    const atLimit = "あ".repeat(1365) + "\n";
+    await repo.direct("--feedback-note", a, atLimit);
+    expect(readFileSync(note("a"), "utf8")).toBe(atLimit);
+    await repo.direct("--feedback-note", a, "更新した所見\n");
+    await expect(repo.direct("--feedback-note", a, "あ".repeat(1400))).rejects.toMatchObject({
+      code: 1,
+    });
+    expect(readFileSync(note("a"), "utf8")).toBe("更新した所見\n");
+    expect(existsSync(note("b"))).toBe(false);
+
+    await repo.hook("session-end", "a");
+    await expect(repo.direct("--feedback-note", a, "閉じたあと")).rejects.toMatchObject({
+      code: 1,
+    });
+    expect(readFileSync(note("a"), "utf8")).toBe("更新した所見\n");
+    expect(repo.windows()).toHaveLength(2);
+  });
+
+  it("所見の入力中でも窓を閉じられ、閉じた窓に入力の残りを保存しない", async () => {
+    const repo = isolatedMarks();
+    await repo.hook("session-start", "a");
+    const save = repo.direct("--feedback-note", { CODEX_THREAD_ID: "a" });
+    const rejected = expect(save).rejects.toMatchObject({ code: 1 });
+    save.child.stdin?.write("入力中の所見");
+    await vi.waitFor(() => {
+      expect(readdirSync(repo.loop).some((name) => name.startsWith(".feedback."))).toBe(true);
+    });
+    await repo.hook("session-end", "a");
+    save.child.stdin?.end();
+    await rejected;
+
+    const [window] = repo.windows();
+    expect(window?.marks["closedAt"]).toEqual([expect.any(Number)]);
+    expect(existsSync(join(repo.loop, "marks", window?.id ?? "", "feedbackNote"))).toBe(false);
   });
 
   it("手動圧縮と並行したコミットは前後いずれかの窓に一度だけ入る", { timeout: 20000 }, async () => {

@@ -397,6 +397,14 @@ describe("containsQuote", () => {
   const quote =
     "ここは 40 文字を超える十分に長い発話の逐語であり、引用されたらすぐに分かるものである";
 
+  it("保存所見の照合では長い発話から転記された短い文も検出する", () => {
+    const source = [{ text: quote }];
+    const part = "引用されたらすぐに分かる";
+
+    expect(containsQuote(part, source)).toBe(false);
+    expect(containsQuote(part, source, 10)).toBe(true);
+  });
+
   // ----- 正常系 -----
   it("自分の言葉で言い直した文を逐語と見なさない", () => {
     expect(

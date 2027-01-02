@@ -61,6 +61,15 @@ describe("marksReader", () => {
     expect(marksReader.readMark(root, "w1-a", "claude")).toBe("session\n");
   });
 
+  it("所見は時刻として解釈せず、上限を越えた記録は読み取れないとする", () => {
+    const { root, marks } = workingTree();
+    const file = path.join(marks, "w1-a/feedbackNote");
+    writeFileSync(file, "kind: tooling\n");
+    expect(marksReader.readMark(root, "w1-a", "feedbackNote")).toBe("kind: tooling\n");
+    writeFileSync(file, "a".repeat(4097));
+    expect(() => marksReader.readMark(root, "w1-a", "feedbackNote")).toThrow(RangeError);
+  });
+
   // ----- 異常系 -----
   it.each(["", "時刻ではない\n"])("時刻を 1 つも読めない打刻「%s」を、失敗とする", (contents) => {
     const { root, mark } = workingTree();

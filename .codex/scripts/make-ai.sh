@@ -19,7 +19,7 @@ case "$target" in
     ;;
   ai-actionlint|ai-actions-comment-secret-lint|ai-actions-mise-pin-lint|\
   ai-actions-pin-check|ai-actions-required-check-lint|ai-actions-shellcheck|\
-  ai-actions-zizmor|ai-egress-check|ai-images-pin-check|ai-issue-field-lint|\
+  ai-actions-zizmor|ai-egress-check|ai-graphify-fetch|ai-images-pin-check|ai-issue-field-lint|\
   ai-scripts-test|ai-scripts-test-cached|ai-shellcheck|ai-suppression-expiry|\
   ai-tools-cooldown-audit|ai-version-stamp-check)
     exec make "$target"

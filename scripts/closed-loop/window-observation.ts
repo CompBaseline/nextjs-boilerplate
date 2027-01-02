@@ -80,12 +80,14 @@ function ownsDirectory(root: string, cwd: string): boolean {
  * @param source - 窓と記録の対応
  * @param from - 窓を開いた epoch 秒
  * @param to - 窓を閉じた epoch 秒
+ * @param inspectText - 照合できた発話・結果を手元で調べる読み手
  * @returns 観測できた集計値
  */
 function readCodexCounts(
   source: NonNullable<ClosedLoopWindow["codex"]>,
   from: number | null,
   to: number | null,
+  inspectText?: (text: string) => void,
 ): CodexCounts | undefined {
   if (from === null || to === null) return undefined;
   try {
@@ -99,23 +101,27 @@ function readCodexCounts(
       if (!fs.fstatSync(fd).isFile()) return undefined;
       const root = fs.realpathSync(source.root);
       const owned = new Map<string, boolean>();
-      return countCodexEvents(decodeCodexTranscript(file, fs.readFileSync(fd)), {
-        id: source.sessionId,
-        from,
-        to,
-        /**
-         * 同じディレクトリの所属判定を再利用する。
-         * @param cwd - 記録内の作業ディレクトリ
-         * @returns 対象の作業ツリーに属する場合は true
-         */
-        ownsDirectory(cwd) {
-          const known = owned.get(cwd);
-          if (known !== undefined) return known;
-          const result = ownsDirectory(root, cwd);
-          owned.set(cwd, result);
-          return result;
+      return countCodexEvents(
+        decodeCodexTranscript(file, fs.readFileSync(fd)),
+        {
+          id: source.sessionId,
+          from,
+          to,
+          /**
+           * 同じディレクトリの所属判定を再利用する。
+           * @param cwd - 記録内の作業ディレクトリ
+           * @returns 対象の作業ツリーに属する場合は true
+           */
+          ownsDirectory(cwd) {
+            const known = owned.get(cwd);
+            if (known !== undefined) return known;
+            const result = ownsDirectory(root, cwd);
+            owned.set(cwd, result);
+            return result;
+          },
         },
-      });
+        inspectText,
+      );
     } finally {
       fs.closeSync(fd);
     }
@@ -181,9 +187,13 @@ function readClaudeEvents(
  * 送信と手元の報告で共通の窓の観測を作る。
  *
  * @param window - 打刻とセッション記録の参照を含む窓。
+ * @param inspectCodexText - 保存所見と照合する場合に Codex の発話・結果を受け取る関数。
  * @returns 定量値と、任意の読解に使える範囲の Claude Code の出来事。
  */
-export function readWindowObservation(window: ClosedLoopWindow) {
+export function readWindowObservation(
+  window: ClosedLoopWindow,
+  inspectCodexText?: (text: string) => void,
+) {
   const openedAt = markAt(window, "openedAt");
   const closedAt = markAt(window, "closedAt");
   const source = window.codex;
@@ -192,7 +202,9 @@ export function readWindowObservation(window: ClosedLoopWindow) {
       ? readClaudeEvents(window.claude, openedAt, closedAt)
       : [];
   const codexCounts =
-    source === undefined ? undefined : readCodexCounts(source, openedAt, closedAt);
+    source === undefined
+      ? undefined
+      : readCodexCounts(source, openedAt, closedAt, inspectCodexText);
   const hasMaterial = inWindow.length > 0 || codexCounts !== undefined;
   const observation = {
     ...toObservation(window, inWindow.length > 0 ? countEvents(inWindow) : undefined),

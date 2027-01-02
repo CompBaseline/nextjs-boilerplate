@@ -92,7 +92,14 @@ function gapNote(gap: ReadingGap): readonly string[] {
  * @param phases - 段の区間
  * @returns 表の行、または区間なしの 1 行
  */
-function phaseLines(phases: readonly { from: string; to: string; seconds: number }[]): string[] {
+function phaseLines(
+  phases: readonly {
+    from: string;
+    to: string;
+    seconds: number;
+    target?: string;
+  }[],
+): string[] {
   if (phases.length === 0) {
     return ["区間なし（打刻が 1 つ以下）"];
   }
@@ -100,7 +107,14 @@ function phaseLines(phases: readonly { from: string; to: string; seconds: number
   return [
     "| 区間 | 実測 |",
     "| --- | --- |",
-    ...phases.map((phase) => `| ${phase.from} → ${phase.to} | ${humanize(phase.seconds)} |`),
+    ...phases.map((phase) => {
+      const target = phase.target === undefined ? "" : `[${phase.target}] `;
+      const elapsed =
+        phase.target !== undefined && phase.seconds < 0
+          ? `順序が逆（${-phase.seconds} 秒）`
+          : humanize(phase.seconds);
+      return `| ${target}${phase.from} → ${phase.to} | ${elapsed} |`;
+    }),
   ];
 }
 
@@ -125,7 +139,7 @@ function anomalyLines(anomalies: readonly { kind: string; detail: string }[]): s
  * 落とした節は**落としたと書きます**。黙って省くと、書かれなかったことと落としたことが
  * 同じ見た目になり、関門が働いた形跡が残りません。
  *
- * @param summary - モデルが読んだ結果。読解が無ければ undefined
+ * @param summary - モデルが読んだ結果または Codex の保存所見。無ければ undefined
  * @param gap - 読解が無いときの理由
  * @returns 節ごとの行、または読解が無かった理由
  */
@@ -134,7 +148,11 @@ function readingLines(summary: Summary | undefined, gap: ReadingGap): readonly s
     return gapNote(gap);
   }
 
-  return BODY_SECTIONS.flatMap((section) => {
+  const sections =
+    gap === "保存済みの所見"
+      ? BODY_SECTIONS.filter((section) => Object.hasOwn(summary.sections, section))
+      : BODY_SECTIONS;
+  return sections.flatMap((section) => {
     const text = summary.dropped.includes(section)
       ? DROPPED_NOTICE
       : drawModelProse(summary.sections[section] ?? UNWRITTEN_NOTICE);
@@ -148,7 +166,7 @@ function readingLines(summary: Summary | undefined, gap: ReadingGap): readonly s
  *
  * @param window - 窓の打刻
  * @param observation - 窓の観測
- * @param summary - モデルが読んだ結果。読解が無ければ `undefined`
+ * @param summary - モデルが読んだ結果または Codex の保存所見。無ければ `undefined`
  * @param gap - 読解が無いときの理由
  *
  * @remarks
@@ -199,6 +217,9 @@ export function renderIssueBody(
       ? [`- 人の発話: ${observation.humanPrompts} 回`]
       : []),
     ...toolCounts,
+    ...(observation.toolFailureBreakdown ?? []).map(
+      ({ tool, reason, count }) => `- 道具の失敗の内訳: ${tool} / ${reason} ${count} 回`,
+    ),
     ...(skills === "" ? [] : [`- スキル: ${skills}`]),
     "",
     "## 所見",
@@ -210,7 +231,9 @@ export function renderIssueBody(
     ...readingLines(summary, gap),
     "---",
     "",
-    "上半分は打刻と記録から機械が数えた事実、下半分は手元のモデルが読んだ結果である（ADR 0080 決定 2）。",
+    gap === "保存済みの所見"
+      ? "上半分は打刻と記録から機械が数えた事実、下半分は Codex が作業中に保存した所見である（ADR 0080 決定 2）。"
+      : "上半分は打刻と記録から機械が数えた事実、下半分は手元のモデルが読んだ結果である（ADR 0080 決定 2）。",
     "所見の正はこの issue が持ち、リポジトリの中には置かない（同 決定 4）。",
     "改善が着地したらこの issue を閉じる —— 着地の記録を別に持たない（同 決定 1）。",
   ];

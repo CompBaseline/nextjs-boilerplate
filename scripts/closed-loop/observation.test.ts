@@ -90,6 +90,39 @@ describe("renderObservation", () => {
 });
 
 describe("parseObservation", () => {
+  it("対象別の区間を往復し、対象の書式が違う区間は旧形式として数えない", () => {
+    const observation = toObservation(
+      {
+        ...WINDOW,
+        phaseTargets: { "issue:21": { implStartedAt: [150], commitAt: [160] } },
+      },
+      undefined,
+    );
+    const block = renderObservation(observation);
+    expect(observation.phases).toEqual([
+      { target: "issue:21", from: "implStartedAt", to: "commitAt", sec: 10 },
+    ]);
+    expect(parseObservation(block)).toEqual(observation);
+    for (const invalid of ["invalid", "", "   "]) {
+      expect(parseObservation(block.replace("issue:21", invalid))?.phases).toEqual([]);
+    }
+  });
+
+  it("秒数が空欄の区間は読み戻さない", () => {
+    const block = [
+      "```yaml closed-loop",
+      "windowId: w1-x",
+      "phases:",
+      "  - from: implStartedAt",
+      "    to: commitAt",
+      "    target: issue:21",
+      "    sec: ",
+      "```",
+    ].join("\n");
+
+    expect(parseObservation(block)?.phases).toEqual([]);
+  });
+
   it("Codex の観測元を保持し、未計測の失敗数を書かない", () => {
     const observation = {
       ...toObservation(WINDOW, undefined),
@@ -109,6 +142,17 @@ describe("parseObservation", () => {
     const body = `前置き\n\n${renderObservation(observation)}\n\n## 摩擦\n本文`;
 
     expect(parseObservation(body)).toEqual(observation);
+  });
+
+  it("失敗の内訳がある観測を同じ内訳で読み戻す", () => {
+    const observation = toObservation(WINDOW, {
+      ...COUNTS,
+      toolFailureBreakdown: [{ tool: "mcp", reason: "permission", count: 1 }],
+    });
+    expect(observation.toolFailureBreakdown).toEqual([
+      { tool: "mcp", reason: "permission", count: 1 },
+    ]);
+    expect(parseObservation(renderObservation(observation))).toEqual(observation);
   });
 
   it("観測できなかった項目を 0 にしない", () => {
