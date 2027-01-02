@@ -32,6 +32,7 @@ import {
   actionStateFromError,
   failedActionState,
   succeededActionState,
+  withoutFailureKind,
 } from "@/model/action-state";
 import { toCampaignId } from "@/model/campaign/campaign";
 import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
@@ -147,6 +148,14 @@ export async function createCampaignAction(
     if (held.kind === "expired") return { status: "expired" };
     if (held.kind === "mismatched") {
       return failedActionState({ formError: CAMPAIGN_TARGET_LOST_MESSAGE });
+    }
+    if (held.kind === "person-mismatch") {
+      return withoutFailureKind(
+        failedActionState({
+          formError: CAMPAIGN_TARGET_LOST_MESSAGE,
+          kind: ErrorKind.VIEWER_CHANGED,
+        }),
+      );
     }
 
     const parsed = parseCampaignForm(

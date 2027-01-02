@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ATTACHMENT_STATE } from "@/components/app-starter/attachment/attachment.definition";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { ViewerBoundary } from "@/components/viewer-boundary";
 import { failedActionState, idleActionState, succeededActionState } from "@/model/action-state";
 import { VIEWER_FIELD } from "@/model/viewer";
@@ -37,6 +38,22 @@ function uploader() {
 }
 
 describe("useProductImages", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる。ほかの失敗では確かめさせない", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    const upload = vi
+      .fn<() => Promise<ProductImageUploadState>>()
+      .mockResolvedValueOnce(failedActionState({ formError: "大きすぎます。" }))
+      .mockResolvedValueOnce(REFUSED_FOR_VIEWER);
+    const { result } = renderHook(() => useProductImages(upload), { wrapper });
+
+    await act(async () => result.current.add([fileOf("large.png")]));
+    expect(result.current.failed).toBe(true);
+    expect(countRefusals()).toBe(0);
+
+    await act(async () => result.current.add([fileOf("cover.png")]));
+    expect(countRefusals()).toBe(1);
+  });
+
   // ----- 正常系 -----
   it("何も選ばれていなければ空から始まる", () => {
     const { result } = renderHook(() => useProductImages(uploader()));

@@ -27,7 +27,7 @@ jobs:
   # Every check runs whether or not the ones before it passed, and turns red on the spot. What a
   # check is for is written where the check lives; here is only what sharing a job adds:
   #
-  # - `scripts/static-checks` lists the ids below and fails the job when one has no verdict. A new
+  # - `scripts/verification/static-checks` lists the ids below and fails the job when one has no verdict. A new
   #   check is added in both places.
   # - A step that stands down needs a condition declared there too, or it counts as not run.
   # - `lockfile-drift` comes first and `gen-drift` last, because the former reads tracked files
@@ -124,6 +124,34 @@ jobs:
             *.test.ts
             *.test.tsx
 
+      # The outputs of a job and the base of a finished run cannot be read from outside the run. What
+      # answers whether the pull request may be merged reads these steps by name instead.
+      - name: Check the pull request merge parents
+        id: judged-input
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$(git show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA" ]; then
+            echo "matched=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Judged against ${{ github.event.pull_request.base.sha }}
+        if: steps.judged-input.outputs.matched == 'true'
+        run: echo 'The name of this step is the record.'
+
+      - name: Judged merge ${{ github.sha }}
+        if: steps.judged-input.outputs.matched == 'true'
+        run: echo 'The name of this step is the record.'
+
+      - name: Leave out test
+        if: steps.heavy-scope.outputs.relevant == 'false'
+        run: echo 'The diff cannot reach test.'
+
+      - name: Leave out dast
+        if: steps.dast-scope.outputs.relevant == 'false'
+        run: echo 'The diff cannot reach dast.'
+
       # `baseline-retake.yaml` reads this to tell a comparison that was not needed from one that is
       # missing.
       - name: Write down which comparisons start
@@ -166,8 +194,8 @@ jobs:
 
             pnpm install --frozen-lockfile --ignore-scripts || {
               code=1
-              echo "--- pnpm-lock.yaml does not describe package.json ---"
-              echo "Run 'pnpm install' locally and commit the updated lockfile."
+              echo "--- pnpm install --frozen-lockfile --ignore-scripts failed ---"
+              echo "Read the pnpm error above. If it says pnpm-lock.yaml is not up to date, run 'pnpm install' locally and commit the updated lockfile."
             }
 
             git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml || {
@@ -253,7 +281,7 @@ jobs:
           # The same number as in `deferred-checks.yaml`, which says what it is for.
           ALERT_AT: "400"
         run: >-
-          pnpm exec tsx scripts/deferred-checks nudge
+          pnpm exec tsx scripts/verification/deferred-checks nudge
           "origin/${BASE_REF}" "${ALERT_AT}" "${LOGS}/deferred-checks.md"
           2>&1 | tee "${LOGS}/deferred-checks.log"
 
@@ -371,9 +399,9 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           STEPS: ${{ toJSON(steps) }}
-        run: pnpm exec tsx scripts/static-checks static
+        run: pnpm exec tsx scripts/verification/static-checks static
 
-      # `scripts/static-checks` cannot run without the dependencies, so this writes in its place.
+      # `scripts/verification/static-checks` cannot run without the dependencies, so this writes in its place.
       - name: Write the report when the preparation failed
         if: ${{ !cancelled() && steps.deps.outcome != 'success' }}
         shell: bash
@@ -490,6 +518,95 @@ jobs:
           body-file: ${{ runner.temp }}/static-report/report.md
           details-summary: "static checks log"
 
+  # A commit that only moves the pointer to the baseline images changes nothing the checks below read,
+  # so each takes the result of the parent commit when it really ran and passed there. Everything that
+  # cannot be confirmed means "run" (scripts/delivery/inherit/README.md).
+  #
+  # A job of its own, because it reads other runs: `static` and `app-build` run what the pull request
+  # installs, and get no permission for that.
+  inherit:
+    # A retake is pushed by an app, so nothing is asked about any other commit, and no machine starts
+    # for it. This decides only whether to ask. Who pushed is never a reason to inherit.
+    if: github.event.action == 'synchronize' && github.event.sender.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Reads the runs of the parent commit.
+      actions: read
+      checks: read
+      statuses: read
+    outputs:
+      app-build: ${{ steps.decide.outputs.app-build }}
+      test: ${{ steps.decide.outputs.test }}
+      dast: ${{ steps.decide.outputs.dast }}
+      purge-verify: ${{ steps.decide.outputs.purge-verify }} # sample:line
+
+    steps:
+      - name: Harden the runner
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+            172.17.0.1
+          allowed-domains: |
+            github.com
+            api.github.com
+            codeload.github.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            *.blob.core.windows.net
+            *.githubapp.com
+            mise-versions.jdx.dev
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up the pinned Node
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: core:node
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Look for checks that already passed on the parent commit
+        id: decide
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$(git show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA" ]; then
+            node scripts/delivery/inherit/index.ts
+          fi
+
+      # `make ci-verdict` reads from these steps which checks it has to confirm again.
+      - name: Inherit app-build
+        if: steps.decide.outputs.app-build == 'inherit'
+        run: echo 'The parent commit answers for app-build.'
+
+      - name: Inherit test
+        if: steps.decide.outputs.test == 'inherit'
+        run: echo 'The parent commit answers for test.'
+
+      - name: Inherit dast
+        if: steps.decide.outputs.dast == 'inherit'
+        run: echo 'The parent commit answers for dast.'
+
+      # sample:begin
+      - name: Inherit purge-verify
+        if: steps.decide.outputs.purge-verify == 'inherit'
+        run: echo 'The parent commit answers for purge-verify.'
+      # sample:end
   # The production build of this commit, and every check that reads it, so the head is built once.
   # The rules of `static` hold here too, and the order of the steps adds these:
   #
@@ -498,6 +615,8 @@ jobs:
   # - The base is checked out after the checks of the head's own tree. `next build` type-checks
   #   everything the tsconfig reaches, and a second tree without its dependencies would fail it.
   app-build:
+    needs: inherit
+    if: ${{ !cancelled() && (needs.inherit.result != 'success' || needs.inherit.outputs.app-build != 'inherit') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -622,7 +741,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.bundle-budget-scope.outputs.relevant == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.base_ref }}
+          ref: ${{ github.event.pull_request.base.sha }}
           path: base
           persist-credentials: false
 
@@ -640,7 +759,7 @@ jobs:
           pnpm build
 
       # Whether the increments fail the pull request or are only reported is decided by
-      # `scripts/bundle-budget/budget.ts`, from `GITHUB_BASE_REF`.
+      # `scripts/verification/bundle-budget/budget.ts`, from `GITHUB_BASE_REF`.
       - name: Bundle budget
         id: bundle-budget
         if: ${{ !cancelled() && steps.base-checkout.outcome == 'success' }}
@@ -711,9 +830,13 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           STEPS: ${{ toJSON(steps) }}
-        run: pnpm exec tsx scripts/static-checks app-build
+        run: pnpm exec tsx scripts/verification/static-checks app-build
 
-      # `scripts/static-checks` cannot run without the dependencies, so this writes in its place.
+      - name: Compared the bundle with the base build
+        if: steps.base-build.outcome == 'success' && steps.bundle-budget.outcome == 'success'
+        run: echo 'The name of this step is the record.'
+
+      # `scripts/verification/static-checks` cannot run without the dependencies, so this writes in its place.
       - name: Write the report when no check ran
         if: ${{ !cancelled() && steps.deps.outcome != 'success' }}
         shell: bash
@@ -838,8 +961,8 @@ jobs:
   # The permissions are what the called file asks for in all its jobs, the ones that stand down on a
   # pull request included. With one missing, GitHub refuses to start this whole workflow.
   test:
-    needs: static
-    if: needs.static.result == 'success' && needs.static.outputs.test != 'false'
+    needs: [static, inherit]
+    if: ${{ !cancelled() && needs.static.result == 'success' && needs.static.outputs.test != 'false' && (needs.inherit.result != 'success' || needs.inherit.outputs.test != 'inherit') }}
     permissions:
       contents: read
       pull-requests: write
@@ -868,16 +991,16 @@ jobs:
       BASELINE_APP_PRIVATE_KEY: ${{ secrets.BASELINE_APP_PRIVATE_KEY }}
 
   dast:
-    needs: static
-    if: needs.static.result == 'success' && needs.static.outputs.dast != 'false'
+    needs: [static, inherit]
+    if: ${{ !cancelled() && needs.static.result == 'success' && needs.static.outputs.dast != 'false' && (needs.inherit.result != 'success' || needs.inherit.outputs.dast != 'inherit') }}
     permissions:
       contents: read
     uses: ./.github/workflows/dast.yaml
 
   # sample:begin
   purge-verify:
-    needs: static
-    if: needs.static.result == 'success'
+    needs: [static, inherit]
+    if: ${{ !cancelled() && needs.static.result == 'success' && (needs.inherit.result != 'success' || needs.inherit.outputs.purge-verify != 'inherit') }}
     permissions:
       contents: read
     uses: ./.github/workflows/purge-verify.yaml
@@ -998,7 +1121,7 @@ jobs:
           status: ${{ needs.static.outputs.test == 'false' && 'success' || needs.test.outputs.status }}
           title: "${{ needs.static.outputs.test == 'false' && '## ⏭️ Test: SKIP (diff cannot reach a test)' || needs.test.outputs.title }}"
           body-file: ${{ runner.temp }}/heavy/test/test-comment.log
-          # `scripts/test-report` fences each unaltered value to its own content, which is the second way
+          # `scripts/verification/test-report` fences each unaltered value to its own content, which is the second way
           # the input's contract can be met.
           body-sanitized: "true"
           details-summary: "Vitest の失敗（全件）"
@@ -1040,7 +1163,7 @@ jobs:
           status: ${{ needs.static.outputs.e2e == 'false' && 'success' || needs.e2e.outputs.status }}
           title: "${{ needs.static.outputs.e2e == 'false' && '## ⏭️ E2E: SKIP (diff cannot reach a journey)' || needs.e2e.outputs.title }}"
           body-file: ${{ runner.temp }}/heavy/e2e/e2e.log
-          # Fenced by `scripts/test-report`, as in the test result above.
+          # Fenced by `scripts/verification/test-report`, as in the test result above.
           body-sanitized: "true"
           notes-file: ${{ runner.temp }}/heavy/e2e/e2e-notes.md
           details-summary: "E2E の失敗（全件）"
@@ -1112,6 +1235,7 @@ jobs:
     # boilerplate-only:replace-with
     # = needs:
     # =   - static
+    # =   - inherit
     # =   - app-build
     # =   - test
     # =   - vrt
@@ -1127,6 +1251,7 @@ jobs:
     # =   actions: read
     # =   # Reads the check suites, to notice a run the list of runs left out.
     # =   checks: read
+    # =   statuses: read
     # boilerplate-only:replace-end
     runs-on: ubuntu-24.04
     # Longer than the deadline `scripts/ci-gate/pace.ts` holds, so that the script gets to say why.
@@ -1174,6 +1299,7 @@ jobs:
       # =   env:
       # =     GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # =     NEEDS: ${{ toJSON(needs) }}
+      # =     BASE_SHA: ${{ github.event.pull_request.base.sha }}
       # =     PR_NUMBER: ${{ github.event.pull_request.number }}
       # =     HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       # =     HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}

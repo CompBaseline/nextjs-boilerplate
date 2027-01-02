@@ -30,6 +30,55 @@ describe("issueTitle", () => {
 });
 
 describe("renderIssueBody", () => {
+  it("保存済みの Codex 所見を読解結果と区別し、根拠と改善案を読み戻せる", () => {
+    const window = windowOf({ openedAt: [100], closedAt: [140] });
+    const sections = { 根拠: "復元が失敗した。", 改善案: "失敗した段階を表示する。" };
+    const body = renderIssueBody(
+      window,
+      { ...toObservation(window, undefined), client: "codex" },
+      { sections, kinds: ["tooling"], dropped: [] },
+      "保存済みの所見",
+    );
+
+    expect(body).toContain("Codex が作業中に保存した所見");
+    expect(body).not.toContain("モデルの出力なし");
+    expect(parseIssueSections(body)).toEqual(sections);
+  });
+
+  it("対象別の区間を表示し、負の区間は順序逆転として伝える", () => {
+    const window = {
+      ...windowOf({ openedAt: [100], closedAt: [300] }),
+      phaseTargets: {
+        "issue:21": { implStartedAt: [150], commitAt: [160] },
+        "pr:42": { commitAt: [200], reviewStartedAt: [180] },
+      },
+    };
+    const body = bodyOf(window);
+    expect(body).toContain("| [issue:21] implStartedAt → commitAt | 10 秒 |");
+    expect(body).toContain("| [pr:42] commitAt → reviewStartedAt | 順序が逆（20 秒） |");
+  });
+
+  it("失敗総数と固定分類ごとの件数を並べる", () => {
+    const window = windowOf({ openedAt: [100], closedAt: [140] });
+    const body = renderIssueBody(
+      window,
+      {
+        ...toObservation(window, undefined),
+        toolCalls: 3,
+        toolFailures: 2,
+        toolFailureBreakdown: [
+          { tool: "shell", reason: "timeout", count: 1 },
+          { tool: "other", reason: "unknown", count: 1 },
+        ],
+      },
+      undefined,
+      "読解を省いた",
+    );
+    expect(body).toContain("道具の呼び出し: 3 回（うち失敗 2）");
+    expect(body).toContain("道具の失敗の内訳: shell / timeout 1 回");
+    expect(body).toContain("道具の失敗の内訳: other / unknown 1 回");
+  });
+
   it("Codex の発話数を表示し、未計測のツール失敗数をゼロにしない", () => {
     const window = windowOf({ openedAt: [100], commitAt: [120], closedAt: [140] });
     const body = renderIssueBody(

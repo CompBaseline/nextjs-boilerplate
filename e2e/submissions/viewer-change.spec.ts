@@ -1,4 +1,4 @@
-import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 import {
   SCREEN_VIEWER_AS_HEADER,
@@ -15,13 +15,16 @@ import {
   holdSubmission,
   issue,
   noticeOf,
+  openConfirmed,
+  pauseClock,
   RESET_RETRIES,
   test,
   visibleButton,
   watchShown,
 } from "./test";
 
-const WHO = "**/api/submissions/who";
+const WHO_PATH = "/api/submissions/who";
+const WHO = `**${WHO_PATH}`;
 const SHOWN_PATH = "/api/submissions/shown";
 const SIGNED_OUT = "ログインしていません。";
 const UNCONFIRMED = "ログインしている人を確かめられませんでした。";
@@ -152,18 +155,23 @@ test("同じ人がログインし直しても、確かめる間だけ隠れ、�
   await openTyped(page);
   await addressField(page).focus();
   const checks = await holdChecks(page);
+  await pauseClock(page);
 
   try {
     await signInAs("user");
     await comeBack(page);
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(addressField(page)).toBeHidden();
+    // アプリは、答えを 5 秒待つ。その手前までは、書きかけを捨てない。
+    await page.clock.runFor(4_000);
     expect(await typedValues(page)).toBe(1);
+    await checks.release();
+    await expect(addressField(page)).toBeVisible();
   } finally {
-    checks.release();
+    await checks.release();
+    await page.clock.resume();
   }
 
-  await expect(addressField(page)).toBeVisible();
   await expect(addressField(page)).toHaveValue(TYPED);
   await expect(addressField(page)).toBeFocused();
   await expect(changeNotice(page, VIEWER_CHANGED)).toHaveCount(0);
@@ -187,17 +195,20 @@ test("開いた確認のダイアログは、確かめる間だけ隠れ、同�
     await expect(dialog).toBeVisible({ timeout: 1_000 });
   }).toPass();
   const checks = await holdChecks(page);
+  await pauseClock(page);
 
   try {
     await signInAs("user");
     await comeBack(page);
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(dialog).toBeHidden();
+    await checks.release();
+    await expect(dialog).toBeVisible();
   } finally {
-    checks.release();
+    await checks.release();
+    await page.clock.resume();
   }
 
-  await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
@@ -255,6 +266,50 @@ test("登録の途中でログアウトすると、入力が無くなり、ロ�
   await expect(page.locator(FILLED_REGION)).toHaveCount(0);
 });
 
+/** 止めてから渡した答えに付ける印。 */
+const HELD_HEADER = "x-test-held";
+
+/**
+ * 見ている人を確かめる通信を、アプリが打ち切っても続けさせる。
+ *
+ * @remarks
+ * 打ち切られた通信の答えは、アプリに届かない。届いた古い答えに従わないことは、続けさせないと確かめられない。
+ *
+ * 画面の時計を差し替える前に呼ぶ。差し替えた後だと、数が進まない。
+ *
+ * @param page - 確かめる画面を開いたページ
+ * @returns 止めてから渡した答えのうち、アプリに渡ってから 2 回描かれた数を読む関数。従わなかった答えも数える
+ */
+async function keepChecksAlive(page: Page): Promise<() => Promise<number>> {
+  const handled = await page.evaluateHandle(
+    ({ path, mark }) => {
+      const record = { count: 0 };
+      const send = window.fetch.bind(window);
+      const onFrame = window.requestAnimationFrame.bind(window);
+      window.fetch = async (input, init) => {
+        const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+        if (pathname !== path) return send(input, init);
+
+        const response = await send(input, { ...init, signal: null });
+        if (!response.headers.has(mark)) return response;
+        // 答えに従って描き直すなら、次に描くまでに済む。
+        onFrame(() =>
+          onFrame(() => {
+            record.count += 1;
+          }),
+        );
+
+        return response;
+      };
+
+      return record;
+    },
+    { path: WHO_PATH, mark: HELD_HEADER },
+  );
+
+  return () => handled.evaluate(({ count }) => count);
+}
+
 test("確かめている間にもう一度人が替わると、前の答えが後から届いても中身を戻さない", async ({
   page,
   signInAs,
@@ -262,48 +317,62 @@ test("確かめている間にもう一度人が替わると、前の答えが�
 }) => {
   await signInAs("user");
   await openTyped(page);
-  const { promise: held, resolve: hold } = Promise.withResolvers<Route>();
-  const { promise: answered, resolve: tellAnswered } = Promise.withResolvers<number>();
-  const { promise: released, resolve: release } = Promise.withResolvers<void>();
-  const { promise: delivered, resolve: tellDelivered } = Promise.withResolvers<void>();
-  await page.route(
-    WHO,
-    async (route) => {
-      const response = await route.fetch({ maxRetries: RESET_RETRIES });
-      hold(route);
-      tellAnswered(response.status());
-      await released;
-      await route.fulfill({ response });
-      tellDelivered();
-    },
-    { times: 1 },
-  );
+  const countHandled = await keepChecksAlive(page);
+  const answers: { readonly status: number; readonly deliver: () => Promise<void> }[] = [];
+  let isHolding = true;
+  await page.route(WHO, async (route) => {
+    if (!isHolding) return route.fallback();
+    const response = await route.fetch({ maxRetries: RESET_RETRIES });
+    if (!isHolding) return route.fulfill({ response });
+    const headers = { ...response.headers(), [HELD_HEADER]: "1" };
+    answers.push({
+      status: response.status(),
+      deliver: () => route.fulfill({ response, headers }),
+    });
+  });
+  const sameAnswers = () => answers.filter(({ status }) => status === 204);
+  const otherAnswers = () => answers.filter(({ status }) => status === 412);
+  await pauseClock(page);
 
   try {
     await signInAs("user");
     await comeBack(page);
-    await held;
-    expect(await answered).toBe(204);
+    await expect.poll(() => sameAnswers().length).toBeGreaterThan(0);
     await signInAs("user", `${subject}-other`);
     await comeBack(page);
-    await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
-    await expect(page.locator(FILLED_REGION)).toHaveCount(0);
+    await expect.poll(() => otherAnswers().length).toBeGreaterThan(0);
+    await expect(addressField(page)).toBeHidden();
+    expect(await typedValues(page)).toBe(1);
     const returned = await page.evaluateHandle((filled) => {
       const record = { isSeen: false };
       new MutationObserver(() => {
-        if (document.querySelector(filled) !== null) record.isSeen = true;
-      }).observe(document.body, { childList: true, subtree: true });
+        const regions = [...document.querySelectorAll(filled)];
+        if (regions.some((region) => getComputedStyle(region).visibility === "visible")) {
+          record.isSeen = true;
+        }
+      }).observe(document.body, { attributes: true, childList: true, subtree: true });
 
       return record;
     }, FILLED_REGION);
-    release();
-    await delivered;
+
+    const former = sameAnswers();
+    await Promise.all(former.map(({ deliver }) => deliver()));
+    await expect.poll(countHandled).toBe(former.length);
+    await expect(addressField(page)).toBeHidden();
+    expect(await typedValues(page)).toBe(1);
+
+    isHolding = false;
+    const rest = answers.filter((answer) => !former.includes(answer));
+    await Promise.all(rest.map(({ deliver }) => deliver()));
+    await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
+    await expect(page.locator(FILLED_REGION)).toHaveCount(0);
 
     await comeBack(page);
     await expect(page.locator(FILLED_REGION)).toHaveCount(0);
     expect(await returned.evaluate(({ isSeen }) => isSeen)).toBe(false);
   } finally {
-    release();
+    isHolding = false;
+    await page.clock.resume();
   }
   expect(await typedValues(page)).toBe(0);
 });
@@ -323,7 +392,7 @@ test("ログインの印が替わった後、答えが届かないままなら�
     await expect(changeNotice(page, UNCONFIRMED)).toHaveCount(1);
     await expect(page.locator(FILLED_REGION)).toHaveCount(0);
   } finally {
-    checks.release();
+    await checks.release();
   }
 });
 
@@ -492,7 +561,7 @@ for (const { when, isDiscardedFirst } of [
         value: new EventTarget(),
       });
     });
-    await old.goto(BULK_ISSUE_SCREEN.path);
+    await openConfirmed(old, BULK_ISSUE_SCREEN.path);
     const sender = await openWatched(context, BULK_ISSUE_SCREEN.path);
     const reported: string[] = [];
     sender.on("request", (request) => {
@@ -505,9 +574,7 @@ for (const { when, isDiscardedFirst } of [
     await held.send.arrived;
     const cookies = await cookieOf(context);
     const checks = await holdChecks(sender);
-    // 確かめる間は、画面の時計を止める。応答の遅さで、アプリの待つ期限を過ぎさせない。
-    await sender.clock.install();
-    await sender.clock.pauseAt(Date.now() + 3_000);
+    await pauseClock(sender);
 
     await signInAs(role, `${subject}-other`);
     await comeBack(sender);
@@ -515,7 +582,7 @@ for (const { when, isDiscardedFirst } of [
     await expect.poll(checks.count).toBeGreaterThan(0);
     await expect(sender.locator('[role="alertdialog"]')).toBeAttached();
     if (isDiscardedFirst) {
-      checks.release();
+      await checks.release();
       await expect(sender.locator(FILLED_REGION)).toHaveCount(0);
       await held.send.release(cookies);
     } else {
@@ -532,7 +599,7 @@ for (const { when, isDiscardedFirst } of [
       await expect(heading).toHaveCount(1);
       await bringIntoView(sender, succeeded);
       await sender.clock.runFor(1_000);
-      checks.release();
+      await checks.release();
       await expect(sender.locator(FILLED_REGION)).toHaveCount(0);
     }
     await expect(changeNotice(sender, VIEWER_CHANGED)).toHaveCount(1);
@@ -582,6 +649,7 @@ for (const { where, reopens } of [
     await expect(dialog).toHaveCount(reopens ? 0 : 1);
     const { sent } = await backend.report();
     const checks = await holdChecks(page);
+    await pauseClock(page);
 
     try {
       await signInAs(role);
@@ -589,10 +657,12 @@ for (const { where, reopens } of [
       await expect.poll(checks.count).toBeGreaterThan(0);
       await expect(terms).toBeHidden();
       await expect(terms).toHaveCount(1);
+      await checks.release();
+      await expect(terms).toBeVisible();
     } finally {
-      checks.release();
+      await checks.release();
+      await page.clock.resume();
     }
-    await expect(terms).toBeVisible();
 
     await signInAs(role, other);
     await comeBack(page);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  breakpointWidth,
   loadBands,
   loadBreakpoints,
   parseBreakpoints,
@@ -78,6 +79,20 @@ describe("parseBreakpoints", () => {
     expect(() => parseBreakpoints(JSON.stringify({ breakpoint: {} }))).toThrow(
       /breakpoint に値がありません/,
     );
+  });
+});
+
+describe("breakpointWidth", () => {
+  const breakpoints = new Map([["md", 768]]);
+
+  // ----- 正常系 -----
+  it("名前の段の幅を返す", () => {
+    expect(breakpointWidth(breakpoints, "md")).toBe(768);
+  });
+
+  // ----- 異常系 -----
+  it("その名前の段が無ければ、名前を添えて落とす", () => {
+    expect(() => breakpointWidth(breakpoints, "lg")).toThrow(/lg/);
   });
 });
 

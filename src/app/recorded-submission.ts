@@ -18,7 +18,12 @@ import {
 } from "@/features/admin/coupons/bulk-issue/issue-content";
 // sample:end
 import { loginPath } from "@/features/auth/facade/paths";
-import { type ActionState, actionStateFromError, withoutFailureKind } from "@/model/action-state";
+import {
+  type ActionState,
+  actionStateFromError,
+  carryViewerRefusal,
+  withoutFailureKind,
+} from "@/model/action-state";
 import { type ConflictMeaning, leavesOutcomeOpen } from "@/model/idempotency-key";
 import type {
   EndReply,
@@ -52,6 +57,9 @@ export const COUPON_BULK_ISSUE = {
 
 /** 画面から届いた値を読めなかったときの返事。 */
 export const UNREADABLE: StoppedReply = { status: "stopped", stop: "record-missing", view: null };
+
+/** 役割を失った人へ、終わらせる操作を断る返事。記録があるかは伝えない。 */
+export const ROLE_REFUSED: StoppedReply = { ...UNREADABLE, viewerRefused: true };
 
 const SETTLED = z.literal(true).brand<"submissionSettled">().parse(true);
 
@@ -119,7 +127,7 @@ export function toReserveReply(result: ReservationResult, returnTo: string): Res
  *
  * @remarks
  * 成立したか分からない記録が残っていれば、最後の応答が拒否でも、結果が分からない失敗として返します。
- * 画面はそのキーと入力を保ち、成立していないとは言いません。
+ * 画面はそのキーと入力を保ち、成立していないとは言いません。誰がログインしているかを理由に断られた印は残します。
  *
  * @typeParam T - 成功時に画面へ返す値
  * @typeParam TField - 項目エラーのキーになり得る項目名
@@ -155,7 +163,9 @@ export function toSendReply<T, TField extends string>(
 
       return {
         status: "failed",
-        state: isMisleading ? actionStateFromError(null) : result.value,
+        state: isMisleading
+          ? carryViewerRefusal(result.value, actionStateFromError(null))
+          : result.value,
         ...(result.isOpen ? {} : { settled: SETTLED }),
         view: result.view,
       };
@@ -164,17 +174,21 @@ export function toSendReply<T, TField extends string>(
 }
 
 /**
- * 送信への返事から、記録の状態を外す。
+ * 送信への返事を、操作の役割を失った人へ返す形にする。
  *
  * @remarks
- * 操作の役割を失った人へ返すときに使う。記録の内容と名前を、画面へ渡さない。
+ * 記録の内容と名前を、画面へ渡さない。止めた返事には、ログインの理由で断った印を付ける。
  *
  * @typeParam TState - 操作の結果の型
  * @param reply - 送信への返事
- * @returns 状態を null にした返事。成立した返事は状態を持たないので、そのまま
+ * @returns 記録の状態を null にした返事。成立した返事は、そのまま
  */
-export function withoutView<TState>(reply: SendReply<TState>): SendReply<TState> {
-  return reply.status === "completed" ? reply : { ...reply, view: null };
+export function toRoleRefused<TState>(reply: SendReply<TState>): SendReply<TState> {
+  if (reply.status === "completed") return reply;
+
+  return reply.status === "stopped"
+    ? { ...reply, view: null, viewerRefused: true }
+    : { ...reply, view: null };
 }
 
 /**

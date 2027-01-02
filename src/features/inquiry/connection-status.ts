@@ -1,5 +1,5 @@
-import type { StreamState } from "@/adapters/client/stream/subscription";
-import { STREAM_STOP_REASON } from "@/adapters/client/stream/subscription";
+import type { StreamState } from "@/adapters/client/stream/connection";
+import { STREAM_STOP_REASON } from "@/adapters/client/stream/connection";
 import {
   CONNECTION_STATUS,
   type ConnectionStatusValue,

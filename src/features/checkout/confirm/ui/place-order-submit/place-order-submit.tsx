@@ -4,6 +4,7 @@ import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } fro
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
+import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
 import { submissionFailureTitle } from "@/model/submission-title";
 
@@ -51,14 +52,16 @@ const UNREADABLE_CHANGED_MESSAGE =
  *
  * この画面では鍵が同じなので二度押しても購入は増えませんが、**それを理由に押せるまま残しません**
  * （押せなくする理由は `Button` の `pending`）。
+ *
+ * 前の注文の結果を確かめているあいだも押せなくします。
  */
 export function PlaceOrderSubmit({ label, orderable, fullWidth = false }: PlaceOrderSubmitProps) {
-  const { isPending } = usePlaceOrderState();
+  const { isChecking, isPending } = usePlaceOrderState();
 
   return (
     <Button
       className={fullWidth ? "w-full" : undefined}
-      disabled={!orderable}
+      disabled={!orderable || isChecking}
       pending={isPending}
       pendingLabel={PENDING_LABEL}
       type="submit"
@@ -93,20 +96,23 @@ function PlaceOrderNotice({
 }) {
   const { contentChanged, formError, outcomeOpen, recheck } = usePlaceOrderSubmission();
   const feedback = useRef<HTMLDivElement>(null);
+  const { runWhenShown } = usePersonalFocus();
 
   useLayoutEffect(() => {
     if (recheck === null) return;
 
-    const active = document.activeElement;
-    const form = active instanceof HTMLButtonElement ? active.form : active;
-    const isConfirming =
-      form instanceof HTMLFormElement &&
-      form.elements.namedItem(IDEMPOTENCY_KEY_FIELD) instanceof HTMLInputElement;
+    runWhenShown(() => {
+      const active = document.activeElement;
+      const form = active instanceof HTMLButtonElement ? active.form : active;
+      const isConfirming =
+        form instanceof HTMLFormElement &&
+        form.elements.namedItem(IDEMPOTENCY_KEY_FIELD) instanceof HTMLInputElement;
 
-    if (isConfirming || active === opener?.current || active === document.body) {
-      feedback.current?.focus();
-    }
-  }, [recheck, opener]);
+      if (isConfirming || active === opener?.current || isUnfocused(active)) {
+        feedback.current?.focus();
+      }
+    });
+  }, [recheck, opener, runWhenShown]);
 
   if (formError === null) {
     return null;

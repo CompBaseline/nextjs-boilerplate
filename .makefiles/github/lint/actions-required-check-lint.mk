@@ -6,7 +6,7 @@
 # ワークフロー 0 件) は exit 2。
 .PHONY: actions-required-check-lint ## 必須ステータスチェックが全 PR で報告されるかを検査
 
-ACTIONS_REQUIRED_CHECK_LINT := pnpm exec tsx scripts/required-check-lint
+ACTIONS_REQUIRED_CHECK_LINT := pnpm exec tsx scripts/verification/required-check-lint
 
 actions-required-check-lint:
 	@command -v pnpm >/dev/null 2>&1 || { echo "❌ pnpm が PATH にありません。make install-tools を実行し、shell の mise activate を済ませてください。"; exit 1; }

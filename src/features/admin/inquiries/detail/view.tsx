@@ -40,8 +40,6 @@ export type AdminInquiryDetailViewProps = {
 export const AdminInquiryDetailView = withScreenSpan(
   "features/admin/inquiries/detail/view",
   ({ history, inquiryId, replyAction, seat }: AdminInquiryDetailViewProps) => {
-    const first = history.messages.at(0);
-
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         {/* 画面上の見出しはパンくずが担う。支援技術向けの見出しは残す。 */}
@@ -54,7 +52,9 @@ export const AdminInquiryDetailView = withScreenSpan(
           <KeyValueItem>
             <KeyValueLabel>開始</KeyValueLabel>
             <KeyValueValue>
-              {first === undefined ? "まだやり取りがありません" : formatDateTime(first.createdAt)}
+              {history.startedAt === null
+                ? "まだやり取りがありません"
+                : formatDateTime(history.startedAt)}
             </KeyValueValue>
           </KeyValueItem>
         </KeyValueList>

@@ -189,5 +189,5 @@ is one point: **the contents are part of that "situation" too**.
 and it also holds on the copying side, so a surviving document holds it ([0028](../adr/0028-ui-component-interaction-seam.md)).
 Only this one looks at the contents, and it means something only upstream.
 
-Enforcement: the vocabulary 「この木の在庫を根拠にした除外」 (exclusion based on what this tree contains) in [`scripts/premise-lint`](../../scripts/premise-lint).
+Enforcement: the vocabulary 「この木の在庫を根拠にした除外」 (exclusion based on what this tree contains) in [`scripts/maintenance/premise-lint`](../../scripts/maintenance/premise-lint).
 The lint checks known phrases. In review, check whether other wording would still hold in a repository created from the template.

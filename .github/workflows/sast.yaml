@@ -73,6 +73,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             semgrep.dev
 
       - name: Checkout
@@ -104,6 +105,11 @@ jobs:
         with:
           tools: core:node aqua:pnpm/pnpm aqua:opengrep/opengrep
           github-token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          # The registry built into the pinned mise still names the Linux x64 asset of
+          # opengrep 1.x, which 2.x no longer ships. Remove this together with the file it
+          # points at once setup-mise pins 2026.12.15 or later.
+          MISE_AQUA_REGISTRIES: file://${{ github.workspace }}/.github/aqua-registry/opengrep.yaml
 
       - name: Install dependencies
         if: steps.scope.outputs.relevant == 'true'

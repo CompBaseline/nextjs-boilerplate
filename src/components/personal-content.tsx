@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 
+import { type ActionState, isRefusedForViewer } from "@/model/action-state";
 import type {
   DiscardReason,
   PersonalDrawing,
@@ -24,7 +25,15 @@ import type {
   ViewerQuestion,
 } from "@/model/viewer";
 
-import { keepOpenedReadable, PersonalLayer } from "./personal-layer";
+import {
+  isUnfocused,
+  keepOpenedReadable,
+  type PersonalFocus,
+  PersonalFocusContext,
+  PersonalLayer,
+  registerPersonalFocus,
+  usePersonalFocus,
+} from "./personal-layer";
 
 /** 人ごとの中身を見張る側。見張りが無ければ、中身は見せたままになる。 */
 export type PersonalWatcher = {
@@ -81,6 +90,13 @@ const OPERATIONS = [
 ];
 const SHOWN: PersonalView = { kind: "shown" };
 
+/** 訊くだけで、答えを聞かない側。中身を隠すのも外すのも、囲んでいる区画が行う。 */
+const UNHEARD: ViewerHearing = {
+  onAsked: () => {},
+  onConfirmed: () => {},
+  onDropped: () => {},
+};
+
 /**
  * 見張りが無い場所で、訊かずに本人として答える。
  *
@@ -88,11 +104,15 @@ const SHOWN: PersonalView = { kind: "shown" };
  * @returns 訊くとその場で答える口
  */
 function confirmAtOnce({ onAsked, onConfirmed }: ViewerHearing): ViewerHearingHandle {
+  /** 訊いたことと、本人だと確かめたことを、続けて知らせる。 */
+  const confirm = () => {
+    onAsked(0);
+    onConfirmed(0);
+  };
+
   return {
-    ask: () => {
-      onAsked(0);
-      onConfirmed(0);
-    },
+    ask: confirm,
+    refuse: confirm,
     look: () => {},
     stop: () => {},
   };
@@ -151,6 +171,97 @@ export function useDiscardReasons(): ReadonlySet<DiscardReason> {
  */
 export function usePersonalVisibility(): PersonalVisibility {
   return useContext(VisibilityContext);
+}
+
+/**
+ * 誰がログインしているかを理由に断られたとき、囲んでいる区画に、中身を見えなくしてから、いまの人を確かめさせる関数を読む。
+ *
+ * @remarks
+ * 断られた理由は見ません。呼ぶ側が、断られた結果 1 つにつき 1 度だけ呼びます。区画の外では何も起きません。
+ * 呼んだその場で、中身は見えていない扱いになります。見えているかで動きを変える側は、断られた結果を画面へ渡してから呼びます。
+ * 返す関数は、同じ区画にいる間は替わりません。
+ *
+ * @returns 確かめさせる関数
+ */
+export function useViewerRecheck(): () => void {
+  const { hear } = usePersonalVisibility();
+
+  return useCallback(() => {
+    const hearing = hear(UNHEARD);
+    hearing.refuse();
+    hearing.stop();
+  }, [hear]);
+}
+
+/**
+ * 誰がログインしているかを理由に断られたとき、画面に出ている区画のすべてに、中身を見えなくしてから、いまの人を確かめさせる関数を読む。
+ *
+ * @remarks
+ * 誰が見ても同じ画面に置き、区画に囲まれていない操作が使います。区画の中の操作は {@link useViewerRecheck} を使います。
+ * 呼ぶ側の中身は隠れません。断られた結果 1 つにつき 1 度だけ呼びます。
+ *
+ * @returns 確かめさせる関数
+ */
+export function useScreenRecheck(): () => void {
+  const id = useId();
+  const watcher = useContext(WatcherContext);
+
+  return useCallback(() => {
+    const hearing = watcher.hear(id, UNHEARD);
+    hearing.refuse();
+    hearing.stop();
+  }, [id, watcher]);
+}
+
+/**
+ * 届いた送信の結果が、誰がログインしているかを理由に断られたものなら、囲んでいる区画に、いまの人を確かめさせる。
+ *
+ * @remarks
+ * 新しく届いた結果 1 つにつき 1 度だけ確かめさせます。`useActionState` が返す結果を、読み替えずに渡します。
+ *
+ * 最初に描いたときに既にあった結果では、確かめさせません。画面がつながる前に送って断られた後の画面は、
+ * いまの人が開いたものだからです。
+ *
+ * @param state - `useActionState` が返す現在の結果
+ */
+export function useRefusedResultRecheck(state: ActionState<unknown>): void {
+  const recheckViewer = useViewerRecheck();
+  const seen = useRef(state);
+
+  useEffect(() => {
+    if (seen.current === state) return;
+    seen.current = state;
+    if (isRefusedForViewer(state)) recheckViewer();
+  }, [recheckViewer, state]);
+}
+
+/**
+ * 続けて送れる操作を、ログインの理由で断られた結果を受けるたびに、いまの人を確かめさせる形に包む。
+ *
+ * @remarks
+ * 1 つの `useActionState` へ応答を待たずに続けて送れる画面が、`useActionState` に渡す前の操作を包みます。
+ * まとめて届いた結果は最後の 1 件しか描かれないので、{@link useRefusedResultRecheck} では途中の結果を見落とします。
+ *
+ * 包んだ操作は画面の側の関数になるので、JavaScript が動く前の送信には使えません。
+ *
+ * @typeParam S - 操作が返す結果の型
+ * @param action - 送る操作
+ * @returns 結果を変えずに返す、包んだ操作
+ */
+export function useRecheckOnRefusal<S extends ActionState<unknown>>(
+  action: (previous: S, formData: FormData) => Promise<S>,
+): (previous: S, formData: FormData) => Promise<S> {
+  const recheckViewer = useViewerRecheck();
+
+  return useCallback(
+    async (previous: S, formData: FormData) => {
+      const result = await action(previous, formData);
+      if (isRefusedForViewer(result)) recheckViewer();
+
+      return result;
+    },
+    [action, recheckViewer],
+  );
 }
 
 /**
@@ -224,11 +335,16 @@ function focusedWithin(elements: readonly HTMLElement[]): HTMLElement | null {
  * **見せる前には、いつも見張る側に訊きます。** 裏に残された画面では、隠した跡が要素に付かず、`views` も
  * 古いことがあるためです。断られたら隠したままにし、`views` が替わったときにもう一度訊きます。
  *
+ * **預かった処理は、区画が外れたときと捨てたときに必ず捨てます。** 前の人の操作で預かったフォーカスの
+ * 移動を、次の人の画面で行わないためです。外側の区画が預かっている分も、`waiting` が替わったことで捨てます。
+ * 裏に残された画面から遅れて届いた分も、戻った後に行わないよう、預からずに捨てます。
+ *
  * @param root - 中身を囲む要素
  * @param layer - 中身が開いた層の描き先
  * @param id - 区画
  * @param views - 見張る側が最後に知らせた見え方
  * @param watcher - 見張る側
+ * @returns 中身に配る、フォーカスを読み、移す口と、中身が現れ直す前に呼ぶ関数
  */
 function useHiding(
   root: { readonly current: HTMLElement | null },
@@ -236,22 +352,58 @@ function useHiding(
   id: string,
   views: PersonalViews,
   watcher: PersonalWatcher,
-): void {
+): { readonly focus: PersonalFocus; readonly resume: () => void } {
   const focused = useRef<HTMLElement | null>(null);
   const reopen = useRef<(() => void) | null>(null);
+  const gate = useRef<"open" | "closed" | "discarded" | "detached">("open");
+  const waiting = useRef<(() => void)[]>([]);
+  const { runWhenShown: runWhenOuterShown, readFocused: readOuterFocused } = usePersonalFocus();
+
+  const runWhenShown = useCallback(
+    (task: (isDelayed: boolean) => void) => {
+      const issued = waiting.current;
+      /**
+       * 見えていれば行い、見えなければ預かる。捨てた後なら、何もしない。
+       *
+       * @param isDelayed - 外側の区画が預かった後か
+       */
+      const settle = (isDelayed: boolean) => {
+        if (waiting.current !== issued) return;
+        if (gate.current === "discarded" || gate.current === "detached") return;
+        if (gate.current === "closed") issued.push(() => task(true));
+        else task(isDelayed);
+      };
+      if (gate.current === "open") runWhenOuterShown(settle);
+      else settle(false);
+    },
+    [runWhenOuterShown],
+  );
+  const readFocused = useCallback(() => {
+    const element = readOuterFocused();
+
+    return gate.current === "closed" && isUnfocused(element)
+      ? (focused.current ?? element)
+      : element;
+  }, [readOuterFocused]);
 
   useLayoutEffect(
     () => () => {
       reopen.current?.();
       reopen.current = null;
+      gate.current = "detached";
+      waiting.current = [];
     },
     [],
   );
+  const resume = useCallback(() => {
+    if (gate.current === "detached") gate.current = "closed";
+  }, []);
 
   useLayoutEffect(() => {
     const { kind } = views.views.get(id) ?? SHOWN;
     const elements = existing([root.current, layer]);
     if (kind === "hidden" || (kind !== "discarded" && !watcher.reveal(id))) {
+      gate.current = "closed";
       if (reopen.current !== null) return;
       focused.current = focusedWithin(elements) ?? focused.current;
       for (const element of elements) element.setAttribute(VIEW_ATTRIBUTE, "hidden");
@@ -266,12 +418,37 @@ function useHiding(
 
     reopen.current?.();
     reopen.current = null;
-    const isUnfocused = document.activeElement === null || document.activeElement === document.body;
-    if (kind !== "discarded" && isUnfocused) focused.current?.focus({ preventScroll: true });
+    if (kind !== "discarded" && isUnfocused(document.activeElement))
+      focused.current?.focus({ preventScroll: true });
     focused.current = null;
     root.current?.getBoundingClientRect();
     for (const element of elements) element.removeAttribute(VIEW_ATTRIBUTE);
-  }, [id, layer, root, views, watcher]);
+
+    if (kind === "discarded") {
+      gate.current = "discarded";
+      waiting.current = [];
+
+      return;
+    }
+
+    gate.current = "open";
+    for (const task of waiting.current.splice(0)) runWhenShown(task);
+  }, [id, layer, root, runWhenShown, views, watcher]);
+
+  const focus = useMemo(() => ({ runWhenShown, readFocused }), [readFocused, runWhenShown]);
+
+  return { focus, resume };
+}
+
+/**
+ * 並びの後ろにある中身より先に、現れたことを知らせる。何も描かない。
+ *
+ * @param props - 現れるたびに呼ぶ関数
+ */
+function AppearanceSignal({ onAppear }: { readonly onAppear: () => void }) {
+  useLayoutEffect(() => onAppear(), [onAppear]);
+
+  return null;
 }
 
 /** {@link PersonalContent} の props。 */
@@ -405,7 +582,12 @@ function PersonalRegion({
     return () => watcher.leave(id);
   }, [watcher, id, viewer, viewedAs, attempt, pair, renderId, origin, startsHidden]);
 
-  useHiding(root, layer, id, personalViews, watcher);
+  const { focus, resume } = useHiding(root, layer, id, personalViews, watcher);
+
+  useLayoutEffect(
+    () => registerPersonalFocus(existing([root.current, layer]), focus),
+    [focus, layer],
+  );
 
   useEffect(() => {
     if (view.kind === "discarded") onDiscard?.();
@@ -415,9 +597,12 @@ function PersonalRegion({
 
   return (
     <div className={`contents ${HIDING_CLASS}`} data-slot="personal-content" ref={root}>
+      <AppearanceSignal onAppear={resume} />
       <VisibilityContext value={visibility}>
         <EnclosureContext value={enclose}>
-          <PersonalLayer value={layer}>{content}</PersonalLayer>
+          <PersonalFocusContext value={focus}>
+            <PersonalLayer value={layer}>{content}</PersonalLayer>
+          </PersonalFocusContext>
         </EnclosureContext>
       </VisibilityContext>
     </div>

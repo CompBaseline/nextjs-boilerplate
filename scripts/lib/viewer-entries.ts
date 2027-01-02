@@ -1,4 +1,4 @@
-import type { Area, BarePart, EntryRule } from "./viewer-content";
+import type { Area, BarePart, EntryRule, ReceiverRule } from "./viewer-content";
 
 const PERSON_AREA: Area = {
   module: "src/app/personal-area",
@@ -245,3 +245,71 @@ export const ALWAYS_ENCLOSED: readonly string[] = [
   "src/app/(shop)/cart/page.tsx", // sample:line
   "src/app/(auth)/onboarding/page.tsx", // sample:line
 ];
+
+// sample:begin
+const BY_HELD_SUBMISSION: ReceiverRule = {
+  kind: "delegated",
+  receipts: 1,
+  to: "src/components/use-held-submission.tsx",
+};
+const BY_PRODUCT_FORM: ReceiverRule = {
+  kind: "delegated",
+  receipts: 1,
+  to: "src/features/admin/products/use-product-form.ts",
+};
+// sample:end
+
+export const RESULT_RECEIVERS: Readonly<Record<string, ReceiverRule>> = {
+  "src/components/use-held-submission.tsx": {
+    kind: "checked",
+    receipts: 0,
+    reason:
+      "預けた送信の結果は `useActionState` を通らない。確かめさせる関数を送る口へ渡し、答えを受けた所で確かめる",
+  },
+  "src/components/use-recorded-submission.tsx": {
+    kind: "checked",
+    receipts: 1,
+    reason: "送る前の記録、送信、終わらせる操作の答えを、それぞれ受けた所で確かめる",
+  },
+  "src/features/dev-session/ui/session-form/session-form.tsx": {
+    kind: "exempt",
+    receipts: 1,
+    reason:
+      "session を作る開発用の操作で、いまの人として行う操作ではなく、人が違うことでは断られない",
+  },
+  "src/features/dev-session/ui/current-session/current-session.tsx": {
+    kind: "exempt",
+    receipts: 1,
+    reason:
+      "session を捨てる開発用の操作で、いまの人との照らし合わせをせず、人が違うことでは断られない",
+  },
+  // sample:begin
+  "src/features/account/onboarding/view.tsx": BY_HELD_SUBMISSION,
+  "src/features/admin/campaigns/new/view.tsx": BY_HELD_SUBMISSION,
+  "src/features/admin/inquiries/detail/ui/conversation/conversation.tsx": BY_HELD_SUBMISSION,
+  "src/features/inquiry/thread/ui/conversation/conversation.tsx": BY_HELD_SUBMISSION,
+  "src/features/admin/products/new/view.tsx": BY_PRODUCT_FORM,
+  "src/features/admin/products/edit/view.tsx": BY_PRODUCT_FORM,
+  "src/features/admin/products/use-product-images.ts": {
+    kind: "checked",
+    receipts: 0,
+    reason: "画像は選ぶたびに 1 枚ずつ送り、`useActionState` を通らない。1 枚ごとの答えで確かめる",
+  },
+  "src/features/admin/shipments/ui/shipment-queue/shipment-queue.tsx": {
+    kind: "delegated",
+    receipts: 1,
+    to: "src/features/admin/shipments/ui/dispatch-group/dispatch-group.tsx",
+  },
+  "src/features/cart/facade/add-to-cart/add-to-cart-button.tsx": {
+    kind: "checked",
+    receipts: 2,
+    reason:
+      "商品は誰が見ても同じなので、操作は区画の外にある。答えを受けた所で、画面に出ている区画に確かめさせる",
+  },
+  "src/features/cart/ui/row-results/row-results.tsx": {
+    kind: "exempt",
+    receipts: 1,
+    reason: "画面がつながる前に送った結果だけを受ける。その画面は、いまの人が開いた物になる",
+  },
+  // sample:end
+};

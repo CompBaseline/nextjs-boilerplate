@@ -7,6 +7,7 @@ import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
+import { hideableArea } from "@/components/personal-layer.fixture";
 import { ErrorKind } from "@/errors/error-kind";
 import { idleActionState } from "@/model/action-state";
 import type { CartLine } from "@/model/cart/cart";
@@ -65,6 +66,40 @@ function renderWithCoupon() {
       </PlaceOrderStateProvider>
     </OrderStage>,
   );
+}
+
+/** 金額の確かめを開いた姿の代わり。 */
+function OpenCheck() {
+  const { setPriceCheckOpen } = usePlaceOrderState();
+  const open = useCallback(() => setPriceCheckOpen(true), [setPriceCheckOpen]);
+
+  return (
+    <button onClick={open} type="button">
+      金額を確かめる
+    </button>
+  );
+}
+
+/** 開いた確かめと、それに替わる確定の form のどちらかを描く木。 */
+function checkedTreeOf(isReplaced: boolean) {
+  return (
+    <OrderStage>
+      <PlaceOrderStateProvider coupons={[]} lines={ORDERABLE_CART.lines}>
+        {isReplaced ? <PlaceOrderForm orderable /> : <OpenCheck />}
+      </PlaceOrderStateProvider>
+    </OrderStage>
+  );
+}
+
+/** 確かめを開き、中身を隠したまま、確定の form に替える。 */
+async function replaceWhileHidden() {
+  const { hide, show, wrapper } = hideableArea();
+  const { rerender } = render(checkedTreeOf(false), { wrapper });
+  await userEvent.click(screen.getByRole("button", { name: "金額を確かめる" }));
+  act(hide);
+  rerender(checkedTreeOf(true));
+
+  return { show };
 }
 
 const STOPPED: PlaceOrderFormState = {
@@ -298,6 +333,26 @@ describe("PlaceOrderForm", () => {
     renderForm(false);
 
     expect(screen.getByRole("button", { name: "注文を確定する" })).toBeDisabled();
+  });
+
+  it("隠れている間に、開いていた確かめと替わったら、見えた後に、form が focus を受ける", async () => {
+    const { show } = await replaceWhileHidden();
+    const form = screen.getByRole("form", { name: "注文を確定する" });
+    expect(form).not.toHaveFocus();
+
+    act(show);
+
+    expect(form).toHaveFocus();
+  });
+
+  it("隠れている間に替わり、見えたときに focus がほかにあれば、奪わない", async () => {
+    render(<input aria-label="検索" />);
+    const { show } = await replaceWhileHidden();
+    act(() => screen.getByLabelText("検索").focus());
+
+    act(show);
+
+    expect(screen.getByLabelText("検索")).toHaveFocus();
   });
 
   it("a11y 自動検査に違反しない", async () => {

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { zstdDecompressSync } from "node:zlib";
+import { recordToolFailure, type ToolFailure, toolFailureReason } from "./tool-failures.js";
 
 /** Codex が古い記録を圧縮するときに、元のファイル名へ足す拡張子。 */
 export const COMPRESSED_SUFFIX = ".zst";
@@ -11,6 +12,7 @@ export type CodexCounts = {
   readonly humanPrompts: number;
   readonly toolCalls: number;
   readonly toolFailures?: number;
+  readonly toolFailureBreakdown?: readonly ToolFailure[];
   readonly interrupts: number;
 };
 
@@ -28,8 +30,14 @@ type RolloutRecord = {
   readonly id?: unknown;
   readonly cwd?: unknown;
   readonly is_error?: unknown;
+  readonly call_id?: unknown;
+  readonly name?: unknown;
+  readonly error_code?: unknown;
+  readonly exit_code?: unknown;
   readonly output?: unknown;
   readonly text?: unknown;
+  readonly message?: unknown;
+  readonly content?: unknown;
 };
 
 /**
@@ -108,10 +116,11 @@ export function decodeCodexTranscript(
 function toolResult(payload: RolloutRecord): boolean | undefined {
   if (typeof payload.is_error === "boolean") return !payload.is_error;
   const raw = Array.isArray(payload.output) ? object(payload.output[0])?.text : payload.output;
-  if (typeof raw !== "string") return undefined;
-  if (raw.startsWith("Script failed")) return false;
-  if (raw.startsWith("Script completed")) return true;
-  return undefined;
+  if (typeof raw === "string") {
+    if (raw.startsWith("Script failed")) return false;
+    if (raw.startsWith("Script completed")) return true;
+  }
+  return toolFailureReason(payload.error_code, payload.exit_code) === "unknown" ? undefined : false;
 }
 
 /**
@@ -175,15 +184,46 @@ function eventKind(
 }
 
 /**
+ * 引用の照合対象になる発話と結果を得る。
+ * @param record - セッション記録の外側のレコード
+ * @param payload - 発話や結果の詳細
+ * @returns 比較できるテキスト。所見の書き込みを含むツール呼び出しの引数は含めない
+ */
+function quoteText(record: RolloutRecord, payload: RolloutRecord): readonly string[] {
+  if (record.type === "event_msg" && payload.type === "user_message") {
+    return typeof payload.message === "string" ? [payload.message] : [];
+  }
+  if (record.type !== "response_item") return [];
+  if (
+    payload.type !== "message" &&
+    payload.type !== "function_call_output" &&
+    payload.type !== "custom_tool_call_output"
+  ) {
+    return [];
+  }
+
+  const content = payload.type === "message" ? payload.content : payload.output;
+  if (typeof content === "string") return [content];
+  return Array.isArray(content)
+    ? content.flatMap((part: unknown) => {
+        const text = object(part)?.text;
+        return typeof text === "string" ? [text] : [];
+      })
+    : [];
+}
+
+/**
  * 窓に紐付いた Codex の記録から定量値を数える。
  * @remarks 隣り合う窓に同じ記録が入らないよう、時刻範囲の上限は含めない。
  * @param transcript - セッションのローカル記録
  * @param window - セッション ID、時刻の範囲、作業ツリーの判定
+ * @param inspectText - 窓内の発話や結果を所見との引用照合に使う場合の読み手
  * @returns 観測できた集計値
  */
 export function countCodexEvents(
   transcript: string,
   window: SessionWindow,
+  inspectText?: (text: string) => void,
 ): CodexCounts | undefined {
   const firstNewline = transcript.indexOf("\n");
   if (firstNewline < 0) return undefined;
@@ -195,6 +235,8 @@ export function countCodexEvents(
   let interrupts = 0;
   let sawEvent = false;
   let toolFailures: number | undefined;
+  const calls = new Map<string, string>();
+  const failures = new Map<string, ToolFailure>();
 
   for (const line of transcript.slice(firstNewline + 1).split("\n")) {
     const record = parse(line);
@@ -204,6 +246,8 @@ export function countCodexEvents(
       inScope = window.ownsDirectory(payload.cwd);
     }
     if (!inScope || !isWithinWindow(record.timestamp, window)) continue;
+
+    if (inspectText !== undefined) quoteText(record, payload).forEach(inspectText);
 
     const kind = eventKind(record, payload);
     switch (kind) {
@@ -215,10 +259,21 @@ export function countCodexEvents(
         break;
       case "call":
         toolCalls += 1;
+        if (typeof payload.call_id === "string" && typeof payload.name === "string") {
+          calls.set(payload.call_id, payload.name);
+        }
         break;
       case "success":
+        toolFailures ??= 0;
+        break;
       case "failure":
-        toolFailures = (toolFailures ?? 0) + Number(kind === "failure");
+        toolFailures = (toolFailures ?? 0) + 1;
+        recordToolFailure(
+          failures,
+          typeof payload.call_id === "string" ? calls.get(payload.call_id) : undefined,
+          payload.error_code,
+          payload.exit_code,
+        );
         break;
       default:
         continue;
@@ -227,5 +282,11 @@ export function countCodexEvents(
   }
 
   if (!sawEvent) return undefined;
-  return { humanPrompts, toolCalls, interrupts, toolFailures };
+  return {
+    humanPrompts,
+    toolCalls,
+    interrupts,
+    toolFailures,
+    ...(failures.size === 0 ? {} : { toolFailureBreakdown: [...failures.values()] }),
+  };
 }

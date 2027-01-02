@@ -12,7 +12,7 @@
 #
 # base-branch / base-merge だけ pnpm の依存検査を外して起動する。引くのは node 組み込みと
 # リポジトリ内のモジュールだけで依存の新旧が答えを変えず、かつ分岐元は node_modules を入れる
-# 前に要るため。前提の維持は scripts/verify-deps-bypass.gate.test.ts が見る。
+# 前に要るため。前提の維持は scripts/development/gates/verify-deps-bypass.gate.test.ts が見る。
 base-branch:
 	@pnpm --config.verify-deps-before-run=false exec tsx scripts/base-branch
 

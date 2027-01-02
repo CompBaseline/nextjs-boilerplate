@@ -22,6 +22,9 @@ import {
   type ViewerAsk,
 } from "./viewer-turns";
 
+/** cookie の変化を知らせないブラウザーで、組を読み直す間隔。 */
+const COOKIE_REREAD_MS = 2000;
+
 /** 送っている通信。同じ時に決まった、同じ問いの照会をまとめる。 */
 type Check = {
   readonly question: ViewerQuestion;
@@ -80,6 +83,7 @@ export class ViewerWatcher {
       );
 
     if ("cookieStore" in window) on(window.cookieStore, "change", () => ({ kind: "checked" }));
+    else this.#rereadWhileVisible(signal);
     on(document, "visibilitychange", () => ({ kind: isVisible() ? "came-front" : "went-back" }));
     on(window, "focus", () => ({ kind: "focused" }));
     window.addEventListener(
@@ -104,6 +108,27 @@ export class ViewerWatcher {
       clearTimeout(this.#timer);
       for (const { controller } of this.#checks) controller.abort();
     };
+  }
+
+  /**
+   * 画面が前に出ている間だけ、組を一定の間隔で読み直す。
+   *
+   * @param signal - 読み直すのをやめる合図
+   */
+  #rereadWhileVisible(signal: AbortSignal): void {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    /** 画面が前に出ているかに合わせて、始めるか止める。 */
+    const follow = () => {
+      clearInterval(timer);
+      if (!isVisible()) return;
+      timer = setInterval(() => this.#dispatch({ kind: "checked" }), COOKIE_REREAD_MS);
+    };
+
+    document.addEventListener("visibilitychange", follow, { signal });
+    window.addEventListener("pagehide", () => clearInterval(timer), { signal });
+    window.addEventListener("pageshow", follow, { signal });
+    signal.addEventListener("abort", () => clearInterval(timer));
+    follow();
   }
 
   /**
@@ -185,6 +210,7 @@ export class ViewerWatcher {
 
     return {
       ask: () => this.#dispatch({ kind: "delivered" }),
+      refuse: () => this.#dispatch({ kind: "refused" }),
       look: () => this.#dispatch({ kind: "checked" }),
       stop: () => {
         this.#hearings.delete(hearing);

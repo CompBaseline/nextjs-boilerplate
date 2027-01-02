@@ -73,7 +73,7 @@ concurrency:
 
 jobs:
   retake:
-    # A run outside a pull request has no branch to push a pointer onto.
+    # A merge group can contain multiple pull requests. Retake only from the comparison for one PR.
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -112,6 +112,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             fonts.googleapis.com
             fonts.gstatic.com
             mcr.microsoft.com
@@ -325,8 +326,11 @@ jobs:
             fi
 
             # A comparison that did not start is listed under the name of the job that calls it.
-            job="$(jq -r --arg name "$name" '[.jobs[] | select(.name == "\($name) / \($name)"
-              or (.name == $name and .conclusion == "skipped"))][0]
+            job="$(jq -r --arg name "$name" '
+              .jobs as $jobs
+              | (if $name == "e2e" and any($jobs[]; .name | startswith("e2e / suites ("))
+                 then "e2e / suites (visual-a11y) / run" else "\($name) / \($name)" end) as $comparison
+              | [$jobs[] | select(.name == $comparison or (.name == $name and .conclusion == "skipped"))][0]
               | if . == null then "missing" else "\(.conclusion) \(.started_at) \(.completed_at // "-")" end' <<<"$jobs")"
 
             # `-` sorts before every time, so a job without an end time matches no report.
@@ -453,6 +457,7 @@ jobs:
       # Refusing is the honest move: the person merges base in and the next
       # comparison picks the label up again.
       - name: Refuse a branch that is behind its base
+        id: capture-base
         if: steps.gate.outputs.deferred == 'false'
         env:
           GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
@@ -460,12 +465,16 @@ jobs:
           BASE: ${{ steps.pr.outputs.base_ref }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          behind="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD_SHA" --jq .behind_by)"
+          set -euo pipefail
+          comparison="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD_SHA")"
+          behind="$(jq -er '.behind_by | numbers' <<<"$comparison")"
           if [ "$behind" != "0" ]; then
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body \
               "❌ base より ${behind} コミット遅れています。判定される木と撮る木が食い違うため、${BASE} を取り込んでください。"
             exit 1
           fi
+          base_sha="$(jq -er '.base_commit.sha | select(test("^[a-f0-9]{40}$"))' <<<"$comparison")"
+          echo "sha=$base_sha" >> "$GITHUB_OUTPUT"
 
       # Asked of the ruleset itself. A second copy of the guarded branch patterns here would
       # drift from `.github/settings/rulesets/`, which is what enforces them.
@@ -478,8 +487,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          guarded="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/rules/branches/$BRANCH" \
-            --jq 'any(.[]; .type == "pull_request")')"
+          branch="$(jq -nr --arg ref "$BRANCH" '$ref | @uri')"
+          rules="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/rules/branches/$branch" --paginate --slurp)"
+          guarded="$(jq 'any(.[][]; .type == "pull_request" or .type == "merge_queue")' <<<"$rules")"
 
           if [ "$guarded" = 'true' ]; then
             echo 'route=pull-request' >> "$GITHUB_OUTPUT"
@@ -667,7 +677,7 @@ jobs:
           # message and the pull-request comment. It originates in the story catalogue
           # committed to this repository, so it should never leave the accepted set — if it
           # does, the report's shape changed, and this refuses rather than pass it on.
-          if printf '%s' "$ids" | LC_ALL=C grep -q '[^A-Za-z0-9/._,-]'; then
+          if LC_ALL=C grep -q '[^A-Za-z0-9/._,-]' <<< "$ids"; then
             echo '❌ 報告の story id が許可した文字集合を外れています。'
             exit 1
           fi
@@ -700,7 +710,7 @@ jobs:
 
           # Same bounding as the stories above: delete what has no screen left, retake what
           # was reported plus what has no baseline yet.
-          orphans="$(pnpm exec tsx scripts/e2e orphans tmp/e2e/report.json)"
+          orphans="$(pnpm exec tsx scripts/verification/e2e orphans tmp/e2e/report.json)"
           if [ -n "$orphans" ]; then
             echo "$orphans" | while IFS= read -r baseline; do
               [ -n "$baseline" ] || continue
@@ -708,8 +718,8 @@ jobs:
             done
           fi
 
-          failed="$(pnpm exec tsx scripts/e2e names tmp/e2e/report.json)"
-          missing="$(pnpm exec tsx scripts/e2e missing tmp/e2e/report.json)"
+          failed="$(pnpm exec tsx scripts/verification/e2e names tmp/e2e/report.json)"
+          missing="$(pnpm exec tsx scripts/verification/e2e missing tmp/e2e/report.json)"
           names="$(printf '%s\n%s\n' "$failed" "$missing" | tr ',' '\n' | sed '/^$/d' | sort -u | paste -sd, -)"
           # E2E can fail on a journey alone, which no retake repairs. The stories are still
           # taken; the comment says why the screens were not.
@@ -718,7 +728,7 @@ jobs:
             echo 'ℹ️ 画面の報告に画像の差分がありません。画面は撮り直しません。'
             exit 0
           fi
-          if printf '%s' "$names" | LC_ALL=C grep -q '[^A-Za-z0-9/._,-]'; then
+          if LC_ALL=C grep -q '[^A-Za-z0-9/._,-]' <<< "$names"; then
             echo '❌ 報告の画面名が許可した文字集合を外れています。'
             exit 1
           fi
@@ -770,6 +780,33 @@ jobs:
           ids="$(IFS=,; echo "${taken[*]}")"
           echo "ids=${ids}" >> "$GITHUB_OUTPUT"
 
+      - name: Recheck the pull request before publishing baselines
+        id: publish-guard
+        if: steps.gate.outputs.deferred == 'false'
+        env:
+          GH_TOKEN: ${{ steps.api-token.outputs.token || secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.pr.outputs.number }}
+          BASE: ${{ steps.pr.outputs.base_ref }}
+          BASE_SHA: ${{ steps.capture-base.outputs.sha }}
+          HEAD_REF: ${{ steps.pr.outputs.head_ref }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          pr="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/pulls/$PR")"
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg base "$BASE" --arg head "$HEAD_REF" \
+            --arg sha "$HEAD_SHA" '.state == "open" and .base.ref == $base and
+              .head.ref == $head and .head.repo.full_name == $repo and .head.sha == $sha' <<<"$pr" >/dev/null || {
+            echo '❌ 撮り直し中に PR が更新されました。新しい比較から撮り直してください。'
+            exit 1
+          }
+
+          branch="$(jq -nr --arg ref "$BASE" '$ref | @uri')"
+          current="$(bash -c "$GH_READ" gh-read "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .sha)"
+          if [ "$current" != "$BASE_SHA" ]; then
+            echo '❌ 撮り直し中に base が更新されました。最新の base を取り込んでから撮り直してください。'
+            exit 1
+          fi
+
       # The same command a developer runs as `make baseline-push`, so the shape of what lands
       # in the store does not depend on who took the screenshots.
       - name: Push the baselines to the store
@@ -786,7 +823,7 @@ jobs:
           git -C baseline/images config user.name 'github-actions[bot]'
           git -C baseline/images config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
-          pnpm exec tsx scripts/baseline-store push "$BRANCH" >> "$GITHUB_OUTPUT"
+          pnpm exec tsx scripts/delivery/baseline-store push "$BRANCH" >> "$GITHUB_OUTPUT"
 
       # Pushed with the App token, not `GITHUB_TOKEN`. Two things follow from that.
       # The push starts the VRT run that confirms the baselines, which `GITHUB_TOKEN`
@@ -923,7 +960,7 @@ jobs:
           elif [ -n "$SHA" ]; then
             STORE_REPOSITORY="$(git config --file .gitmodules --get submodule.baseline/images.url |
               sed -e 's|^https://github.com/||' -e 's|\.git$||')" \
-              pnpm exec tsx scripts/baseline-store outcome > comment.md
+              pnpm exec tsx scripts/delivery/baseline-store outcome > comment.md
           else
             echo "❌ 基準画像を撮り直せませんでした。${REASON:-詳細は実行ログを確認してください。}" > comment.md
           fi
@@ -987,6 +1024,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             fonts.googleapis.com
             fonts.gstatic.com
             mcr.microsoft.com

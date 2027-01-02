@@ -2,6 +2,8 @@
 
 import { type RefObject, useCallback, useRef } from "react";
 
+import { isUnfocused, usePersonalFocus } from "./personal-layer";
+
 /** {@link useConfirmationDialog} に渡す値。 */
 export type ConfirmationDialogOptions = {
   /** 応答待ちか。待つ間は、画面を離れるとき以外は閉じさせない。 */
@@ -40,6 +42,7 @@ export function useConfirmationDialog({
 }: ConfirmationDialogOptions): ConfirmationDialog {
   const failureRef = useRef<HTMLDivElement>(null);
   const returnRef = useRef<Element | null>(null);
+  const { runWhenShown, readFocused } = usePersonalFocus();
 
   const onOpenChange = useCallback(
     (nextOpen: boolean, isForced = false) => {
@@ -49,13 +52,16 @@ export function useConfirmationDialog({
     [onDismiss, onOpen, pending],
   );
 
-  const onOpenAutoFocus = useCallback((event: Event) => {
-    returnRef.current = document.activeElement;
-    if (failureRef.current === null) return;
+  const onOpenAutoFocus = useCallback(
+    (event: Event) => {
+      returnRef.current = readFocused();
+      if (failureRef.current === null) return;
 
-    event.preventDefault();
-    failureRef.current.focus();
-  }, []);
+      event.preventDefault();
+      runWhenShown(() => failureRef.current?.focus());
+    },
+    [readFocused, runWhenShown],
+  );
 
   const onCloseAutoFocus = useCallback(
     (event: Event) => {
@@ -63,9 +69,13 @@ export function useConfirmationDialog({
       if (isReturnable) return;
 
       event.preventDefault();
-      openerRef.current?.focus();
+      runWhenShown((isDelayed) => {
+        if (isDelayed && !isUnfocused(document.activeElement)) return;
+
+        openerRef.current?.focus();
+      });
     },
-    [openerRef],
+    [openerRef, runWhenShown],
   );
 
   return { failureRef, onOpenChange, onOpenAutoFocus, onCloseAutoFocus };

@@ -19,7 +19,7 @@ The ones that exist are **CI Checks** / **Security** / **Documentation**. Deploy
 
 ### Keep a PR up to date before merging
 
-Apply `sync-before-merge` to an open, non-draft PR from a work branch in this repository. Baseline Conflict checks the queue
+On a base without a GitHub merge queue rule, apply `sync-before-merge` to an open, non-draft PR from a work branch in this repository. Baseline Conflict checks the queue
 on protected base updates and every ten minutes on the default branch. Use its manual dispatch on another protected base if it
 has not advanced. It updates one PR at a time per base, in PR number order among candidates it can update. If an eligible queued
 PR already includes the current base, it waits until that PR closes or leaves the queue. Remove the label to withdraw a PR.
@@ -29,6 +29,14 @@ GitHub's branch update API handles clean merges. If the sole conflict is the bas
 [baseline conflict and retake flow](../../docs/design/vrt.md) handles it. Existing required checks and human approvals still apply.
 An automated update can dismiss prior approvals under the branch rules. GitHub Auto-merge can be enabled separately for PRs that
 should merge when they satisfy those rules.
+
+When the base has an active `merge_queue` ruleset rule, Baseline Conflict leaves ordinary branch updates to GitHub. Protected-base pushes
+and manual runs still resolve conflicts limited to `baseline/images`. Retakes use the CI comparison for the source PR. Before publishing,
+the workflow checks that both the PR and the base still match the capture. A changed base or PR requires a new comparison.
+
+[Merge Queue CI](merge-queue.yaml) runs type checking, lint, build, tests, VRT and E2E on the queued commit. It resolves the group through
+the parents of its merge commits and checks the labels requested on the identified PR heads. For a changed baseline pointer it verifies
+approval of the image set selected by the group. The PR workflows still run before enqueueing.
 
 Once GitHub Merge Queue is in use on every branch that relies on `sync-before-merge`, remove the fallback. Remove the
 label from the repository and `../settings/labels.json`, the schedule and its queued-work check in `baseline-conflict.yaml`,
@@ -95,7 +103,7 @@ or filter it down to a character set that cannot form markup before passing it (
 | Markdown Lint | `md-lint.yaml` | `md-lint` | Runs markdownlint + mermaid diagram syntax + Claude instruction checks and Claude/Codex definition parity (`skill-lint`) |
 | Typecheck | `typecheck.yaml` | `typecheck` | Checks types with `tsc --noEmit` |
 | Test | `test.yaml` | `test` | Runs Vitest for the application itself (`src` / `docs-viewer` / `tokens` / `mocks`) with a 100% coverage hard gate, and octocov reports coverage, diff, and run time to the PR |
-| Scripts Check | `scripts-check.yaml` | `scripts-check` | Runs Vitest for the helper scripts (`scripts/**`) at 100% coverage, and applies the export-to-describe 1:1 gate across the whole repository |
+| Scripts Check | `scripts-check.yaml` | `scripts-check` | Runs Vitest for the helper scripts (`scripts/**`) at 100% coverage, and applies the export-to-describe 1:1 gate across the whole repository. A manual run can select one directory or one test file under `scripts/` without the full-suite coverage threshold. Leave both inputs empty to run the full suite |
 | Dead Code | `dead-code.yaml` | `dead-code` | Detects files / exports / dependencies unreachable from any entry point. `src/components/**` is declared as an entry point, being the surface consumers use, and unused items there are not questioned |
 | Storybook Build | `storybook-build.yaml` | `storybook-build` | Checks that `build-storybook` passes. Vitest imports stories directly so it does not reach addon or builder resolution, and the `vrt` build is "the stage before comparison", so its failure reads as something else. Kept separate from delivery (`deploy-docs`) |
 | Purge Verify | `purge-verify.yaml` | `purge-verify` | In a throwaway checkout, runs the preliminary setup step when present, purges the sample, and checks that formatting, checks, build, and test pass on the purged tree, and that nothing is missing or excess and no dangling references remain <!-- sample:line --> |
@@ -107,11 +115,11 @@ or filter it down to a character set that cannot form markup before passing it (
 | Actions Pin | `actions-pin.yaml` | `actions-pin` | Checks that `uses:` is SHA-pinned exactly as in `.github/actions-pin.toml` |
 | Images Pin | `images-pin.yaml` | `images-pin` | Checks that container image references are digest-pinned exactly as in `docker/images-pin.toml` |
 | Accessibility | `a11y.yaml` | `a11y` / `a11y-comment` | Runs axe on every story. It rides the same digest-pinned container as the captures, so no extra runner is added ([0050](../../docs/adr/0050-test-verification-methods.md)'s decision to check every story by riding the visual regression run). **Being a real browser, it reaches color contrast** — component tests' `vitest-axe` runs in jsdom and therefore disables contrast. It checks only the one theme that is captured, so violations that appear only in the other theme are not reached ([`vrt/README.md`](../../vrt/README.md)). The job is separated from VRT because if a11y failures entered the retake set, retaking would not fix them while the baseline images alone became approved. The skip decision has 3 layers — **it does not run at all on an ordinary PR** ("Deferred Checks" above), even with a reason to run it skips if the diff does not reach a story, and even if it reaches one it omits axe when the inputs that decide the picture are the same as the last time they passed ([`vrt/README.md`](../../vrt/README.md)). When it fails outside a PR, an issue is opened per branch |
-| After Merge | `after-merge.yaml` | `decide`, and one job for each check it calls | On a push to a protected branch, decides whether E2E and the story comparison have to run again, and calls the ones that do. Each is left out only when the pull request is confirmed to have compared the same tree and passed; when that cannot be confirmed, the check runs ([`scripts/after-merge/README.md`](../../scripts/after-merge/README.md)) |
-| E2E | `e2e.yaml` | `e2e` | Runs the built application in real browsers. Main journeys, anomalies the browser reports (hydration mismatches / exceptions during rendering / network failures / CSP violations), and per-band rendering differences run on 3 rendering engines, and per-screen appearance is compared with baseline images ([`e2e/README.md`](../../e2e/README.md)). **It looks only at the 3 rendering engines, not at browser brands or versions** — modern browsers ([0053](../../docs/adr/0053-browser-support.md)) collapse, as implementations, into Chromium / Firefox / WebKit, and the version is decided by the digest-pinned image. The app starts on the runner, and only the browsers run in the container (because `node_modules` is resolved for the OS and CPU it was installed on). After the walk-through, a start with delivery stopped (`make e2e-maintenance`) and a build configured to be indexed (`make e2e-metadata`; checks that the public surface — `robots.txt` / `sitemap.xml` / canonical / OG images — holds) run separately. `heavy-report` posts the result, for the same reason as VRT. **It runs automatically on relevant PRs**, and does not start for documentation-only and agent-configuration-only diffs. After a merge `After Merge` calls it, and it runs once a day |
+| After Merge | `after-merge.yaml` | `decide`, and one job for each check it calls | On a push to a protected branch, decides whether E2E and the story comparison have to run again, and calls the ones that do. Each is left out only when the pull request is confirmed to have compared the same tree and passed; when that cannot be confirmed, the check runs ([`scripts/delivery/after-merge/README.md`](../../scripts/delivery/after-merge/README.md)) |
+| E2E | `e2e.yaml` / `e2e-suite.yaml` | `e2e` | Runs three suites in parallel on separate runners. `journey` checks user flows and browser errors in Chromium, Firefox and WebKit, then checks maintenance mode and indexable metadata in separate app starts. `visual-a11y` compares screen images at every viewport band and checks screen accessibility. `submissions` checks outcomes after lost responses and concurrent writes against a stateful test receiver. The browsers run in the pinned Playwright container. The `e2e` job collects the results and `heavy-report` posts them on the PR. Relevant PRs, After Merge and the daily schedule use the same suites. See [E2E coverage](../../e2e/README.md#what-it-checks). |
 | Baseline Approval | `baseline-approval.yaml` | `baseline-approval` | Requires the `baseline-approve` label on PRs where baseline images move. It checks not only whether the label is present but that it was applied to the images the PR points at now (an old approval is not carried over to a new set), and removing the label withdraws the approval. PR review approval is not used because what is approved is the baseline images, not the whole PR ([`vrt/README.md`](../../vrt/README.md)) |
 | VisualRegressionTest | `vrt.yaml` | `vrt-shard` / `vrt` | Builds Storybook and compares every story with baseline images in a digest-pinned Playwright container. Reports stories with differences to the PR as a table, and outputs images as an artifact (`vrt-diff`). A full run also checks that baseline images and capture targets correspond 1:1. The skip decision has 2 layers — if the PR's diff does not reach pictures `ci.yaml` does not start it, and even if it does, `make vrt` checks the hash of the inputs that decide the picture against the value at the time the baseline images were captured, and omits the comparison if they match ([`vrt/README.md`](../../vrt/README.md)). `vrt` composes the comment and `heavy-report` posts it. If the baseline store is private, `vrt-shard` holds the App's secret, and a job holding a secret must not compose comment bodies. **Capture is split across 4 machines by `vrt-shard`** — cost is proportional to the number of stories, while the 4 cores of one machine are already filled by `playwright.config.ts`, so the only lever to shorten wall time is the number of machines. **The verdict is the aggregating `vrt`, not the matrix side** — the matrix reports one by one, as in `vrt-shard (1)`, and none of those speaks for every story |
-| Deferred Checks | `deferred-checks.yaml` | `deferred-checks` | Recommends `run-a11y` and `run-lighthouse` for diffs whose structure calls for them. If no check matches, the line-count threshold in [`volume.ts`](../../scripts/deferred-checks/volume.ts) controls the fallback. It omits labels already applied and Lighthouse when the diff already makes it run. The recommendation is advisory. |
+| Deferred Checks | `deferred-checks.yaml` | `deferred-checks` | Recommends `run-a11y` and `run-lighthouse` for diffs whose structure calls for them. If no check matches, the line-count threshold in [`volume.ts`](../../scripts/verification/deferred-checks/volume.ts) controls the fallback. It omits labels already applied and Lighthouse when the diff already makes it run. The recommendation is advisory. |
 
 After the walk-through, `e2e` also runs a start connected to a receiver that counts completions (`make e2e-submissions`), reusing the same build. <!-- sample:line -->
 
@@ -366,7 +374,7 @@ What is passed is a list of "**what cannot affect me**", not a list of what does
 
 ### Only dependency scanners write the "can affect" side
 
-`dependency-scan` / `dependency-audit` / `osv-scan` / `tools-cooldown` pass **`only:`** rather than `ignore:`. Dependency vulnerabilities are decided by the lockfile and pin publish times by `mise.toml`; however much the source moves, the scanners' answer does not change. Trying to write it on the "cannot affect" side would mean "everything except the lockfile", which is not a writable form.
+`dependency-scan` / `dependency-audit` / `osv-scan` / `tools-cooldown` pass **`only:`** rather than `ignore:`. Dependency vulnerabilities are decided by the lockfile and by the versions of the scanners in `mise.toml`, and pin publish times by `mise.toml`; however much the source moves, the scanners' answer does not change. Trying to write it on the "cannot affect" side would mean "everything except the files listed in `only:`", which is not a writable form.
 
 **This is the only place an allowlist is permitted, and there are two conditions.**
 
@@ -495,6 +503,13 @@ README moves with the workflows, so the movement never reaches the definitions
 - [0074](../../docs/adr/0074-claude-skills-development.md) — shell as the exception to TypeScript
 - [0076](../../docs/adr/0076-inspection-declaration-discipline.md) — report a gate as it reported itself; never through a filter that classifies by vocabulary
 - [0080](../../docs/adr/0080-agent-environment-loop.md) — the re-measurement step and what the loop may read
+
+### Closed Loop Weekly
+
+The scheduled workflow reports the last completed JST week and proposes integration issues from public Feedback Issues.
+Manual dispatch produces the report by default. Turn on `create_drafts` to request proposals as well. The proposal job
+uses the optional `CLAUDE_CODE_TOKEN`. Its GitHub token can only read. A separate publisher verifies the proposal and
+uses `issues: write` to create issues. Source issues remain open. Scheduled failures and cancellations use the shared notification workflow.
 
 ## Optional AI Jobs
 

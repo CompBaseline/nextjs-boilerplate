@@ -67,6 +67,7 @@ continues. Closing one's own account ends that account holder's session.
 | Rejected because in-progress purchases remain | Treated as not closable until the purchases finish or are cancelled. **Does not assume asynchronous cancellation or stock restoration** |
 | No target was sent | Treated as something to fix by reopening the screen |
 | Insufficient role | Does not appear on this screen, because the layout shell stops it at the entry point |
+| The list cannot be fetched | Only the list is replaced by a failure with a retry; the rest of the screen, the results of closing accounts included, stays ([0046](../../../../adr/0046-error-handling.md)) |
 
 ## Related
 

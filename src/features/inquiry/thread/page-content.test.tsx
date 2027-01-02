@@ -35,15 +35,15 @@ beforeEach(() => {
 
 describe("InquiryThreadPageContent", () => {
   it("取得した履歴と、送信を預ける場所を画面へ渡す", async () => {
-    render(await InquiryThreadPageContent());
+    render(await InquiryThreadPageContent({ from: undefined }));
 
     expect(screen.getByText("開始位置 4 預け先 held-key")).toBeVisible();
     expect(findHeldSeat).toHaveBeenCalledWith("inquiry-message");
   });
 
-  it("1 ページだけ取る", async () => {
-    await InquiryThreadPageContent();
+  it.each([undefined, 51])("読み始めの位置 %s を取得へ渡す", async (from) => {
+    await InquiryThreadPageContent({ from });
 
-    expect(getMyInquiryHistory).toHaveBeenCalledWith();
+    expect(getMyInquiryHistory).toHaveBeenCalledExactlyOnceWith(from);
   });
 });

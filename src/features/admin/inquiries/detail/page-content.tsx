@@ -15,6 +15,8 @@ import { AdminInquiryDetailView } from "./view";
 export type AdminInquiryDetailPageContentProps = {
   /** route の動的セグメントが指す問い合わせ。 */
   inquiryId: InquiryId;
+  /** 読み始めの位置。URL に無ければ undefined */
+  from: number | undefined;
   /** 回答の送信先。route が渡す。 */
   replyAction: AdminInquiryReplyAction;
 };
@@ -26,11 +28,15 @@ export type AdminInquiryDetailPageContentProps = {
  * try の範囲は取得だけです。描画中の例外はここでは捕まらないため、捕まるように見える形にしません。
  *
  * @param inquiryId - route の動的セグメントが指す問い合わせ。
+ * @param from - 読み始めの位置。
  * @returns 取得したやり取り。
  */
-async function loadHistory(inquiryId: InquiryId): Promise<InquiryHistory> {
+async function loadHistory(
+  inquiryId: InquiryId,
+  from: number | undefined,
+): Promise<InquiryHistory> {
   try {
-    return await getInquiryHistory(inquiryId);
+    return await getInquiryHistory(inquiryId, from);
   } catch (error) {
     if (findAppError(error)?.kind === ErrorKind.NOT_FOUND) {
       notFound();
@@ -44,15 +50,15 @@ async function loadHistory(inquiryId: InquiryId): Promise<InquiryHistory> {
  * 問い合わせ 1 件の取得と組み立て。
  *
  * @remarks
- * 1 ページだけ取ります。古いやり取りを遡る導線は持ちません。
+ * 最新の分を取り、読み始めの位置があればそこからの分も取ります。
  *
  * @param props - route の動的セグメントが指す問い合わせと、回答の送信先。
  */
 export const AdminInquiryDetailPageContent = withScreenSpan(
   "features/admin/inquiries/detail/page-content",
-  async ({ inquiryId, replyAction }: AdminInquiryDetailPageContentProps) => {
+  async ({ from, inquiryId, replyAction }: AdminInquiryDetailPageContentProps) => {
     const [history, seat] = await Promise.all([
-      loadHistory(inquiryId),
+      loadHistory(inquiryId, from),
       findHeldSeat(INQUIRY_REPLY_OPERATION, inquiryId),
     ]);
 

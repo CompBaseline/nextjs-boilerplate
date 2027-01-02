@@ -109,6 +109,8 @@ not settled or when an order was stopped. When nothing is open, nothing is shown
 When an order was stopped, the notice says that this order was not sent, and receives focus when focus was on a button or on nothing.
 Stopping keeps what was entered.
 
+While the reply to checking an earlier order or to starting over is awaited, the confirm operation cannot be pressed. It can be pressed again once the reply arrives.
+
 **When the chosen coupon is refused at confirmation**, the reason is shown next to the confirm operation and the order is not placed.
 The candidates are fetched again, so the refused coupon is no longer listed and nothing is chosen. When other candidates remain,
 the field also carries the error until another choice is made; when none remain, the field disappears and only the reason stays.

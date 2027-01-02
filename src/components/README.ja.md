@@ -56,8 +56,10 @@
 - 二重に成立してはいけない操作（[ADR 0083](../../docs/adr/0083-submission-record.ja.md)）のフォームは、`useActionState` と `useSubmissionKey` の代わりに [`use-recorded-submission.tsx`](./use-recorded-submission.tsx) を通して送る。`SubmissionRecordProvider` と [`submission-notice`](./patterns/submission-notice/README.ja.md) は、失敗したり差し替わったりする所の外に置く。前の送信を片付ける手段は案内だけなので、中身より長く残す必要がある。成立を見せる見出しには、hook が返す `completion` を渡す。記録が終わるのは、その見出しが見えた後だけである。このレイヤーは fetch を持たないので、provider は BFF との接続を `ports` で受け取る
 - その形では記録しないが冪等キーを載せる操作のフォームは、`useActionState` と `useSubmissionKey` の代わりに [`use-held-submission.tsx`](./use-held-submission.tsx) を通して送る。送信にはサーバーが封をし、結果が分かるまでタブが持つ。画面を開き直すと、送った本人にだけ同じ内容を戻し、押すまでは何も送らない。押した後、送る前に中身が隠れたら、送らずに、そのことを案内で伝える。`formProps` は form に広げ、`fill` は替わるたびに欄へ入れ、別の画面へ移るのは `onCompleted` で行う。移るまで内容を出しておく画面は `keepsCompleted` を渡す。内容は、画面が隠れるか、読み直すときに捨てる。Server Action が redirect すると控えが残るので、移った先の画面が消す必要がある。文の欄が 1 つのフォームは、値を [`use-held-text.ts`](./use-held-text.ts) から受け取る。[`held-notice`](./app-starter/held-notice/README.ja.md) を一緒に出す。前の送信の結果がまだ分からないことを伝えるのは、これだけである。このレイヤーは fetch も保存も持たないので、接続は `app` が `HeldPortsProvider` で渡す
 - ログインしている人として書き込むフォームは、[`viewer-boundary.tsx`](./viewer-boundary.tsx) の `ViewerField` を置き、page が中身を `ViewerBoundary` で包む。境界は画面を開いた人の値を配り、値が変わったら内側をすべて作り直す。自分で `FormData` を組む送信と、ブラウザーからの取得は、`useViewerValue` で値を取る。境界の外では値が空になり、書き込みは断られる。複数の feature のフォームが要るので、レイヤーの下ではなくここに置く
-- 1 人の人のものである中身は、[`personal-content.tsx`](./personal-content.tsx) の `PersonalContent` で包む。見ている人がいまもその人かを確かめられていない間は、中身を同じ場所に置いたまま見えなくし、操作も止め、打ちかけの内容は残す。同じ人なら元に戻す。違う人のときと、短い時間のうちに確かめられないときは取り除く。誰が見ても同じ中身は包まない。中身が自分の外へ描く物は、`usePersonalEnclosure` で囲み、同じように隠し、違う人なら取り除く。タイマーや、見えたことの報告のように自分から動くコンポーネントは、動く直前に `usePersonalVisibility` を読む。`ViewerBoundary` の役割はこれと違い、書き込みを照らし合わせる値を配るだけで、何も隠さない
+- 1 人の人のものである中身は、[`personal-content.tsx`](./personal-content.tsx) の `PersonalContent` で包む。見ている人がいまもその人かを確かめられていない間は、中身を同じ場所に置いたまま見えなくし、操作も止め、打ちかけの内容は残す。同じ人なら元に戻す。違う人のときと、短い時間のうちに確かめられないときは取り除く。誰が見ても同じ中身は包まない。中身が自分の外へ描く物は、`usePersonalEnclosure` で囲み、同じように隠し、違う人なら取り除く。`useActionState` で結果を受ける form は、その結果を `useRefusedResultRecheck` に渡す。誰がログインしているかを理由に断られたら、中身が、いまの人を確かめる。タイマーや、見えたことの報告のように自分から動くコンポーネントは、動く直前に `usePersonalVisibility` を読む。`ViewerBoundary` の役割はこれと違い、書き込みを照らし合わせる値を配るだけで、何も隠さない
+- こうした中身の中で、操作の後に focus を移すコンポーネントは、移す処理を [`personal-layer.ts`](./personal-layer.ts) の `usePersonalFocus` が返す `runWhenShown` に渡す。見えなくした要素は focus を受けないので、隠している間に移すと、その移動は失われる。中身が見えていればすぐに行い、隠れていれば、中身が戻り、focus が元の場所へ戻った後に行う。中身を取り除いたときと、違う人のために描き直したときは、行わずに捨てる。中身の外にある部品が中の要素へ focus を移すときは、同じファイルの `runWhenElementShown` を使う
 - 空のまま送らせない必須の欄には、送信の操作を押せなくするのではなく [`use-empty-guard.ts`](./use-empty-guard.ts) を使う。`disabled` の操作には focus が当たらず、キーボードや支援技術のユーザーは理由に辿り着けない。hook は押された時点で送信を止め、欄に紐づける文言を返す。複数の feature のフォームが要るため、レイヤーの下ではなくここに置く
+- focus を持ったまま消えることのある操作は、[`use-focus-handover.ts`](./use-focus-handover.ts) で、残る要素へ focus を移す。移さないと `body` へ落ち、キーボードのユーザーはページの先頭からたどり直すことになる。ユーザーが先に focus を移していたら、動かさない
 - 色・余白などは [`tokens/`](../../tokens/README.ja.md) の semantic token を使う。primitive token の直接利用はしない
 - shadcn/ui の追加は `pnpm add:ui <component> --as=<見出し> [--layer=<層>] [-- <shadcn add のオプション>]` を使う。一度に一コンポーネントだけをレイヤーと見出しに応じた場所へ copy-in し、成功時に [`shadcn-manifest.yaml`](./shadcn-manifest.yaml) へレイヤー・見出し・レジストリ・追加日時・CLI バージョンを記録するため、`pnpm exec shadcn add` を直接実行しない。`--as` は必須、`--layer` のデフォルトは `design-system` で、いずれも値が不正なら `shadcn add` を走らせる前に弾かれる
 - 上流に相当する item が無い自前の component は `pnpm gen component <name> --as=<見出し> [--layer=<層>]` で置く。配置オプションの語彙とデフォルトは `add:ui` と同じで、実装・story・test と `component-template.md` のコピーの README を同じディレクトリへ出し、[`shadcn-manifest.yaml`](./shadcn-manifest.yaml) へ `kind: original` の行を記録する。README を持つディレクトリは台帳に行が無いと `pnpm check:ui` が落とすため、テンプレートと台帳の行は一度に出る
@@ -143,7 +145,7 @@ subcomponent が多い compound では、root の `@example` で組み合わせ�
 
 - **系統の属性は Portal の出口を含む位置に置く。** `overlay/` のコンポーネントは Radix の Portal で `document.body` 直下へ出るため、本文の内側の要素に属性を置くと overlay の中身だけデフォルトの系統でレンダリングされる（`tokens/README.md`「属性を置く場所は、Portal を含む位置でなければならない」）
 - token 側が示す 2 択（`body` 相当に置く / Portal の `container` を系統の内側へ向ける）のうち、このレイヤーは**前者**を採る。本文はレイアウトシェルが外枠へ置く `data-surface` で server がレンダリングした時点から効き、overlay の中身は [`foundation/surface`](design-system/foundation/surface/README.ja.md) のブリッジが `body` へ同じ値を載せる。hydration の後でも足りるのは、overlay が操作で開くものだからである。系統のために `container` を差し替えることは採らない —— 呼び出し側が毎回指定することになる。人の中身の見え方に従う `container` は、それぞれのコンポーネントの中で渡すので、呼び出し側は何も指定しない
-- **Portal を使うコンポーネントは `container={usePersonalLayer()}` を渡す**（[`personal-layer.ts`](./personal-layer.ts)）。`PersonalContent` の内側では、中身の外、`body` の下にあって、中身と一緒に隠れ、取り除かれる要素を返す。それ以外では何も返さず、Portal はデフォルトの出口を使う。渡さないコンポーネントは、それを開いた中身が隠れている間も見えたままになる
+- **Portal を使うコンポーネントは `container={usePersonalLayer()}` を渡す**（[`personal-layer.ts`](./personal-layer.ts)）。`PersonalContent` の内側では、中身の外、`body` の下にあって、中身と一緒に隠れ、取り除かれる要素を返す。それ以外では何も返さず、Portal はデフォルトの出口を使う。渡さないコンポーネントは、それを開いた中身が隠れている間も見えたままになる。面はどれも同じ重なりの帯にあり、DOM で後ろの面ほど上に描かれる。次に開く面が上に出るように、何も開いていない要素を、開いている物の後ろへ移しておく。z-index は足さない
 - **記号に色を焼き込まない。** check mark のような記号は画像ではなく罫線や `currentColor` でレンダリングする。画像にすると系統や配色で token が変わっても追従しない
 
 ### 発光
@@ -240,7 +242,7 @@ biome の a11y ルールは要素の形だけを見るため、意味論が正�
 ### 本文の上へ重なる面
 
 - **Portal で本文の上へ出る面（通知、menu、dialog）は不透明な地を持つ。** 文脈内の `Alert` が使う `bg-warning/10` のような tint は、下地が本文の面であることを前提にしている。同じ variant の class を重なる面へ流用するときは、下地を面の側で与える
-- **modal が閉じたら、フォーカスはそれを呼び出した要素へ戻る**（[WAI-ARIA APG Modal Dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)、WCAG 2.4.3）。Radix がフォーカスを戻す先はその component 自身の `Trigger` だけなので、trigger を持たない state から開いた modal（たとえば行の menu から開いたもの）は、閉じるとフォーカスを document body に残す。そこで `DialogContent`・`SheetContent`・`DrawerContent`・`AlertDialogContent` は開いた時点でフォーカスを持っていた要素を覚えておき、どう閉じても（閉じる操作、Escape、結果が届いたあとに呼び出し元が閉じる場合）そこへフォーカスを戻す。その要素がその時点で document から消えているか、無効になっていてフォーカスを受けられなければ、開いた時点での最も近い `tabindex` を持つ祖先へ戻す。結果とともに操作が消えた行であれば table のスクロール領域であり、読み手の位置が保たれる。どちらも無い場合と、開いた時点でフォーカスが document body にあった場合は Radix のデフォルトに従う。呼び出し元の `onOpenAutoFocus` / `onCloseAutoFocus` は先に実行され、呼び出し元の `onCloseAutoFocus` での `preventDefault()` が優先される。実装は [`overlay/use-focus-return.ts`](./design-system/overlay/use-focus-return.ts) の 1 つだけである
+- **modal が閉じたら、フォーカスはそれを呼び出した要素へ戻る**（[WAI-ARIA APG Modal Dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)、WCAG 2.4.3）。Radix がフォーカスを戻す先はその component 自身の `Trigger` だけなので、trigger を持たない state から開いた modal（たとえば行の menu から開いたもの）は、閉じるとフォーカスを document body に残す。そこで `DialogContent`・`SheetContent`・`DrawerContent`・`AlertDialogContent` は開いた時点でフォーカスを持っていた要素を覚えておき、どう閉じても（閉じる操作、Escape、結果が届いたあとに呼び出し元が閉じる場合）そこへフォーカスを戻す。その要素がその時点で document から消えているか、無効になっていてフォーカスを受けられなければ、開いた時点での最も近い `tabindex` を持つ祖先へ戻す。結果とともに操作が消えた行であれば table のスクロール領域であり、読み手の位置が保たれる。その祖先も消えていれば、フォーカスがほかの要素に無い場合だけ、残っている外側の祖先のうち最も近いものへ戻す。どれも無い場合と、開いた時点でフォーカスが document body にあった場合は Radix のデフォルトに従う。呼び出し元の `onOpenAutoFocus` / `onCloseAutoFocus` は先に実行され、呼び出し元の `onCloseAutoFocus` での `preventDefault()` が優先される。実装は [`overlay/use-focus-return.ts`](./design-system/overlay/use-focus-return.ts) の 1 つだけである
 - 脇に領域を並べるバンドでは `main` が flex の項目になり、デフォルトでは中身の最小幅より狭くなれない。段組みや長い語が最小幅を押し上げると、`main` が親をはみ出して画面全体に横スクロールが出る。中身の側では防げないので、レイアウトシェルが `min-w-0` で縮む
 
 ## 配置・命名
@@ -341,6 +343,7 @@ components/
 ├── personal-content.tsx
 ├── personal-layer.ts
 ├── use-empty-guard.ts
+├── use-focus-handover.ts
 ├── use-held-submission.tsx
 ├── use-held-text.ts
 ├── use-is-in-browser.ts
@@ -623,6 +626,7 @@ mount 位置がコンポーネント側で決まっているコンポーネン�
 | [`cursor-pagination`](app-starter/cursor-pagination/README.ja.md) | cursor 方式の一覧で前後のページへ移動する |
 | [`feedback-state`](app-starter/feedback-state/README.ja.md) | loading / empty / error / success の表示状態を一貫して伝える |
 | [`load-more`](app-starter/load-more/README.ja.md) | 読み進めて積み増す一覧の末尾で、続きの読み込みの状態を示す |
+| [`load-earlier`](app-starter/load-earlier/README.ja.md) | 最新の分から開く一覧の先頭で、以前の分を読み込む操作を出す |
 | [`file-upload`](app-starter/file-upload/README.ja.md) | 送信するファイルを選び、送る前に形式と大きさが要件に合っているかを知らせる |
 | [`form-feedback`](app-starter/form-feedback/README.ja.md) | Server Action や native form の結果を、要約と次の行動として表示する |
 | [`form-validation-summary`](app-starter/form-validation-summary/README.ja.md) | form 全体の検証エラーを一箇所に要約し、各入力欄への link を並べる |

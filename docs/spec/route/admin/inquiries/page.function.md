@@ -31,6 +31,11 @@ with two or more inquiries.
 
 The rules for re-establishing and terminating the subscription are the same as on the customer-side screen
 ([`../../shop/mypage/inquiry/page.function.md`](../../shop/mypage/inquiry/page.function.md)).
+One thing differs: after three refusals in a row, this subscription drops the position it held and starts from the
+position the new ticket bundled. What was missed in between does not arrive. Until a refetch the operator asked for
+after the connection opened is drawn, reconnecting or coming back into view does not refetch the list by itself; the
+operator's press, a new update, an instruction from the server, and an overflow of held updates do. A reconnection that
+was still waiting for the viewer to be confirmed when the refusals began can also lead to a refetch.
 
 ## Failures
 

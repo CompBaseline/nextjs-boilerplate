@@ -140,7 +140,9 @@ stateDiagram-v2
 
 **The classification for giving up comes from the round-trip side.** `EventSource`'s `error` carries no status, so looking only at the stream side cannot tell "no permission" from "the backend is down". Only the ticket-issuing round trip can tell them apart — if `error` arrives before `open`, go back to issuance, and the classification returned there (`unauthenticated` / `permission-denied` / anything else) decides whether to give up or back off. Anything that drops after `open` is backed off as a transport matter.
 
-**All the feature receives is the classification.** For `unauthenticated` it leads to re-login (the same shape as the incremental-fetch hook mapping `UNAUTHENTICATED` to `router.refresh()`); for `permission-denied` it shows the subscription-stopped state; during backoff it shows the "disconnected" state. Neither the close code nor `readyState` is shown to the feature.
+**Refused again and again on new tickets, the adapter tells the feature and keeps reconnecting.** Issuance succeeds and the connection still drops before `open`, so no classification says to give up. After three of them without an `open` in between, the adapter reports it, and the feature lets the user refetch. The adapter does not have the feature refetch because of the refusals, or because the connection came back after them: a refetch that fails can lose what the user is typing.
+
+**All the feature receives is the classification, and whether the connection keeps being refused.** For `unauthenticated` it leads to re-login (the same shape as the incremental-fetch hook mapping `UNAUTHENTICATED` to `router.refresh()`); for `permission-denied` it shows the subscription-stopped state; during backoff it shows the "disconnected" state. Neither the close code nor `readyState` is shown to the feature.
 
 ## Which Layer Holds What
 

@@ -55,6 +55,20 @@ export function serveJson(url: string, body: JsonBodyType): readonly Request[] {
   return requests;
 }
 
+/**
+ * 契約のパス 1 本に、要求を見て決める応答を割り当てる。
+ *
+ * @remarks
+ * 位置や件数で応答が変わる取得を、続けて何度も呼ぶ相手に使います。応答が 1 つで足りるなら
+ * {@link serveJson} を使います。
+ *
+ * @param url - 割り当てる絶対 URL。クエリ文字列は照合に使われない
+ * @param answer - 届いた要求から、JSON として返す応答本文を作る関数
+ */
+export function serveJsonBy(url: string, answer: (request: Request) => JsonBodyType): void {
+  mockServer.use(http.get(url, ({ request }) => HttpResponse.json(answer(request))));
+}
+
 /** 書き込みに使う HTTP メソッド。 */
 export type WriteMethod = "post" | "patch" | "put" | "delete";
 

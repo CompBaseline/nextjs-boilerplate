@@ -4,7 +4,7 @@ name: After Merge
 # comparison have to run again, and starts the ones that do.
 #
 # A merge usually puts on the branch the very tree the pull request was judged on. `decide` looks
-# that up, and everything it cannot confirm means "run" (scripts/after-merge/README.md). Results that
+# that up, and everything it cannot confirm means "run" (scripts/delivery/after-merge/README.md). Results that
 # change while the tree does not are watched by the daily run each called file has.
 #
 # This is a file of its own because `ci.yaml` calls `e2e.yaml` too, and a called file cannot ask for
@@ -61,6 +61,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -79,7 +80,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUSHED_SHA: ${{ github.sha }}
           PUSHED_BRANCH: ${{ github.ref_name }}
-        run: node scripts/after-merge/index.ts
+        run: node scripts/delivery/after-merge/index.ts
 
   # Only a `decide` that succeeded and said `skip` leaves a check out. A failed one can still carry an
   # answer it wrote before failing, and one that never started carries none.

@@ -285,13 +285,13 @@ describe("openHeld", () => {
     expect(await openHeld(mine)).toEqual({ kind: "expired" });
   });
 
-  it("管理の役割を失った人には withheld と答える", async () => {
+  it("管理の役割を失った人には forbidden と答える", async () => {
     signIn(PERSON, SESSION_ROLE.admin);
     const asked = await held(MANAGE);
     expect((await openHeld(asked)).kind).toBe("opened");
     signIn(PERSON);
 
-    expect(await openHeld(asked)).toEqual({ kind: "withheld" });
+    expect(await openHeld(asked)).toEqual({ kind: "forbidden" });
   });
 
   it("鍵を替えた後は withheld と答え、期限を過ぎていても expired と言わない", async () => {
@@ -388,11 +388,11 @@ describe("checkHeld", () => {
     expect(await checkHeld({ ...sent, ...change })).toEqual({ kind: "mismatched" });
   });
 
-  it("封をした人と、いまの人が違えば mismatched にする", async () => {
+  it("封をした人と、いまの人が違えば person-mismatch にする", async () => {
     const { seal } = (await sealed(SEND)).value;
     signIn(OTHER);
 
-    expect(await checkHeld({ ...SENT, seal })).toEqual({ kind: "mismatched" });
+    expect(await checkHeld({ ...SENT, seal })).toEqual({ kind: "person-mismatch" });
   });
 });
 

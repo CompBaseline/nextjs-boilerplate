@@ -4,6 +4,7 @@ import { act, render, renderHook, screen, waitFor } from "@testing-library/react
 import { type ReactNode, startTransition } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { createAppError } from "@/errors/app-error";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { createHeldValue, type HeldContent } from "@/model/held-submission/held-value";
@@ -76,13 +77,14 @@ function openTab() {
   const heldKey = `held-submission:${person}:plain`;
   const items = new Map<string, string>();
   const tab = { pair: "a", target: "one", isShown: true };
+  const refuse = vi.fn();
   const watcher = {
     arrive: () => undefined,
     leave: () => undefined,
     isShown: () => tab.isShown,
     reveal: () => tab.isShown,
     isConfirmed: () => tab.isShown,
-    hear: vi.fn(),
+    hear: () => ({ ask: () => undefined, refuse, look: () => undefined, stop: () => undefined }),
   };
   const sweptListeners = new Set<(key: string) => void>();
   const open = vi.fn<HeldPorts["open"]>(() => Promise.resolve({ kind: "withheld" }));
@@ -136,6 +138,7 @@ function openTab() {
   return {
     tab,
     items,
+    refuse,
     heldKey,
     open,
     seal,
@@ -335,6 +338,30 @@ describe("useHeldSubmission", () => {
     await press(() => result.current.send(CONTENT));
 
     expect(result.current).toMatchObject({ isPending: false, outcomeOpen: false, state: refused });
+  });
+
+  it.each([
+    {
+      title: "ログインの理由なら、いまの人を 1 度だけ訊く",
+      kind: ErrorKind.VIEWER_CHANGED,
+      times: 1,
+    },
+    { title: "ほかの理由なら、訊かない", kind: ErrorKind.UNAVAILABLE, times: 0 },
+  ])("封を断られた理由が、$title。送る操作は続けられる", async ({ kind, times }) => {
+    const { refuse, deliver, region, seal, show } = openTab();
+    seal.mockRejectedValueOnce(createAppError(kind));
+    const { result } = show({ around: region });
+
+    await press(() => result.current.send(CONTENT));
+
+    expect(refuse).toHaveBeenCalledTimes(times);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(result.current).toMatchObject({ isPending: false, state: { status: "error", kind } });
+
+    await press(() => result.current.send(CONTENT));
+
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(refuse).toHaveBeenCalledTimes(times);
   });
 
   it("答えを待つあいだに離れて戻ったら、前の送信を理由に送信中とは伝えない", async () => {

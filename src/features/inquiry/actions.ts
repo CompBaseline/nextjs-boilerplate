@@ -14,6 +14,7 @@ import {
   actionStateFromError,
   failedActionState,
   succeededActionState,
+  withoutFailureKind,
 } from "@/model/action-state";
 import { type HeldReply, readHeldSeal, withHeldContent } from "@/model/held-submission/held-form";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
@@ -63,6 +64,11 @@ export async function sendInquiryMessageAction(
     });
     if (held.kind === "expired") return { status: "expired" };
     if (held.kind === "mismatched") return failedActionState({ formError: MALFORMED_MESSAGE });
+    if (held.kind === "person-mismatch") {
+      return withoutFailureKind(
+        failedActionState({ formError: MALFORMED_MESSAGE, kind: ErrorKind.VIEWER_CHANGED }),
+      );
+    }
 
     const parsed = parseInquiryMessageForm(withHeldContent(held.content, formData, []));
 

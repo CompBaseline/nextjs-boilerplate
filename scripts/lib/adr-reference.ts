@@ -2,7 +2,7 @@
  * ADR を指す参照が節番号を伴っていないかの判定。
  *
  * @remarks
- * 判定だけをここに置き、ツリーの走査は `scripts/adr-reference.gate.test.ts` が担う
+ * 判定だけをここに置き、ツリーの走査は `scripts/maintenance/gates/adr-reference.gate.test.ts` が担う
  * （`scope-spelling` と同形）。
  *
  * **節番号は名前ではない。** 節を足す・並べ替える・畳むと番号は動き、指していた側は綴りを

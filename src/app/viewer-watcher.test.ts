@@ -12,10 +12,16 @@ type Sent = {
   readonly answer: (answer: ViewerAnswer, validForMs?: number) => Promise<void>;
 };
 
-const cookies = vi.hoisted(() => ({ pair: "x" }));
+const cookies = vi.hoisted(() => ({ pair: "x", readCount: 0 }));
 const sent = vi.hoisted<{ current: Sent[] }>(() => ({ current: [] }));
 
-vi.mock("@/capabilities/use-viewer-pair", () => ({ readViewerPair: () => cookies.pair }));
+vi.mock("@/capabilities/use-viewer-pair", () => ({
+  readViewerPair: () => {
+    cookies.readCount += 1;
+
+    return cookies.pair;
+  },
+}));
 vi.mock("@/adapters/client/http/viewer-check", () => ({
   checkViewer: (question: ViewerQuestion, signal: AbortSignal) =>
     new Promise<ViewerReply>((resolve) => {
@@ -32,6 +38,9 @@ vi.mock("@/adapters/client/http/viewer-check", () => ({
 
 const PERSON: ViewerQuestion = { viewer: "a", viewedAs: "person", attempt: null };
 const ADMIN: ViewerQuestion = { ...PERSON, viewedAs: "admin" };
+
+/** cookie の変化を知らせないブラウザーで、組を読み直す間隔。 */
+const COOKIE_REREAD_MS = 2000;
 
 /** 決まった通信と答えを流しきる。 */
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -210,6 +219,105 @@ describe("ViewerWatcher", () => {
 
     expect(view("r")).toBe("shown");
   });
+
+  it("cookie の変化を知らせないブラウザーでは、一定の間隔で組を読み直し、替わっていれば見えなくする", async () => {
+    const { place, view } = watch();
+    await place("r");
+    await sent.current[0]?.answer("same");
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS);
+    expect(sent.current).toHaveLength(1);
+    expect(view("r")).toBe("shown");
+
+    cookies.pair = "y";
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS - 1);
+    expect(view("r")).toBe("shown");
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(view("r")).toBe("hidden");
+    expect(sent.current).toHaveLength(2);
+  });
+
+  it("cookie の変化を知らせるブラウザーでは、時間が過ぎても読み直さない", async () => {
+    vi.stubGlobal("cookieStore", new EventTarget());
+    const { place, view } = watch();
+    await place("r");
+    await sent.current[0]?.answer("same");
+
+    cookies.pair = "y";
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS * 2);
+
+    expect(view("r")).toBe("shown");
+  });
+
+  it("組の読み直しは、画面が裏にある間は止め、前に出たら続ける", async () => {
+    const { place, view } = watch();
+    await place("r");
+    await sent.current[0]?.answer("same");
+    turnPage("hidden");
+    cookies.pair = "y";
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS * 2);
+    expect(view("r")).toBe("shown");
+
+    turnPage("visible");
+    await settle();
+    await sent.current[1]?.answer("same");
+    expect(view("r")).toBe("shown");
+    cookies.pair = "z";
+    await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS);
+
+    expect(view("r")).toBe("hidden");
+  });
+
+  it.each([
+    {
+      title: "前に出たまま、ページが戻る",
+      comeBack: () =>
+        void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+    },
+    {
+      title: "裏に回り、前に出てからページが戻る",
+      comeBack: () => {
+        turnPage("hidden");
+        turnPage("visible");
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      },
+    },
+    {
+      title: "裏に回り、ページが戻ってから前に出る",
+      comeBack: () => {
+        turnPage("hidden");
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+        turnPage("visible");
+      },
+    },
+  ])(
+    "組の読み直しは、ページを離れたら止め、残されたページへ戻ったら、同じ間隔で続ける: $title",
+    async ({ comeBack }) => {
+      const { place } = watch();
+      /** 照会に答え終えてから 1 つの間隔が過ぎるまでに、組を読んだ回数。 */
+      const readsPerInterval = async () => {
+        for (const { answer } of sent.current) await answer("same");
+        const before = cookies.readCount;
+        await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS);
+
+        return cookies.readCount - before;
+      };
+      await place("r");
+      const usual = await readsPerInterval();
+      expect(usual).toBeGreaterThan(0);
+
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      await settle();
+      const readCount = cookies.readCount;
+      await vi.advanceTimersByTimeAsync(COOKIE_REREAD_MS * 2);
+      expect(cookies.readCount).toBe(readCount);
+
+      comeBack();
+      await settle();
+
+      expect(await readsPerInterval()).toBe(usual);
+    },
+  );
 
   it("確かめている間に組がもう一度替わったら、前の答えが後から届いても戻さず、新しい答えに従う", async () => {
     const { place, view } = watch();
@@ -412,6 +520,28 @@ describe("ViewerWatcher", () => {
     expect(view("r")).toBe("shown");
   });
 
+  it("どの区画にも囲まれていない所で断られても、出ている区画を見えなくして訊き、後から現れた区画は隠さない", async () => {
+    const { watcher, place, view } = watch();
+    await place("r");
+    await sent.current[0]?.answer("same");
+    const hearing = watcher.hear("outside", {
+      onAsked: vi.fn(),
+      onConfirmed: vi.fn(),
+      onDropped: vi.fn(),
+    });
+
+    hearing.refuse();
+    hearing.stop();
+    expect(view("r")).toBe("hidden");
+    await settle();
+    expect(sent.current).toHaveLength(2);
+    await place("notice");
+    expect(view("notice")).toBe("shown");
+
+    for (const { answer } of sent.current.slice(1)) await answer("same");
+    expect(view("r")).toBe("shown");
+  });
+
   // ----- 区画が外れたとき -----
   it("画面から外れても残っている区画は覚え、無くなった区画は忘れる", async () => {
     const { watcher, place, views } = watch();
@@ -584,6 +714,36 @@ describe("ViewerWatcher", () => {
     expect(view("r")).toBe("discarded");
   });
 
+  it("断られたことを伝える口は、その場で見えなくして訊き、前から待っていた照会に本人だと答えが届いても、確かめられなかったと知らせる", async () => {
+    const { watcher, place, view } = watch();
+    await place("r");
+    const { hearing, heard } = hear();
+    watcher.hear("r", hearing).refuse();
+    expect(view("r")).toBe("hidden");
+    expect(watcher.isShown("r")).toBe(false);
+    await settle();
+    await sent.current[0]?.answer("same");
+    expect(heard).toEqual(["asked 2", "dropped 1"]);
+    expect(view("r")).toBe("hidden");
+    await sent.current[1]?.answer("same");
+
+    expect(heard).toEqual(["asked 2", "dropped 1", "confirmed 2"]);
+    expect(view("r")).toBe("shown");
+  });
+
+  it("送る前に断られたら、断られた後の分と 1 つの通信にまとめ、後の分だけを確かめ終えたと知らせる", async () => {
+    const { watcher, place, view } = watch();
+    const placed = place("r");
+    const { hearing, heard } = hear();
+    watcher.hear("r", hearing).refuse();
+    await placed;
+    expect(sent.current).toHaveLength(1);
+    await sent.current[0]?.answer("same");
+
+    expect(heard).toEqual(["asked 2", "dropped 1", "confirmed 2"]);
+    expect(view("r")).toBe("shown");
+  });
+
   it("読み直す口は、印が替わっていなければ何もせず、替わっていればその場で見えなくする", async () => {
     const { watcher, place, view } = watch();
     await place("r");
@@ -737,6 +897,7 @@ describe("ViewerWatcher", () => {
     expect(sent.current[0]?.signal.aborted).toBe(true);
 
     window.dispatchEvent(new Event("focus"));
+    expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(TURN_LIMIT_MS - 1);
     expect(sent.current).toHaveLength(1);
     expect(view("r")).toBe("hidden");

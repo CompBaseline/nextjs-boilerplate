@@ -9,6 +9,7 @@ import {
   PageHeaderDescription,
   PageHeaderTitle,
 } from "@/components/shell/page-header/page-header";
+import { BULK_ISSUE_HEADING_ID } from "@/features/admin/coupons/bulk-issue/focus-target";
 import { BulkIssuePageContent } from "@/features/admin/coupons/bulk-issue/page-content";
 import { BulkIssueRecord } from "@/features/admin/coupons/bulk-issue/ui/bulk-issue-record/bulk-issue-record";
 import { BulkIssueSkeleton } from "@/features/admin/coupons/bulk-issue/ui/skeleton/skeleton";
@@ -56,7 +57,9 @@ const AdminBulkIssuePage = personalPage({
   heading: (
     <PageHeader>
       <div>
-        <PageHeaderTitle>クーポン一括発行</PageHeaderTitle>
+        <PageHeaderTitle className="outline-hidden" id={BULK_ISSUE_HEADING_ID} tabIndex={-1}>
+          クーポン一括発行
+        </PageHeaderTitle>
         <PageHeaderDescription>
           退会していない全利用者へ、同じ条件のクーポンを 1
           枚ずつ発行します。受給者は指定できません。

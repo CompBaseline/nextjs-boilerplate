@@ -1,6 +1,8 @@
 "use client";
 
 import { type RefObject, useActionState, useCallback } from "react";
+import { useRefusedResultRecheck } from "@/components/personal-content";
+import { isUnfocused, usePersonalFocus } from "@/components/personal-layer";
 import { APP_SHELL_MAIN_ID } from "@/components/shell/app-shell/app-shell.definition";
 import {
   type ConfirmationDialog,
@@ -58,7 +60,9 @@ export function useCartClearing(openerRef: RefObject<HTMLElement | null>): CartC
     closes: isSettled,
   });
   const dialog = useConfirmationDialog({ onDismiss: close, openerRef, pending });
+  useRefusedResultRecheck(state);
   const { onCloseAutoFocus } = dialog;
+  const { runWhenShown } = usePersonalFocus();
   const returnFocus = useCallback(
     (event: Event) => {
       if (reopen()) {
@@ -67,9 +71,16 @@ export function useCartClearing(openerRef: RefObject<HTMLElement | null>): CartC
       }
 
       onCloseAutoFocus(event);
-      if (event.defaultPrevented && openerRef.current === null) focusCart(APP_SHELL_MAIN_ID);
+      if (!event.defaultPrevented) return;
+
+      runWhenShown((isDelayed) => {
+        if (openerRef.current !== null) return;
+        if (isDelayed && !isUnfocused(document.activeElement)) return;
+
+        focusCart(APP_SHELL_MAIN_ID);
+      });
     },
-    [onCloseAutoFocus, openerRef, reopen],
+    [onCloseAutoFocus, openerRef, reopen, runWhenShown],
   );
   const submit = useCallback(
     (formData: FormData) => {

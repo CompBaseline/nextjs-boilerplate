@@ -92,6 +92,8 @@ export type StoppedReply = {
   readonly status: "stopped";
   readonly stop: SubmissionStop;
   readonly view: SubmissionView | null;
+  /** 誰がログインしているかを理由に断ったか。画面へ出す文は `stop` で選ぶ。 */
+  readonly viewerRefused?: true;
 };
 
 /** 送る前の記録への返事。`rejected` は、記録する前に入力を断ったこと。 */

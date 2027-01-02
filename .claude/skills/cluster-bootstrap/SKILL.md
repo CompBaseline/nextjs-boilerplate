@@ -129,7 +129,9 @@ git -C "$ROOT" worktree add --detach "<worktree の絶対パス>" "origin/$BASE"
   again in each window.
 - **A window already running without the lead's name or the `委任` field gets them at its next restart or /compact.** The
   owner puts the one line `統括: <統括の窓の名前> / 委任: <起動の行と同じ文>` in the startup line or in the /compact arguments.
-  Do not stop a running window for this, unless its work is stuck on a relayed answer.
+  Do not stop a running window for this, unless its work is stuck on a relayed answer. When the window's name has to
+  change too, the owner runs the rename command first, as a message of its own, and sends the one line after it. Pasted
+  together, the line becomes part of the command's argument.
 - A window started before a tool version upgrade is pinned to the old PATH. Leave that window's local verification to
   CI.
 

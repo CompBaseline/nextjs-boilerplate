@@ -29,10 +29,10 @@ So **baseline images are determined solely by the contents of the commit**. For 
 | `playwright.config.ts` | Execution environment and comparison conditions (`maxDiffPixels: 0`) |
 | `docker-compose.dev-tools.yml` | `browser_runner` (digest and platform pinned) |
 | `scripts/vrt/` | Run results → summary table / ids to retake; inputs that determine the picture → hash |
-| `scripts/e2e/` | Screen-level run results → names of the screens that failed |
+| `scripts/verification/e2e/` | Screen-level run results → names of the screens that failed |
 | `scripts/lib/playwright-report.ts` | How to walk the JSON report, shared by the two above |
-| `scripts/review/` | Failed targets → a throwaway worktree and the URL of the server started in it |
-| `scripts/baseline-store/` | Computing the store's ref names, pushes and cleanup |
+| `scripts/verification/review/` | Failed targets → a throwaway worktree and the URL of the server started in it |
+| `scripts/delivery/baseline-store/` | Computing the store's ref names, pushes and cleanup |
 | `.github/actions/setup-baselines` | CI fetches only the one recorded commit |
 | The store (a separate repository) | `snapshot/*` branches holding `<story group>/<theme>/<story id>.png` and the hash of the inputs at capture time (`render-inputs.sha256`) |
 
@@ -114,6 +114,10 @@ match.
 so one label covers both kinds in one retake. CI runs the two comparisons, so that is when the whole CI run finishes. Until then nothing is captured and the label stays attached.
 Each report is read from the latest attempt of its comparison, so once a rerun passes, what an earlier attempt reported is not retaken.
 When a comparison leaves no report, or fails for a reason other than a picture, only the other kind is retaken and the comment says which of the two it was.
+
+When the retake updates only the baseline gitlink on the same pull request, CI can
+[reuse the parent's results](../../scripts/delivery/inherit/README.md) for checks that do not read the images.
+Both comparisons and approval still verify the new pointer. The merge queue verifies its own merge commit.
 If no E2E run exists for the commit, the comment reports that the screen images were left out.
 When the light checks passed and the CI run still does not say which comparisons it started, the retake fails
 instead of ending quietly, because no later event would start it again. A run cancelled before it started a comparison is the exception.

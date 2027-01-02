@@ -219,5 +219,5 @@ This README can avoid restating each document's contents because every document 
 That link targets exist (anchors included) is failed by
 [`scripts/doc-links.gate.test.ts`](../scripts/doc-links.gate.test.ts), and a section number placed
 right after an ADR link is failed by
-[`scripts/adr-reference.gate.test.ts`](../scripts/adr-reference.gate.test.ts). **A section number away
+[`scripts/maintenance/gates/adr-reference.gate.test.ts`](../scripts/maintenance/gates/adr-reference.gate.test.ts). **A section number away
 from a link, and a copied section name, pass** — those are for the reader to catch.

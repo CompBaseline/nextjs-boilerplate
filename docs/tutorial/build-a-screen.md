@@ -1086,7 +1086,7 @@ Points to note.
   hidden and removed, and `ViewerChangeNotice` says so. Put nothing that belongs to the person in `heading`
   ([`src/app/README.md`](../../src/app/README.md#static-shell-and-dynamic-hole-pattern))
 - **Classify each new `page.tsx` and `layout.tsx` in `VIEWER_ENTRIES` of `scripts/lib/viewer-entries.ts`.** One that is missing fails
-  `scripts/viewer-content.gate.test.ts`. The edit screen is added in Step 6
+  `scripts/verification/gates/viewer-content.gate.test.ts`. The edit screen is added in Step 6
 
   ```ts
   "src/app/notes/layout.tsx": { kind: "public", reason: "固定の外枠だけを置く" },

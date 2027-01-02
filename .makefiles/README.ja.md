@@ -36,7 +36,7 @@ hook、CI、人が同じコマンドを呼べるよう `make` がエントリポ
   `"` や `;` を含む値でクォートが破れ、任意のコマンドが走る。ブランチ名は `git check-ref-format` が両方の文字を
   許すため、これは想定上の入力ではなく実在する入力である。`export <NAME>` で環境変数として渡し、受け取る側が
   `process.env` から読むか、引用符で囲んだシェルの変数（`"$$NAME"`）で渡せば、値はシェルの構文解析を一度も通らない。
-  Makefile の形から決まる分は `scripts/make-expansion.gate.test.ts` が検査する。人が見る分は
+  Makefile の形から決まる分は `scripts/development/gates/make-expansion.gate.test.ts` が検査する。人が見る分は
   [docs/rules.ja.md](../docs/rules.ja.md#generated) にある
 - **シェル変数を全角文字の直前に裸で置かない。**`echo "…（配信元: $$BRANCH）"` と書くと、シェルが全角文字の
   先頭バイト（`0xEF`）を変数名の一部として食い、空へ展開したうえで壊れたバイト列を出す。`$${BRANCH}` と
@@ -160,7 +160,7 @@ make help
 | --- | --- | --- |
 | `make setup-baseline-store` | 置き場を用意し、`baseline/images` へ配線します。 | 既存リポジトリの指定を先に問います（組織では新規作成が権限で縛られていることがあるため）。新規作成時は README を置く初期コミットまで作ります。配線済みなら張り替えるので、組織の移動やリポジトリ名の変更でも同じコマンドで済みます。 |
 | `make setup-baseline-app` | 撮り直しに使う GitHub App を `BASELINE_APP_ID` / `BASELINE_APP_PRIVATE_KEY` へ登録します。 | App の作成と鍵の生成は自動化できません。App ID は slug から解決するので控える必要はなく、秘密鍵は標準入力へ貼るのでディスクにも履歴にも残りません。 |
-| `make baseline-prune [DRY_RUN=1]` | 生きた ref から指されていないベースライン画像の一式を置き場から消します。 | 取り消せません。実行を促すのは月次の [`baseline-prune.yaml`](../.github/workflows/baseline-prune.yaml) で、しきい値を超えたときだけ issue を立てます。保持の条件は [`scripts/baseline-store/retention.ts`](../scripts/baseline-store/retention.ts)。 |
+| `make baseline-prune [DRY_RUN=1]` | 生きた ref から指されていないベースライン画像の一式を置き場から消します。 | 取り消せません。実行を促すのは月次の [`baseline-prune.yaml`](../.github/workflows/baseline-prune.yaml) で、しきい値を超えたときだけ issue を立てます。保持の条件は [`scripts/delivery/baseline-store/retention.ts`](../scripts/delivery/baseline-store/retention.ts)。 |
 
 ### GitHub Actions Lint 関連
 
@@ -220,7 +220,7 @@ CI の `actions-lint` job が実行します。actionlint 側に何が残るか�
 されない context は「必須チェック待ち」のまま永久にマージできず、壊れたと分かるのは原因を入れた PR では
 なく次に上がってきた PR です。
 
-宣言は、`scripts/required-check-lint/required-checks.ts` の一覧とも 1 件ずつ照合します。欠けたファイル、一覧に無い
+宣言は、`scripts/verification/required-check-lint/required-checks.ts` の一覧とも 1 件ずつ照合します。欠けたファイル、一覧に無い
 ファイル、ファイル名と違う `name`、必須チェックを持たない保護ブランチの宣言は、それぞれ落ちます。ブランチのプレフィックスを増減するときは、
 ファイルと一緒に一覧も変えます。宣言が対象にするブランチは検査しません。
 
@@ -245,7 +245,7 @@ context について落とすのは次の 7 つ。いずれも登録した時点
 ### CI の枠関連
 
 CI を同時に走らせる PR の数を抑えます。枠の意味、止めてよいもの、終わり方は
-[`scripts/ci-queue/README.md`](../scripts/ci-queue/README.ja.md) が持ちます。
+[`scripts/delivery/ci-queue/README.md`](../scripts/delivery/ci-queue/README.ja.md) が持ちます。
 
 | コマンド | 説明 | 備考 |
 | --- | --- | --- |
@@ -256,7 +256,7 @@ CI を同時に走らせる PR の数を抑えます。枠の意味、止めて�
 ### CI の判定関連
 
 検査の結果から見て、PR を merge してよいかを答えます。何を読み、何を不可とするかは
-[`scripts/ci-verdict/README.md`](../scripts/ci-verdict/README.ja.md) が持ちます。
+[`scripts/delivery/ci-verdict/README.md`](../scripts/delivery/ci-verdict/README.ja.md) が持ちます。
 
 | コマンド | 説明 | 備考 |
 | --- | --- | --- |
@@ -272,7 +272,7 @@ CI を同時に走らせる PR の数を抑えます。枠の意味、止めて�
 `node_modules` を入れる前に要り、引くのが node 組み込みとリポジトリ内のモジュールだけなので依存の新旧が
 答えを変えないためです。**外してよい理由は「node_modules から何も引かない」ことだけ**で、依存を 1 つ引いた
 時点で崩れますが答えは返り続けるため、import と recipe の宣言の両方を
-[`scripts/verify-deps-bypass.gate.test.ts`](../scripts/verify-deps-bypass.gate.test.ts) が見ます。同じ性質の
+[`scripts/development/gates/verify-deps-bypass.gate.test.ts`](../scripts/development/gates/verify-deps-bypass.gate.test.ts) が見ます。同じ性質の
 ターゲットを増やすときは、この検査のエントリポイント一覧へ足します。
 
 | コマンド | 説明 | 補足 |
@@ -563,8 +563,8 @@ GitHub は `graph.json` と `metadata.json` を最大90日保持します。取�
 | コマンド | 説明 | 補足 |
 | --- | --- | --- |
 | `make closed-loop-report` | 打刻された開発のウィンドウの、段の区間と所見を報告します。 | 読むだけで何も刻みません。打刻は `.agents/closed-loop/marks.sh` が hook とスキルから行い、置き場は追跡外の `tmp/closed-loop/` です。**決定的な集計だけでモデルを使いません**（[ADR 0080](../docs/adr/0080-agent-environment-loop.ja.md)）。ウィンドウが 0 件のときは「所見なし」ではなく 0 件であること自体を出します（[ADR 0076](../docs/adr/0076-inspection-declaration-discipline.ja.md)）。 |
-| `make closed-loop-send` | 閉じたまま届いていないウィンドウの所見を issue へ送出します。 | **先に `make labels-create-default` を 1 回通しておくこと。**`feedback` 系のラベルが実在しないと `gh issue create` が拒否し、ウィンドウは未送出のまま溜まり続けます。送出先は `.git` の remote から導き、設定項目で宛先を持ちません（[ADR 0080](../docs/adr/0080-agent-environment-loop.ja.md)）。対象は閉じていて未送出のウィンドウのうち、段の打刻があるか、検証済みのツール失敗または中断があるものです。除外したウィンドウは理由ごとに件数を出します。クローンで自動送出を有効にしている場合は、セッション開始時に `.agents/closed-loop/send.sh` が回すので、これを叩くのは取りこぼしを流すときです。有効にしていない場合、送出の手段はこのコマンドだけです。Claude Code のウィンドウでは、選んだ抜粋を手元の Claude CLI で読解し、抜粋ではなく所見を投稿します。 |
-| `make closed-loop-send-dry` | 送出する内容だけを出します。 | 何も投稿せず、送出済みのインデックスにも触れません。公開される本文を確かめられるよう読解は同じように行うので、抜粋は Claude CLI に渡ります。送出が走っている最中でも見られます。 |
+| `make closed-loop-send` | 条件を満たす閉じた窓をフィードバック Issue に送ります。 | **先に `make labels-create-default` を 1 回通します。**送出先は `.git` の remote から決まります（[ADR 0080](../docs/adr/0080-agent-environment-loop.ja.md)）。閉じた窓に段の打刻か検証済みの失敗・中断が必要です。Claude Code は選んだ抜粋を手元の Claude CLI で読みます。Codex の窓では [保存済みの所見](../CODEX.md#closed-loop-feedback) がローカルの出口の検査を通ることも条件です。自動送出が有効ならセッション開始時も同じ処理を使い、対象外は理由別に件数を出します。 |
+| `make closed-loop-send-dry` | 起票候補の本文をプレビューします。 | 実際の送出と同じ候補選択・読解を行います。Claude Code の場合は選んだ抜粋を手元の CLI に渡すことがあります。GitHub への通信と送出済みインデックスの更新は行いません。 |
 | `make closed-loop-send-status` | 自動送出の設定と、未送出のウィンドウの診断を表示します。 | ローカルの状態を読みます。クローンの自動送出を有効または無効にする手順は[セットアップガイド](../docs/get-started/setup-repository.ja.md#4-自分のリポジトリの姿にする)にあります。 |
 | `make closed-loop-weekly` | 期間ぶんの所見を束ね、点の高い順に並べ、着地した改善を測り直します。 | **週次で `.github/workflows/closed-loop-weekly.yaml` が同じものを回す**ので、手で叩くのは期間を指定して見直すときです。デフォルトは、直前に終わった月曜から日曜までの 1 週間（JST）です。`--from` だけ、または `--to` だけを渡すと、その日から始まる、またはその日で終わる 7 日を見ます。`ARGS="--from 2026-09-01 --to 2026-09-07"` で期間を指定します。**読むだけで、issue を作りも閉じもしません。**再計測は省略できない段です（[ADR 0080](../docs/adr/0080-agent-environment-loop.ja.md)）—— 省略した時点でループは蓄積器へ退化します。 |
 | `make closed-loop-weekly-consolidate` | 同じことをした上で、未クローズの所見を関心へ畳みます。 | **issue を作り、畳んだ大元を閉じます。**畳み込みだけを明示指定にしてあるのは、副作用がデフォルトに入ると意図しない畳み込みに誰も気づかないためです。秘密らしい形を含む関心と、トークンなどの秘密の名前を付けて値を書いた関心は投稿せず、その大元も閉じません。モデルの答えに決めた形から外れた所が 1 つでもあれば、何も作らず、何も閉じずに失敗として終わり、もう一度実行するよう伝えます。前の統合 issue が既に根拠に挙げている元の所見は、もう一度畳みません。その番号と統合 issue を表示するので、残りが無いことを確かめて閉じてください。 |

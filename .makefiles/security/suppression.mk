@@ -12,4 +12,4 @@ SUPPRESSION_REPORT ?=
 export SUPPRESSION_REPORT
 
 suppression-expiry:
-	@pnpm exec tsx scripts/suppression-expiry
+	@pnpm exec tsx scripts/maintenance/suppression-expiry

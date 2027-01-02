@@ -10,8 +10,8 @@ The **server decides** the sender type. A reply that enters through this endpoin
 
 ## Fetching
 
-A single source: `GET /v1/inquiries/{inquiryId}/messages`. Its shape and the meaning of its start position are the same as the
-customer-side history. A nonexistent inquiry returns `404`.
+A single source: `GET /v1/inquiries/{inquiryId}/messages`. Its shape, the meaning of its start position, and
+how older messages are read are the same as the customer-side history. A nonexistent inquiry returns `404`.
 
 The route validates the identifier from the dynamic segment before fetching. The not-found boundary handles a
 `404` returned for an identifier that passes validation.
@@ -24,6 +24,10 @@ The route validates the identifier from the dynamic segment before fetching. The
 Instead it subscribes to the feed and refetches the authoritative copy **only when the open inquiry moves**. A new message appears
 not as a delivered body but as the refetched authoritative copy. Since the feed carries no body, this is not a
 detour but the only path.
+
+When the connection keeps being refused before it opens, the subscription behaves as on the list
+([`../page.function.md`](../page.function.md)), except that an update leads to a refetch only when it is about the open
+inquiry.
 
 ## Submission
 
