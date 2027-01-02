@@ -37,6 +37,8 @@ baseline:
   - mise-versions.jdx.dev
   - nodejs.org
   - registry.npmjs.org
+  # pnpm など、aqua が導入する道具の署名検証に使う信頼ルートの配布元。
+  - tuf-repo-cdn.sigstore.dev
 
 # 全 job が許す IP。**キーが宛先、値が理由と外す条件。**
 ips:
@@ -65,17 +67,13 @@ workflows:
   purge-verify: *fonts # sample:line
   deploy-docs: *fonts
 
-  # 剥がした木の build が font を、actionlint などが署名の検証先を要る。
-  strip-verify:
-    - fonts.googleapis.com
-    - fonts.gstatic.com
-    - tuf-repo-cdn.sigstore.dev
+  # 剥がした木の build が font を要る。
+  strip-verify: *fonts
 
-  # 固定版 Graphify の Python 配布、aqua の署名検証、手動の文書解析に使う API。
+  # 固定版 Graphify の Python 配布、手動の文書解析に使う API。
   graphify:
     - pypi.org
     - files.pythonhosted.org
-    - tuf-repo-cdn.sigstore.dev
     - api.anthropic.com
     - api.openai.com
 
@@ -130,15 +128,7 @@ workflows:
     - news.zaproxy.org
     - tel.zaproxy.org
 
-  # aqua が入れる道具の署名を検証する。
-  actions-lint:
-    - tuf-repo-cdn.sigstore.dev
-  ci:
-    - tuf-repo-cdn.sigstore.dev
-
   dependency-and-secrets:
-    # aqua が入れる道具の署名の検証。
-    - tuf-repo-cdn.sigstore.dev
     # dependency-review。
     - api.deps.dev
     - api.securityscorecards.dev

@@ -62,8 +62,8 @@ make install-tools     # mise.toml に従い Node.js + pnpm を入れ、両バ�
 ## 2. 素の `pnpm` は別の pnpm ── スクリプトが落ち、`pnpm-workspace.yaml` が勝手に変わる
 
 `mise.toml` は pnpm をピン留めしている(ADR 0003)が、素の `pnpm` は `PATH` で解決されるため、システム全体に
-入った pnpm(Homebrew / グローバル npm install / Corepack)がピンを覆い隠す。ピンより 1 メジャー先の pnpm は、
-次の 2 つの挙動でどちらも別の場所へ責任を押し付けてくる。
+入った pnpm(Homebrew / グローバル npm install / Corepack)がピンを覆い隠す。別のメジャーの pnpm は、
+別の場所に原因があるように見える動きをする。pnpm 10 が書いた木に対して、pnpm 11 は次の 2 つの動きをした。
 
 - **スクリプトがそもそも走らない。** pnpm 11 はスクリプト実行前に依存の鮮度を検査して `pnpm install` を呼び、
   それが本リポジトリの未承認ビルドスクリプトで止まる ── `esbuild` / `lefthook` / `sharp` を挙げる
@@ -91,22 +91,25 @@ mise which pnpm    # mise.toml がピン留めした実体
 which -a pnpm      # どちらがどちらを覆っているか
 ```
 
-包んで回避せず、`PATH` を直して戻す:
+`allowBuilds` ブロックが付いていたら、`git diff pnpm-workspace.yaml` を読み、pnpm が足した行だけを消す。
+ファイルごと戻さない。まだ commit していない変更まで消える。
+
+そのうえで、包んで回避せず、`PATH` を直して戻す:
 
 ```bash
-git restore pnpm-workspace.yaml     # allowBuilds ブロックが付いていたら捨てる
 eval "$(mise activate zsh)"         # ピン留めした方を先に置く(bash なら mise activate bash)
 pnpm lint:ci                        # そのうえで AGENTS.md どおり素で実行する
 ```
 
-誤った pnpm が既に `node_modules` を入れ直していた場合、ピン留めされた pnpm 側も同じ `..._NO_TTY` で
-引き取りを拒む。`CI=true` が破棄の確認に代わりに答える:
+`node_modules` を別のメジャーが書いていると、ピン留めした pnpm でも止まることがある。誤った pnpm が
+入れ直した場合と、ピン自体を新しいメジャーへ上げた直後の場合である。ピン留めした pnpm で入れ直す。
+`CI=true` は破棄の確認に代わりに答える。付けないと、同じ `..._NO_TTY` で止まる:
 
 ```bash
 CI=true pnpm install --frozen-lockfile
 ```
 
-シェルの `mise activate` が修正のすべてで、素のコマンドがピン留めした方へ解決するのはこれによる。逃げ道として
+`PATH` の修正はシェルの `mise activate` がすべてで、素のコマンドがピン留めした方へ解決するのはこれによる。逃げ道として
 `mise exec -- <command>` を使うことは **禁止**(ADR 0003)── その 1 回の呼び出しだけを直し、壊れた `PATH` を
 残すため、包み忘れた次の呼び出し側に同じ失敗が回る。本リポジトリのどこにも包んだ書き方は存在しない
 (`.lefthook.yaml` にも `.makefiles/` にも)。
@@ -358,6 +361,6 @@ grep -rnE 'window\.(print|alert|confirm|prompt)\(' src
 - ✅ read-only ナレッジ: 正確なコマンドを提示。実行はユーザーが操作を頼んだ時のみ。
 - ✅ 破壊的ステップ(§3 のタグ/ブランチ削除、§9 の `kill`)は `AGENTS.md` に従い事前警告。
 - ✅ ルートファイル編集(§5 `biome.json`、§4 `package.json`)は事前にユーザー確認 ── デフォルトの
-  AI 変更スコープ外。§2 の `git restore pnpm-workspace.yaml` は例外 ── 頼んでいない機械的な変更を
-  作るのではなく捨てる操作だから。
+  AI 変更スコープ外。§2 で、pnpm が `pnpm-workspace.yaml` に足した行を消すことは例外 ── 頼んでいない
+  機械的な変更を作るのではなく捨てる操作だから。誰かの変更と見分けられなければ、尋ねる。
 - ❌ アプリを Docker で動かす手順や DB の運用は対象外とする（スコープ注記）。

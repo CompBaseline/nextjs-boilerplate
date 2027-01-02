@@ -78,6 +78,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             api.nuget.org
             crl3.digicert.com
 

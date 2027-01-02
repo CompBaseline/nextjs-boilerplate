@@ -13,7 +13,8 @@ pipx.uvx = true
 
 # ランタイム / パッケージマネージャ
 "core:node" = "24.23.0"
-"aqua:pnpm/pnpm" = "10.33.0"
+# tools-cooldown-ignore: 公式配布物の署名付き証明と外部 CI の実行を確認し、監査の既知の問題を確認したうえで先行採用する。2027-01-08 に外す。
+"aqua:pnpm/pnpm" = "12.31.0"
 
 # GitHub Actions 定義の Lint（make actionlint）
 "aqua:rhysd/actionlint" = "1.7.12"
