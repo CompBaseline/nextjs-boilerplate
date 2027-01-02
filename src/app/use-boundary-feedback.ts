@@ -2,6 +2,8 @@
 
 import { useCallback, useTransition } from "react";
 
+import { usePersonalFocus } from "@/components/personal-layer";
+
 import { boundaryFeedback } from "./boundary-feedback";
 import { rememberRetry, restoreRetryFocus } from "./retry-focus";
 
@@ -17,15 +19,20 @@ import { rememberRetry, restoreRetryFocus } from "./retry-focus";
  */
 export function useBoundaryFeedback(error: Error & { digest?: string }, retry: () => void) {
   const [retryPending, startRetry] = useTransition();
+  const { runWhenShown } = usePersonalFocus();
   const refetch = useCallback(() => {
     rememberRetry(retry);
     startRetry(retry);
   }, [retry]);
   const retryRef = useCallback(
     (button: HTMLButtonElement | null) => {
-      if (button !== null) restoreRetryFocus(retry, button);
+      if (button === null) return;
+
+      runWhenShown(() => {
+        if (button.isConnected) restoreRetryFocus(retry, button);
+      });
     },
-    [retry],
+    [retry, runWhenShown],
   );
 
   return { ...boundaryFeedback(error, refetch), retryPending, retryRef };

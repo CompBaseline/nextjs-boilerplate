@@ -73,6 +73,7 @@ jobs:
       # and an earlier FAIL comment is overwritten by the stand-down body instead of
       # being left beside a green check.
       status: ${{ steps.a11y.outputs.status || 'success' }}
+      report: ${{ steps.handover.outcome == 'success' && format('a11y-comment-{0}', github.run_attempt) || '' }}
 
     # A step's `if` cannot read `secrets`, only `env`. The app id is not a secret.
     env:
@@ -99,6 +100,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             fonts.googleapis.com
             fonts.gstatic.com
             mcr.microsoft.com
@@ -243,10 +245,11 @@ jobs:
           if-no-files-found: warn
 
       - name: Hand the comment body to the commenting job
-        if: always() && github.event_name == 'pull_request' && (steps.a11y.outputs.status != '' || steps.standdown.outcome == 'success')
+        id: handover
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.a11y.outputs.status != '' || steps.standdown.outcome == 'success') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: a11y-comment
+          name: a11y-comment-${{ github.run_attempt }}
           path: /tmp/a11y-full.log
           retention-days: 1
           if-no-files-found: error
@@ -265,14 +268,14 @@ jobs:
           # The evidence is the JSON report Playwright wrote, not the tail of the log: it
           # already separates the stories that failed from the ones that passed, and it
           # carries how many of how many — which the last 80 lines cannot say
-          # (`scripts/test-report`). The tail is passed alongside and is used only
+          # (`scripts/verification/test-report`). The tail is passed alongside and is used only
           # where the report cannot decide — a run that died before writing one.
           #
           # Handed over as `authored`: the body is this repository's prose, and axe's own text
           # — rule ids and help prose this repository does not author — sits inside a fence
           # sized to its own content, so it cannot become markup.
           tail -n 200 /tmp/a11y-full.log > /tmp/a11y-full.tail 2>/dev/null || : > /tmp/a11y-full.tail
-          pnpm exec tsx scripts/test-report \
+          pnpm exec tsx scripts/verification/test-report \
             tmp/vrt/report.json /tmp/a11y-full.tail /tmp/a11y-evidence.txt ||
             cat <<'FALLBACK' > /tmp/a11y-evidence.txt
           （違反の一覧を組み立てられませんでした。実行ログと `a11y-report` artifact を見てください。）
@@ -293,7 +296,7 @@ jobs:
           # Degrades to a fixed body rather than failing: the step that raises the issue does
           # not gate on this one, so a failure here would file an empty issue (README.md,
           # "A failure outside a PR becomes an issue").
-          pnpm exec tsx scripts/ci-report issue-body \
+          pnpm exec tsx scripts/delivery/ci-report issue-body \
             --heading '違反の詳細:' \
             --kind authored \
             --evidence /tmp/a11y-evidence.txt \
@@ -332,7 +335,7 @@ jobs:
   # Holds no secret beyond `GITHUB_TOKEN`, matching how `vrt.yaml` splits reporting
   # from the job that produces the body.
   a11y-comment:
-    if: always() && github.event_name == 'pull_request'
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.a11y.outputs.report != '' }}
     needs: a11y
     runs-on: ubuntu-24.04
     permissions:
@@ -360,6 +363,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             fonts.googleapis.com
             fonts.gstatic.com
             mcr.microsoft.com
@@ -375,7 +379,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: a11y-comment
+          name: ${{ needs.a11y.outputs.report }}
           path: /tmp/a11y-comment
 
       - name: Comment the accessibility result on PR

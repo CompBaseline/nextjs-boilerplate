@@ -10,6 +10,7 @@ type Step = {
   readonly name?: string;
   readonly if?: string;
   readonly uses?: string;
+  readonly shell?: string;
   readonly run?: string;
   readonly with?: Readonly<Record<string, string>>;
   readonly env?: Readonly<Record<string, string>>;
@@ -87,6 +88,13 @@ function runStep(
 const PASSED = { DEVSKIM: "success", BEARER: "success", OPENGREP: "success", SAST: "success" };
 
 describe("走査する job", () => {
+  it("読み取り専用の走査 job で Opengrep 2.x の配布名を解決する", () => {
+    expect(step("setup-mise")?.env?.["MISE_AQUA_REGISTRIES"]).toBe(
+      `file://\${{ github.workspace }}/.github/aqua-registry/opengrep.yaml`,
+    );
+    expect(existsSync(".github/aqua-registry/opengrep.yaml")).toBe(true);
+  });
+
   it("書き込みの権限を持たず、送る action もコメントする action も呼ばない", () => {
     expect(scanning.permissions).toEqual({ contents: "read", "pull-requests": "read" });
     expect(using("github/codeql-action/upload-sarif", scanning)).toEqual([]);
@@ -135,6 +143,10 @@ describe("走査する job", () => {
     const total = limits.reduce((sum, limit) => sum + limit, 0);
 
     expect(total).toBeLessThan(scanning["timeout-minutes"] ?? 0);
+  });
+
+  it("SAST のゲートは runner に pipefail が有効なシェルを指定する", () => {
+    expect(step("sast")?.shell).toBe("bash");
   });
 
   it.each([
@@ -223,6 +235,16 @@ describe("送る job", () => {
   it("走査が落ちていても、受け取る物があれば動く", () => {
     expect(sending.needs).toBe("code-scan");
     expect(sending.if).toBe(`\${{ !cancelled() && needs.code-scan.outputs.report != '' }}`);
+  });
+
+  it("送信だけを再実行しても走査が作った試行の報告を取る", () => {
+    const download = sending.steps.find(({ id }) => id === "take");
+
+    expect(step("hand")?.with?.["name"]).toBe(`code-scan-\${{ github.run_attempt }}`);
+    expect(scanning.outputs?.["report"]).toBe(
+      `\${{ steps.hand.outcome == 'success' && format('code-scan-{0}', github.run_attempt) || '' }}`,
+    );
+    expect(download?.with?.["name"]).toBe(`\${{ needs.code-scan.outputs.report }}`);
   });
 
   it("送る報告も、直すコメントも無ければ、何も渡さず起動しない", () => {

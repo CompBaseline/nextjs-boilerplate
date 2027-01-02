@@ -94,6 +94,40 @@ describe("ContentBoundary", () => {
     expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
   });
 
+  it("見出しを渡すと、失敗の見出しにする", () => {
+    failure = new Error("読めません");
+    render(
+      <AppRouterContext value={ROUTER}>
+        <ContentBoundary title="一覧を表示できませんでした">
+          <Content />
+        </ContentBoundary>
+      </AppRouterContext>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("一覧を表示できませんでした");
+    expect(screen.queryByText("処理に失敗しました")).not.toBeInTheDocument();
+  });
+
+  it("失敗した後に key が変わったら、失敗を下げて新しい中身を出す", () => {
+    const place = (page: string) => (
+      <AppRouterContext value={ROUTER}>
+        <ContentBoundary key={page}>
+          <Content />
+        </ContentBoundary>
+      </AppRouterContext>
+    );
+    failure = new Error("読めません");
+    const { rerender } = render(place("1"));
+
+    expect(screen.getByRole("alert")).toBeVisible();
+
+    failure = undefined;
+    rerender(place("2"));
+
+    expect(screen.getByText("一覧")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("Error ではない値が投げられても、同じ失敗を出す", () => {
     failure = "connect ECONNREFUSED";
     render(tree());

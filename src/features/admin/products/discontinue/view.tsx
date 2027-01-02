@@ -5,6 +5,7 @@ import { type ReactNode, useActionState, useCallback, useRef, useState } from "r
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { useSubmissionConfirmation } from "@/components/use-submission-confirmation";
 import { useSubmissionKey } from "@/components/use-submission-key";
 import { ErrorKind } from "@/errors/error-kind";
@@ -107,6 +108,7 @@ export function AdminProductDiscontinueView({
   const openerRef = useRef<HTMLButtonElement>(null);
   const dialog = useSubmissionConfirmation({ state, result, closes: closesConfirmation });
   const { dismissResult: dismiss, isOpen, markSent, open } = dialog;
+  useRefusedResultRecheck(state);
 
   const changeValues = useCallback(
     (next: DiscontinueConditionValues) => {

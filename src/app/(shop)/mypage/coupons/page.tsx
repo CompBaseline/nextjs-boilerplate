@@ -3,8 +3,8 @@ import { type ReactNode, Suspense } from "react";
 
 import { readView } from "@/adapters/server/submission-record/submission-record";
 import { ContentBoundary } from "@/app/content-boundary";
+import { personalPage } from "@/app/personal-page";
 import { COUPON_CLAIM } from "@/app/recorded-submission";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -13,6 +13,7 @@ import {
 import { getClockConfig } from "@/config/clock/clock.server";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { COUPONS_PATH } from "@/features/coupons/facade/paths/paths";
+import { WALLET_HEADING_ID } from "@/features/coupons/wallet/focus-target";
 import { WalletPageContent } from "@/features/coupons/wallet/page-content";
 import { ClaimRecord } from "@/features/coupons/wallet/ui/claim-record/claim-record";
 import { WalletSkeleton } from "@/features/coupons/wallet/ui/skeleton/skeleton";
@@ -60,6 +61,19 @@ async function WalletRecord({ children }: { children: ReactNode }) {
   );
 }
 
+/** 受け取りの記録と、その内側で待つ保有クーポン。 */
+function CouponsContent() {
+  return (
+    <WalletRecord>
+      <ContentBoundary>
+        <Suspense fallback={<WalletSkeleton />}>
+          <WalletContent />
+        </Suspense>
+      </ContentBoundary>
+    </WalletRecord>
+  );
+}
+
 /**
  * 保有クーポンの一覧と、キャンペーンコードでの受け取り。
  *
@@ -67,26 +81,22 @@ async function WalletRecord({ children }: { children: ReactNode }) {
  * マイページとは独立したルートです。一覧と受け取り欄を同じ画面に置く理由は
  * `docs/spec/route/shop/mypage/coupons/page.screen.md`。
  */
-export default function CouponsPage() {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>クーポン</PageHeaderTitle>
-          <PageHeaderDescription>
-            受け取ったクーポンと、その状態を確認できます。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<WalletSkeleton />}>
-        <WalletRecord>
-          <ContentBoundary>
-            <Suspense fallback={<WalletSkeleton />}>
-              <WalletContent />
-            </Suspense>
-          </ContentBoundary>
-        </WalletRecord>
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const CouponsPage = personalPage({
+  viewedAs: "person",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle className="outline-hidden" id={WALLET_HEADING_ID} tabIndex={-1}>
+          クーポン
+        </PageHeaderTitle>
+        <PageHeaderDescription>
+          受け取ったクーポンと、その状態を確認できます。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <WalletSkeleton />,
+  content: CouponsContent,
+});
+
+export default CouponsPage;

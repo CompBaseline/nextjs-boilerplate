@@ -13,6 +13,7 @@ type TranscriptSource = {
 export type ClosedLoopWindow = WindowMarks & {
   readonly codex?: TranscriptSource;
   readonly claude?: TranscriptSource;
+  readonly worker?: { readonly note: string | null; readonly pr: number | null };
 };
 
 /** 打刻の読み手。実物の fs か、試験の作り物か。 */
@@ -57,6 +58,45 @@ export function toEpochs(raw: string): readonly number[] {
 }
 
 /**
+ * 窓全体と対象別の打刻を読む。
+ *
+ * @param root - 作業ツリーのルート
+ * @param id - 窓の ID
+ * @param reader - 打刻の読み手
+ * @returns 窓全体の打刻と、対象ごとにまとめた打刻
+ * @throws 打刻を読めないとき
+ */
+function readPhaseMarks(root: string, id: string, reader: MarksReader) {
+  const marks: Record<string, readonly number[]> = {};
+  const phaseTargets = new Map<string, Record<string, number[]>>();
+
+  for (const name of MARK_ORDER) {
+    const raw = reader.readMark(root, id, name);
+    if (raw === null) continue;
+
+    const epochs = toEpochs(raw);
+    if (epochs.length > 0) {
+      marks[name] = epochs;
+    }
+
+    for (const line of raw.split("\n")) {
+      const epochAndTarget = /^(\d+) ((?:issue|pr):[1-9]\d{0,9})$/.exec(line.trim());
+      const epoch = epochAndTarget?.[1];
+      const target = epochAndTarget?.[2];
+      if (epoch === undefined || target === undefined) continue;
+
+      const targetMarks = phaseTargets.get(target) ?? {};
+      const targetEpochs = targetMarks[name] ?? [];
+      targetEpochs.push(Number(epoch));
+      targetMarks[name] = targetEpochs;
+      phaseTargets.set(target, targetMarks);
+    }
+  }
+
+  return { marks, phaseTargets };
+}
+
+/**
  * すべての作業ツリーの窓を、古い順に並べる。
  *
  * @remarks
@@ -77,31 +117,31 @@ export function collectWindows(
   return roots
     .flatMap((root) =>
       reader.listWindowIds(root).map((id) => {
-        const marks: Record<string, readonly number[]> = {};
+        const { marks, phaseTargets } = readPhaseMarks(root, id, reader);
 
-        for (const name of MARK_ORDER) {
-          const raw = reader.readMark(root, id, name);
-
-          if (raw === null) {
-            continue;
-          }
-
-          const epochs = toEpochs(raw);
-
-          if (epochs.length > 0) {
-            marks[name] = epochs;
-          }
-        }
-
+        const workerRoot = reader.readMark(root, id, "worker-root")?.trimEnd();
+        const worker =
+          workerRoot === undefined
+            ? undefined
+            : {
+                note: reader.readMark(root, id, "worker-note"),
+                pr: toEpochs(reader.readMark(root, id, "worker-pr") ?? "")[0] ?? null,
+              };
+        const window = {
+          id,
+          marks,
+          ...(phaseTargets.size === 0 ? {} : { phaseTargets: Object.fromEntries(phaseTargets) }),
+          ...(worker === undefined ? {} : { worker }),
+        };
         const codex = reader.readMark(root, id, "codex");
         const client = codex === null ? "claude" : "codex";
         const source = codex ?? reader.readMark(root, id, client);
-        if (source === null) return { id, marks };
+        if (source === null) return window;
 
         const newline = source.indexOf("\n");
         const sessionId = newline < 0 ? source : source.slice(0, newline);
         const transcriptPath = newline < 0 ? "" : source.slice(newline + 1).trimEnd();
-        return { id, marks, [client]: { sessionId, transcriptPath, root } };
+        return { ...window, [client]: { sessionId, transcriptPath, root: workerRoot ?? root } };
       }),
     )
     .sort((a, b) => a.id.localeCompare(b.id));

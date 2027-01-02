@@ -29,7 +29,7 @@ or transitions that do not connect.
 | History | Whether an overlaid surface and screen navigation fight over the same history | The conflict is between real browser history operations; jsdom has no counterpart |
 | Submission before hydration | Whether pressing a form before the client JavaScript has loaded returns the whole screen with its result | The browser posts the form as a page navigation, and the server renders the answer. Component tests have neither, and a response with the document missing still has status 200 |
 | Cross Browser | Breakage specific to a rendering engine | Passing on one engine does not mean passing on the other two |
-| Cross-origin | That the BFF can be read from a declared origin, and that writes from an undeclared origin are stopped | Automatic preflight and CORS read restrictions exist only in a real browser. The document of the declared origin is served on a separate port by the launcher (`scripts/e2e/partner-origin.ts`; faking it gets stopped by Chromium's Private Network Access) |
+| Cross-origin | That the BFF can be read from a declared origin, and that writes from an undeclared origin are stopped | Automatic preflight and CORS read restrictions exist only in a real browser. The document of the declared origin is served on a separate port by the launcher (`scripts/verification/e2e/partner-origin.ts`; faking it gets stopped by Chromium's Private Network Access) |
 | Screen-level appearance | Comparison against a whole-screen baseline image | Adding up every component comparison does not give the result of placing them together |
 | Screen-level a11y | Landmarks, `main`, h1, and the served document ([`lib/a11y-rules.ts`](lib/a11y-rules.ts)) | A story renders a component on its own, so these four do not hold, and it would evaluate Storybook's iframe document |
 | Not-found surface | When an item is not found, whether the not-found boundary inside the layout shell catches it and conveys the absence while keeping navigation | **Which boundary catches it is decided by the segment tree.** Rendering tests render components on their own and have no segments |
@@ -79,7 +79,7 @@ shell shows the same text, so it also checks **that the layout shell remains** (
 
 Three things are checked — focus enters the surface when it opens, `Tab` does not escape to the background
 while it is open, and focus returns to the opener when it closes. It is not exhaustive; **one spec per
-mechanism (drawer / modal / menu)** is kept.
+mechanism (drawer / modal / menu / a confirmation opened over a drawer)** is kept.
 
 - **Entering and returning are one spec.** The order itself is the check; looking at the return target
   without focus having entered cannot tell whether it returned or never moved
@@ -277,6 +277,9 @@ reason to capture: evaluating before arrival sees the `Suspense` fallback (skele
 Skeletons often have neither landmarks nor headings, and **it fails in the direction of no violations**, so
 a missed wait cannot be seen in the result.
 
+A screen with a frame that the browser scrolls to the end on opening gets that frame's CSS selector as
+`scrolledToEnd`. Only capture waits for it, until the frame is at its end.
+
 ## What to do when it fails
 
 **There are three ways to fail, and each calls for a different next step.** A retake fixes only pixels;
@@ -353,7 +356,7 @@ The endpoint's path **copies** the application-side declaration into
 [`lib/dev-session.ts`](lib/dev-session.ts). It is not imported because only the app layer may touch the
 internals of features and Route Handlers, and even if the checking side crossed that boundary, eslint's
 boundary check looks only at `src/**` ([0008](../docs/adr/0008-frontend-responsibility.md)). **Keep the copy
-in one place.** There are several callers (`lib/test.ts` from the browser, `scripts/lighthouse/` from a host
+in one place.** There are several callers (`lib/test.ts` from the browser, `scripts/verification/lighthouse/` from a host
 process), and copying separately means that when the path changes, one of them keeps sending the old
 spelling. What happens then is "it measures the screen that was redirected to login and goes green"; it
 does not turn red. Drift in surface paths is caught by [`lib/screens.ts`](lib/screens.ts), which reconciles
@@ -549,9 +552,9 @@ that lost their target fail, are owned by the top of [`lib/screens.ts`](lib/scre
 
 Only screens with **no way to open them** may be excluded. "Not written yet" is not a reason.
 
-A declaration for a screen to open has `route` / `name` / `path`, plus `signedIn` / `mask` / `settled` only
-when needed. A route not opened has `route` and `skip` (a reason, and a removal condition under which that
-reason disappears).
+A declaration for a screen to open has `route` / `name` / `path`, plus `signedIn` / `mask` / `settled` /
+`scrolledToEnd` only when needed. A route not opened has `route` and `skip` (a reason, and a removal
+condition under which that reason disappears).
 
 - **Protected screens are not uncapturable; they are just opened differently.** Opened without a session,
   they redirect to login, and what gets captured is the login screen. `signedIn` declares **down to the
@@ -645,17 +648,17 @@ What matters on the capturing side.
 | `a11y/` | Screen-level a11y. Runs on one engine |
 | `maintenance/` | That service suspension holds. **Runs in a separate startup** (above) |
 | `metadata/` | The public surface of the indexable side. **Runs in a separate build** (above) |
-| `submissions/` | That a submission does not complete twice, that one whose outcome is unknown comes back only to the person who sent it, that a screen left open does not write as someone else who has signed in since, and that going back or moving to another screen while a submission waits loses neither the navigation nor the failure notice. **Runs in a separate startup** connected to a receiver that counts completions and writes, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
+| `submissions/` | That a submission does not complete twice, that one whose outcome is unknown comes back only to the person who sent it, that a screen left open does not write as someone else who has signed in since and removes the previous person's content, and that going back or moving to another screen while a submission waits loses neither the navigation nor the failure notice. **Runs in a separate startup** connected to a receiver that counts completions and writes, on three engines, and captures no baseline images. `backend.ts` holds the receiver's decisions <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | Runtime environment and comparison conditions |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | Configuration for the sides that run in a separate startup / separate build. They capture no baseline images, so one engine |
-| [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | Configuration for the side connected to the receiver that counts completions. Three engines, no baseline images <!-- sample:line --> |
+| [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | Configuration for the side connected to the receiver that counts completions. Three engines, except the pass that opens every screen holding a person's content, which runs on one. No baseline images <!-- sample:line --> |
 | [`../.makefiles/testing/e2e.mk`](../.makefiles/testing/e2e.mk) | Build, startup, teardown. Per-screen Core Web Vitals (`make lighthouse`) ride on the same startup |
 
 ## Paths a spec points at must be real routes
 
 Specs write their destinations as strings, so **a destination that disappears is not caught by type
 checking**. The real failure is in E2E, but E2E does not run on every PR because of cost
-(`.github/workflows/e2e.yaml`). [`scripts/e2e-routes.gate.test.ts`](../scripts/e2e-routes.gate.test.ts)
+(`.github/workflows/e2e.yaml`). [`scripts/verification/gates/e2e-routes.gate.test.ts`](../scripts/verification/gates/e2e-routes.gate.test.ts)
 fills that gap by reconciling the paths in `*.spec.ts` with the real routes in `src/app`. The gate picks up
 only **string literals starting with `/`**, and matches them against routes after dropping the query, the
 fragment and any trailing separator ([`scripts/lib/e2e-routes.ts`](../scripts/lib/e2e-routes.ts)). Write

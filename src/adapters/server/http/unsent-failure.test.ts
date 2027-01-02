@@ -37,6 +37,12 @@ describe("unsentFailureState", () => {
     });
   });
 
+  it("ログインの理由で断られていれば、分類は載せずに、その印だけを残す", () => {
+    expect(
+      unsentFailureState("item.create", createAppError(ErrorKind.VIEWER_CHANGED)),
+    ).toMatchObject({ kind: undefined, viewerRefused: true });
+  });
+
   // ----- 異常系 -----
   it("分類の無いエラーは、そのエラーを原因として記録する", () => {
     expect(unsentFailureState("item.create", new Error("想定外"))).toMatchObject({

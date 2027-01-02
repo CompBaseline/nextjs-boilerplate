@@ -2,10 +2,17 @@
 
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+const { reportShown } = vi.hoisted(() => ({ reportShown: vi.fn() }));
+
+vi.mock("@/adapters/client/api/submissions", () => ({ submissionRecordPorts: { reportShown } }));
+
+import { shownCompletions } from "@/components/known-completions";
+import { PersonalContent, PersonalWatch } from "@/components/personal-content";
 import {
   recordedActions,
   SeenObserver,
@@ -16,6 +23,7 @@ import { getDefaultErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { IDEMPOTENCY_KEY_FIELD } from "@/model/idempotency-key";
+import type { PersonalView } from "@/model/viewer";
 
 import { CLAIM_ACTIONS, ClaimStage, claimAnswer } from "../../../claim-stage.fixture";
 import { CLAIM_CODE_FIELD } from "../../../form-names";
@@ -77,7 +85,68 @@ vi.stubGlobal("IntersectionObserver", SeenObserver);
 
 beforeEach(() => {
   claimAnswer.mockReset().mockResolvedValue(succeededActionState(undefined));
+  reportShown.mockReset().mockResolvedValue(undefined);
 });
+
+/** 区画の中で受け取り、知らせが見えたことを、後から伝えられるようにする。 */
+async function claimInRegion() {
+  const seen: (() => void)[] = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(notify: (entries: readonly object[]) => void) {
+        const box = { height: 10 };
+        seen.push(() =>
+          notify([{ isIntersecting: true, boundingClientRect: box, intersectionRect: box }]),
+        );
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  onTestFinished(() => void vi.stubGlobal("IntersectionObserver", SeenObserver));
+  shownCompletions.clear();
+
+  let view: PersonalView = { kind: "shown" };
+  const arrive = vi.fn<(id: string) => void>();
+  const watcher = {
+    arrive,
+    leave: vi.fn(),
+    isShown: () => view.kind === "shown",
+    reveal: () => view.kind === "shown",
+    isConfirmed: () => view.kind === "shown",
+    hear: vi.fn(),
+  };
+  const draw = () => (
+    <PersonalWatch
+      views={{ views: new Map(arrive.mock.calls.map(([id]) => [id, view])), reasons: new Set() }}
+      watcher={watcher}
+    >
+      <ToastProvider>
+        <PersonalContent attempt={null} pair="x" viewedAs="person" viewer="a">
+          <ClaimStage>
+            <ClaimForm actions={CLAIM_ACTIONS} />
+          </ClaimStage>
+        </PersonalContent>
+      </ToastProvider>
+    </PersonalWatch>
+  );
+  const { rerender } = render(draw());
+  await claim("SPRING");
+  await screen.findByText("クーポンを受け取りました");
+
+  return {
+    turn: (next: PersonalView) => {
+      view = next;
+      rerender(draw());
+    },
+    notifySeen: () =>
+      act(async () => {
+        for (const notify of seen) notify();
+        await new Promise((resolve) => setTimeout(resolve));
+      }),
+  };
+}
 
 /** サーバーが描いた HTML から始める。アプリの React に揃え、hydration のあいだ鍵の欄を書かせない。 */
 function hydrateServed() {
@@ -301,6 +370,54 @@ describe("ClaimForm", () => {
 
     expect(await screen.findByText("クーポンを受け取りました")).toBeVisible();
     expect(screen.getByLabelText("キャンペーンコード")).toHaveValue("");
+  });
+
+  it("残されていた画面へ戻っても、同じ成立は 1 度だけ知らせる", async () => {
+    const draw = (mode: "visible" | "hidden") => (
+      <ToastProvider>
+        <Activity mode={mode}>
+          <ClaimStage>
+            <ClaimForm actions={CLAIM_ACTIONS} />
+          </ClaimStage>
+        </Activity>
+      </ToastProvider>
+    );
+    const { rerender } = render(draw("visible"));
+    await claim("SPRING");
+    expect(await screen.findAllByText("クーポンを受け取りました")).toHaveLength(1);
+
+    rerender(draw("hidden"));
+    rerender(draw("visible"));
+
+    expect(screen.getAllByText("クーポンを受け取りました")).toHaveLength(1);
+  });
+
+  it("区画が隠れている間は、知らせを見せたと数えず、戻って見えたら 1 度だけ数える", async () => {
+    const { notifySeen, turn } = await claimInRegion();
+    turn({ kind: "hidden" });
+    await notifySeen();
+    expect(shownCompletions.size).toBe(0);
+    expect(reportShown).not.toHaveBeenCalled();
+
+    turn({ kind: "shown" });
+    await notifySeen();
+    await notifySeen();
+
+    expect([...shownCompletions]).toEqual([expect.any(String)]);
+    expect(reportShown).toHaveBeenCalledExactlyOnceWith({
+      operation: "claim",
+      ref: [...shownCompletions][0],
+      proof: expect.any(String),
+    });
+  });
+
+  it("見せる前に区画が捨てられたら、遅れて届いた通知でも、見せたと数えない", async () => {
+    const { notifySeen, turn } = await claimInRegion();
+    turn({ kind: "discarded", reason: "changed" });
+    await notifySeen();
+
+    expect(shownCompletions.size).toBe(0);
+    expect(reportShown).not.toHaveBeenCalled();
   });
 
   it("成立したら、次の受け取りは別のキーで送る", async () => {

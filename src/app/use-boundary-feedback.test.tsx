@@ -14,6 +14,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
   unstable_isUnrecognizedActionError: isUnrecognizedActionError,
 }));
 
+import { hideableArea } from "@/components/personal-layer.fixture";
+
 import { useBoundaryFeedback } from "./use-boundary-feedback";
 
 type BoundaryProps = {
@@ -43,6 +45,17 @@ async function load(path: string): Promise<ComponentType<BoundaryProps>> {
 const FAILURE = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8080"), {
   digest: "2741564515",
 });
+
+/** 再試行のボタンだけを持つ、失敗の画面。 */
+function Failed({ retry }: { readonly retry: () => void }) {
+  const { onRetry, retryRef } = useBoundaryFeedback(FAILURE, retry);
+
+  return (
+    <button onClick={onRetry} ref={retryRef} type="button">
+      再試行
+    </button>
+  );
+}
 
 /** 待たせた再試行に応答する。途中で落ちたケースの再試行も、次のケースへ持ち越さない。 */
 let settle = () => {};
@@ -108,6 +121,21 @@ describe("useBoundaryFeedback", () => {
     const { result } = renderHook(() => useBoundaryFeedback(new Error("失敗"), vi.fn()));
 
     expect(result.current.error.requestId).toBeUndefined();
+  });
+
+  it("隠れている間に失敗の画面が作り直されたら、見えた後に、残っているボタンへ focus を戻す", async () => {
+    const retry = vi.fn();
+    const { hide, show, wrapper } = hideableArea();
+    const { rerender } = render(<Failed key="first" retry={retry} />, { wrapper });
+    await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+    act(hide);
+    rerender(<Failed key="second" retry={retry} />);
+    rerender(<Failed key="third" retry={retry} />);
+    expect(document.body).toHaveFocus();
+
+    act(show);
+
+    expect(screen.getByRole("button", { name: "再試行" })).toHaveFocus();
   });
 
   // ----- src/app の error 境界の全部 -----

@@ -66,9 +66,9 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             pypi.org
             files.pythonhosted.org
-            tuf-repo-cdn.sigstore.dev
             api.anthropic.com
             api.openai.com
 

@@ -6,15 +6,15 @@ import { useFormStatus } from "react-dom";
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
 import { Button } from "@/components/design-system/action/button/button";
 import { ShoppingCartIcon } from "@/components/icon";
+import { PersonalContent, useScreenRecheck } from "@/components/personal-content";
 import { useSingleSubmission } from "@/components/use-single-submission";
-import { useViewerValue, ViewerField } from "@/components/viewer-boundary";
-import { idleActionState } from "@/model/action-state";
-import { hasOpenSubmission } from "@/model/open-submission";
+import { ViewerField } from "@/components/viewer-boundary";
+import { isRefusedForViewer } from "@/model/action-state";
 import { submissionFailureTitle } from "@/model/submission-title";
 import { useCartStore } from "@/stores/cart-store";
 import { addToCartAction } from "./add-to-cart";
 import { useAddToCartFailures } from "./add-to-cart-failures";
-import type { AddToCartState } from "./form-state";
+import { type AddToCartState, isAdditionOpen } from "./form-state";
 
 /** `AddToCartButton` の props。 */
 export type AddToCartButtonProps = {
@@ -79,7 +79,9 @@ function AddSubmit({ disabled, placement }: { disabled: boolean; placement: "det
  *
  * 送信を受け付けた時点でカートを開きます。結果を待って開くと、往復のあいだ何も起きていないように
  * 見えます。失敗した場合はボタンの下に理由が出ます。届く前に一覧が替わってボタンが消えていれば、
- * 一覧の側（`AddToCartFailures`）が出します。
+ * 一覧の側（`AddToCartFailures`）が出します。理由は操作した人の物なので、見ている人が替われば、
+ * 操作を残して理由だけを捨てます。ログインの理由で断られたら、画面に出ている人ごとの中身を隠してから、
+ * いまの人を確かめさせます。商品とこの操作は、隠しません。
  *
  * 詳細と一覧の両方から使うため、置き場所は呼び出し元が決めます。
  *
@@ -91,9 +93,10 @@ export function AddToCartButton({
   stockQuantity,
   placement = "detail",
 }: AddToCartButtonProps) {
-  const viewer = useViewerValue();
   const failures = useAddToCartFailures();
+  const recheckScreen = useScreenRecheck();
   const [row] = useState(() => Symbol(productId));
+  const [discarded, setDiscarded] = useState<AddToCartState | null>(null);
   const [state, dispatch, pending] = useActionState<AddToCartState, FormData>(
     async (previous, formData) => {
       const result = await addToCartAction(previous, formData);
@@ -102,14 +105,16 @@ export function AddToCartButton({
         result,
         productId,
         productName,
-        isOutcomeOpen: hasOpenSubmission(result, viewer, productId),
+        isOutcomeOpen: isAdditionOpen(result, productId),
         row,
       });
+      if (isRefusedForViewer(result)) recheckScreen();
 
       return result;
     },
-    idleActionState(),
+    { status: "idle" },
   );
+  const discard = useCallback(() => setDiscarded(state), [state]);
   const setOpen = useCartStore((store) => store.setOpen);
   const openAndSend = useCallback(
     (formData: FormData) => {
@@ -123,7 +128,7 @@ export function AddToCartButton({
   useEffect(() => failures?.attach(row), [failures, row]);
 
   useEffect(() => {
-    if (state.status === "error") failures?.acknowledge(state);
+    if (state.status === "error") failures?.drop(state);
   }, [failures, state]);
 
   return (
@@ -131,15 +136,17 @@ export function AddToCartButton({
       <ViewerField />
       <input name="productId" type="hidden" value={productId} />
       <AddSubmit disabled={stockQuantity <= 0} placement={placement} />
-      {state.status === "error" && state.formError !== null ? (
-        <FormFeedback
-          description={state.formError}
-          title={submissionFailureTitle(
-            hasOpenSubmission(state, viewer, productId),
-            "カートに追加できませんでした",
-          )}
-          variant="destructive"
-        />
+      {state.status === "error" && state.formError !== null && state !== discarded ? (
+        <PersonalContent key={state.sentBy.renderId} {...state.sentBy} onDiscard={discard}>
+          <FormFeedback
+            description={state.formError}
+            title={submissionFailureTitle(
+              isAdditionOpen(state, productId),
+              "カートに追加できませんでした",
+            )}
+            variant="destructive"
+          />
+        </PersonalContent>
       ) : null}
     </form>
   );

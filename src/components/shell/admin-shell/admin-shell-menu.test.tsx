@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { closeShellMenus } from "@/components/shell/shell-menu";
 
 // 渡した `replace` は DOM に出ない。本物の Link を包み、受け取った値だけを属性に写す。
 vi.mock("next/link", async (importOriginal) => {
@@ -18,6 +19,7 @@ vi.mock("next/link", async (importOriginal) => {
 });
 
 import type { AdminShellNavGroup } from "./admin-shell.definition";
+
 import { AdminShellMenu } from "./admin-shell-menu";
 
 const GROUPS: readonly AdminShellNavGroup[] = [
@@ -44,6 +46,18 @@ describe("AdminShellMenu", () => {
     renderMenu();
 
     expect(trigger()).toHaveAccessibleName("メニューを開く");
+  });
+
+  it("外から閉じると、渡された要素へフォーカスを移す", async () => {
+    render(<h2 tabIndex={-1}>知らせ</h2>);
+    const heading = screen.getByRole("heading", { name: "知らせ" });
+    renderMenu();
+    await userEvent.click(trigger());
+
+    act(() => closeShellMenus(heading));
+
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   // ----- 開いたとき -----

@@ -4,8 +4,8 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
-
 import { overlayHistoryStore } from "@/components/design-system/overlay/overlay-history-store";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { PURCHASE_STATUS } from "@/model/purchase/purchase-status";
 
@@ -51,6 +51,24 @@ beforeEach(() => {
 });
 
 describe("PurchaseTransitions", () => {
+  it.each([
+    { label: "支払う", action: payPurchaseAction },
+    { label: "キャンセルする", action: cancelPurchaseAction },
+  ])(
+    "「$label」がログインの理由で断られたら、いまの人を 1 度だけ確かめさせる",
+    async ({ label, action }) => {
+      const { wrapper, countRefusals } = createRefusalRegion();
+      action.mockResolvedValue(REFUSED_FOR_VIEWER);
+      render(<PurchaseTransitions purchase={purchaseWith(PURCHASE_STATUS.UNPROCESSED)} />, {
+        wrapper,
+      });
+
+      await submit(userEvent.setup(), label);
+
+      await waitFor(() => expect(countRefusals()).toBe(1));
+    },
+  );
+
   it("注文を受けたばかりの購入には、支払いと取り消しを出す", () => {
     render(<PurchaseTransitions purchase={purchaseWith(PURCHASE_STATUS.UNPROCESSED)} />);
 

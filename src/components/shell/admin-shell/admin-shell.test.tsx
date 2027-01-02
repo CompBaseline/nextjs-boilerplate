@@ -141,6 +141,21 @@ describe("AdminShell", () => {
     expect(container.querySelector('[data-slot="content-container"]')).toBeNull();
   });
 
+  it("脇の一覧と header の中身を、別々に囲む。器と本文は囲まない", () => {
+    const { container } = renderShell({
+      enclose: (content) => <div data-testid="enclosed">{content}</div>,
+    });
+    const enclosed = screen.getAllByTestId("enclosed");
+
+    expect(enclosed.map(({ parentElement }) => parentElement?.tagName)).toEqual([
+      "ASIDE",
+      "HEADER",
+    ]);
+    expect(container.querySelector("aside")?.children).toHaveLength(1);
+    expect(container.querySelector("header")?.children).toHaveLength(1);
+    expect(screen.getByText("本文").closest('[data-testid="enclosed"]')).toBeNull();
+  });
+
   it("main へ class 名を渡せる", () => {
     renderShell({ className: "py-8" });
 

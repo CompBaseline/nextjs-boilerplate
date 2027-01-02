@@ -27,7 +27,7 @@ const PAGE_SUFFIX = "/page";
  * kebab-case に限るのは命名規約に従うためですが、効いている先はそれだけではありません。
  * **この名前は 2 つの経路でそのまま外へ出ます** —— 基準画像のファイル名
  * （[`screen-baselines.ts`](screen-baselines.ts)）と、CI が PR へ書く表のセル
- * （`scripts/lighthouse/report.ts`）です。前者では区切りや `..` がパスを外れさせ、後者では
+ * （`scripts/verification/lighthouse/report.ts`）です。前者では区切りや `..` がパスを外れさせ、後者では
  * バッククォートや角括弧が Markdown を作ります。**ここで狭めておけば、その先のどこでも濾し直さずに
  * 済みます**（「許可した集合は markup も mention も作れない」を、出口ではなく入口で満たす形）。
  */
@@ -76,6 +76,14 @@ export type Screen = {
    * 同じ URL で別の面が出うる画面では、目当ての面にしか無い要素を選びます。
    */
   readonly settled?: string;
+  /**
+   * 撮る前に、末尾まで送り終えているべき枠の CSS 選択子。
+   *
+   * @remarks
+   * **開いたときに、ブラウザの側で末尾まで送る枠を持つ画面にだけ与えます。** 当てはまる枠が 1 つも
+   * 無ければ、撮らずに落ちます。
+   */
+  readonly scrolledToEnd?: string;
 };
 
 /** route 1 つに対する宣言。開くか、開かない理由を持つ。 */
@@ -89,6 +97,8 @@ export type ScreenDeclaration =
       readonly mask?: readonly string[];
       /** 撮る前に現れているべき要素の CSS 選択子（{@link Screen.settled}）。 */
       readonly settled?: string;
+      /** 撮る前に末尾まで送り終えているべき枠の CSS 選択子（{@link Screen.scrolledToEnd}）。 */
+      readonly scrolledToEnd?: string;
     }
   | {
       readonly route: string;
@@ -133,7 +143,13 @@ export const SCREENS: readonly ScreenDeclaration[] = [
   },
   { route: "/mypage", name: "mypage", path: "/mypage", signedIn: "user" },
   { route: "/mypage/edit", name: "profile-edit", path: "/mypage/edit", signedIn: "user" },
-  { route: "/mypage/inquiry", name: "inquiry", path: "/mypage/inquiry", signedIn: "user" },
+  {
+    route: "/mypage/inquiry",
+    name: "inquiry",
+    path: "/mypage/inquiry",
+    signedIn: "user",
+    scrolledToEnd: '[data-slot="message-scroller-viewport"]',
+  },
   { route: "/mypage/coupons", name: "coupons", path: "/mypage/coupons", signedIn: "user" },
   {
     route: "/onboarding",
@@ -221,6 +237,7 @@ export const SCREENS: readonly ScreenDeclaration[] = [
     name: "admin-inquiry-detail",
     path: "/admin/inquiries/0195f0c2-0000-7000-9000-000000000001",
     signedIn: "admin",
+    scrolledToEnd: '[data-slot="message-scroller-viewport"]',
   },
   // sample:end
   { route: "/login", name: "login", path: "/login" },
@@ -302,13 +319,14 @@ export function resolveScreens(
 
   const screens = declarations
     .filter((entry): entry is Extract<ScreenDeclaration, { name: string }> => "name" in entry)
-    .map(({ route, name, path, signedIn, mask, settled }) => ({
+    .map(({ route, name, path, signedIn, mask, settled, scrolledToEnd }) => ({
       route,
       name,
       path,
       signedIn,
       mask,
       settled,
+      scrolledToEnd,
     }));
 
   const malformed = screens.filter((screen) => !SCREEN_NAME.test(screen.name));

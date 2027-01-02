@@ -11,7 +11,9 @@ import { CartClearRequestButton } from "./clear-request-button";
 
 /** 外枠に届いた求めを文字で出す。 */
 function Requested() {
-  return <output>{useCartClearRequest().isRequested ? "求められた" : "求められていない"}</output>;
+  return (
+    <output>{useCartClearRequest().pending === "own" ? "求められた" : "求められていない"}</output>
+  );
 }
 
 function renderButton() {

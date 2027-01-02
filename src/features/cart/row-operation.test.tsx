@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactFormState } from "react-dom/client";
 import { renderToReadableStream } from "react-dom/server.edge";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 
 const { setCartItemQuantityAction, removeCartItemAction } = vi.hoisted(() => ({
   setCartItemQuantityAction: vi.fn(),
@@ -76,6 +77,16 @@ describe("CartRowResultsContext", () => {
 });
 
 describe("useCartRowOperation", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    removeCartItemAction.mockResolvedValue({ ...REFUSED_FOR_VIEWER, productId: "p-1" });
+    render(<Row productId="p-1" />, { wrapper });
+
+    await userEvent.click(screen.getByRole("button", { name: "送る" }));
+
+    await waitFor(() => expect(countRefusals()).toBe(1));
+  });
+
   it.each([
     { name: "この行への結果", answered: "p-1", status: "error" },
     { name: "どの行への結果か分からない失敗", answered: undefined, status: "error" },

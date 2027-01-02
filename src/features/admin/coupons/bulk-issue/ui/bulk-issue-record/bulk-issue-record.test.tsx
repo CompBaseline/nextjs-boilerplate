@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 const { reportShown } = vi.hoisted(() => ({ reportShown: vi.fn() }));
 
 vi.mock("@/adapters/client/api/submissions", () => ({
-  submissionRecordPorts: { reportShown, isStillSignedIn: vi.fn() },
+  submissionRecordPorts: { reportShown },
 }));
 
 import {
@@ -21,6 +22,7 @@ import {
 import { idleActionState } from "@/model/action-state";
 import type { SubmissionView } from "@/model/submission-record";
 
+import { BULK_ISSUE_HEADING_ID } from "../../focus-target";
 import type { BulkIssueState } from "../../form-state";
 import { PREVIOUS_TERMS } from "../../recorded-bulk-issue.fixture";
 import { BulkIssueRecord } from "./bulk-issue-record";
@@ -99,6 +101,21 @@ describe("BulkIssueRecord", () => {
     expect(screen.getAllByRole("button").map(({ textContent }) => textContent)).toEqual([
       "確かめたので、新しく始める",
     ]);
+  });
+
+  it("案内の操作で案内が消えたら、画面の見出しへ focus を移す", async () => {
+    render(
+      <>
+        <h1 id={BULK_ISSUE_HEADING_ID} tabIndex={-1}>
+          クーポン一括発行
+        </h1>
+        {treeOf(sentView())}
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "確かめたので、新しく始める" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("a11y 自動検査に違反しない", async () => {

@@ -179,13 +179,13 @@ baseline-sync:
 
 # 撮り終えてから前の版だと分かると、撮影が無駄になる。build より前に確かめる。
 baseline-check:
-	@pnpm exec tsx scripts/baseline-store check
+	@pnpm exec tsx scripts/delivery/baseline-store check
 
 # 撮り直した一式を置き場へ送るのはここだけ。手元でサブモジュール内を直接コミットすると
 # 撮り直しどうしが繋がり、掃除でどれも落とせなくなる。
 baseline-push:
 	@$(VRT_REQUIRE_WIRING)
-	@pnpm exec tsx scripts/baseline-store push $$BASELINE_BRANCH
+	@pnpm exec tsx scripts/delivery/baseline-store push $$BASELINE_BRANCH
 
 # 撮影と同じコンテナ・同じ story 列挙で走らせる。基準画像は要らないので配線も要求しない。
 #

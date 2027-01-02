@@ -77,12 +77,23 @@ does not know **which phase an exchange belonged to**. So the side that crosses 
 (`.claude/settings.json` and `.codex/hooks.json`), the git hook (`.lefthook.yaml`), and the skill itself (calling `marks.sh <name>` within the
 `SKILL.md` procedure). The reading side (`scripts/closed-loop/`) does not mark.
 
-Marks land in `tmp/closed-loop/` (untracked). **One file per name, one epoch per line, always appended** —
+Marks land in `tmp/closed-loop/` (untracked). **One file per name, one timestamp per line, always appended** —
 the reading side can take whichever of the first line, the last line, or the line count the question needs, so **there is no need to decide in advance
 which marks may repeat**. Files are split per name because marks are appended from several processes (a git hook firing
 mid-session, two sessions sharing one checkout), and appends to a single file
-interleave their writes. One epoch per line can be compared without parsing, read from any language, and
-has no timezone to mix up.
+interleave their writes. The first field on each line is an epoch in seconds.
+
+Run `marks.sh --phase-target issue <number>` or `marks.sh --phase-target pr <number>` before the
+first stage of work on a target in the current repository, and use the same target throughout that
+work. When switching work, set the new target before making another mark. Use
+`marks.sh --phase-target none` to clear the selection. The selection belongs to the current session
+and window. Stage lines carry the selected `issue:<number>` or `pr:<number>` after the epoch. The
+window's opening and closing lines and `--list` output retain their original format.
+
+When a window has target marks, intervals use only marks with the same target. Unassigned marks
+still contribute to window counts. A reversed interval is reported as such and kept out of the
+waiting-time comparison for its PR. Windows with only older, unassigned marks retain their
+window-level intervals.
 
 **The set of mark names is closed.** An unknown name is refused rather than silently creating a file — if a typo
 becomes "a mark nobody reads", it stays invisible until someone asks why a phase has no data. Adding a phase
@@ -117,15 +128,26 @@ after that completion through the period end, even if posted later. It lists unc
 invalid or multiple improvement labels separately by issue number. This includes older issues. Add a key only
 after verifying the match. Reruns use current labels and never infer a key from the text.
 
-**Re-measurement is run by a weekly Actions workflow** (`.github/workflows/closed-loop-weekly.yaml`). [0080](../docs/adr/0080-agent-environment-loop.md) treats observation through re-measurement as one cycle and re-measurement as a phase that cannot be skipped, and **a phase that relies on a human remembering is a phase that gets skipped**. Only the observations written in the issue are read, and the records never leave the local machine (the same ADR's decision to limit reading records to this repository's share). Only folding is triggered explicitly by a human from a terminal — when an unintended fold happens, an unattended run has nobody to notice it. The issues the weekly run reads, and those folding creates and closes, belong to the repository `origin` points to, the same one delivery posts to, even where `gh` would pick another.
+**Re-measurement is run by a weekly Actions workflow** (`.github/workflows/closed-loop-weekly.yaml`). [0080](../docs/adr/0080-agent-environment-loop.md) treats observation through re-measurement as one cycle and re-measurement as a phase that cannot be skipped, and **a phase that relies on a human remembering is a phase that gets skipped**. Only the observations written in the issue are read, and the records never leave the local machine (the same ADR's decision to limit reading records to this repository's share). The scheduled workflow can create integration proposals. Folding that closes source issues still requires an explicit human request. The issues the weekly run reads, and those folding creates and closes, belong to the repository `origin` points to, the same one delivery posts to, even where `gh` would pick another.
 
 Claude Code and Codex keep a separate window pointer for each session in the worktree. Their hooks
 attach the session ID and local transcript path to the window. The sender reads the bound transcript
 and checks the session, worktree, and time range before counting events or selecting Claude Code
 review excerpts. For Codex it also looks for the same file name in the archive, and then for the `.zst` file Codex compresses an old
 transcript into. A window with an unavailable or unverified source reports its transcript observations
-as unmeasured. Only counts and phase timestamps are sent for Codex. GitHub receives no transcript
-content, local paths, or session IDs. Codex tool failures are omitted when result status is unavailable.
+as unmeasured. Codex tool failures are omitted when result status is unavailable.
+
+For a regular development window, Codex records publishable findings through `marks.sh --feedback-note` as described in
+[`CODEX.md`](../CODEX.md#closed-loop-feedback). The command replaces the open session's own note
+under the same rotation lock. The note lives beside its window marks in the untracked ledger.
+For a closed regular Codex window, the sender checks the existing stage, failure or interruption criterion
+and requires a note with a recognized classification, evidence and a concrete improvement.
+It compares the note against the verified transcript locally and skips the window when it cannot
+complete that check or detects a quotation. It adds
+the window's counts and phase timestamps and uses the existing destination and retry checks.
+Windows with no publishable finding still appear in local observations. An unresolved attempt
+is still reconciled against existing issues. The sender uses the saved finding directly and sends
+no Codex transcript excerpts to the summary model.
 
 Codex skills prefix each direct mark and `git commit` with `CLOSED_LOOP_CODEX=1` so the caller is known even if the session ID is lost.
 Git passes that flag to post-commit. A direct call can also identify Codex by the presence of `CODEX_THREAD_ID` or `CODEX_SESSION_ID`,
@@ -147,10 +169,22 @@ not a failure: the window is carried over to the next time, unsent. Sending take
 holds a destination.
 Automatic delivery is on by default only in a clone whose `origin` is the template's own repository. <!-- boilerplate-only:line -->
 
+A cluster worker explicitly starts an assignment window and records the returned ID in the worktree record. Its marks
+and checkpoint are held under the common Git directory, scoped to the checked origin, so they can be delivered after the
+worktree is removed. Automatic compaction keeps the window. Manual compaction and session end close it. The worker saves
+a final checkpoint before it finishes an assignment. A checkpoint remains a local draft until delivery.
+
+A checked worker finding is delivered using the ordinary Feedback Issue. A window with only measurements goes to the
+unique open Issue in origin whose label is `feedback-worker-observations` and whose first line is
+`<!-- closed-loop-worker-sink:v1 -->`. The weekly report counts one trusted comment per closed window ID, within the
+requested dates. For a failed write with an uncertain result, the sender compares records by window ID on the next run.
+An operator who has verified that no write succeeded can retry that ID explicitly.
+
 For a Claude Code window, `send.sh` passes selected excerpts of human messages to the local Claude CLI and publishes its
 findings, classification labels and the calls to skills this repository declares. It selects messages that show friction first,
 then fills the limit with ordinary messages, those around a skill call first. Excerpts stay out of the issue: a section that repeats one, or
-looks like a secret, is dropped. `--no-summary` sends the counts alone.
+looks like a secret, is dropped. `--no-summary` sends counts alone for an eligible regular window.
+For Codex it still requires the saved finding to pass the publication filter.
 
 ## `doc-router/`
 

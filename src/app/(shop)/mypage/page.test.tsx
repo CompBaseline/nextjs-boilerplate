@@ -4,6 +4,9 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
+vi.mock("@/app/personal-area", () => ({
+  PersonalArea: ({ children }: PersonalAreaProps) => children,
+}));
 vi.mock("@/app/screen-viewer", () => ({ ScreenViewer: () => null }));
 vi.mock("@/features/account/mypage/page-content", () => ({ MypagePageContent: () => null }));
 vi.mock("@/features/account/registration-gate", () => ({
@@ -12,6 +15,8 @@ vi.mock("@/features/account/registration-gate", () => ({
 vi.mock("./mypage-logout", () => ({
   MypageLogout: () => <button type="button">ログアウトする</button>,
 }));
+
+import type { PersonalAreaProps } from "@/app/personal-area";
 
 import MypagePage, { metadata } from "./page";
 

@@ -14,6 +14,29 @@ The project `SessionStart` hook supplies this pointer when project hooks are ena
 
 The trusted project defaults to `workspace-write` with network access and `on-request` approval. It keeps `TMPDIR` writable for the temporary sockets used by repository tools. Higher-priority managed settings and command-line overrides can change the effective policy. The sandbox limits the filesystem; the command rules classify out-of-sandbox invocations. Neither replaces the approval and stopping points in `AGENTS.md`.
 
+## Closed Loop feedback
+
+When you identify friction in a skill, rule, tool, CI check or development workflow, save a
+publishable finding before compaction with `sh .agents/closed-loop/marks.sh --feedback-note`.
+The command reads standard input and replaces the finding for your open Codex window.
+Give it `kind:`, a space, and one of `skill`, `documentation`, `tooling`, `ci`, `ai-misread`,
+`architecture` or `developer-experience`. Use the following format:
+
+```text
+kind: tooling
+## Friction
+The validation error did not identify the failed stage.
+## Evidence
+The restore check stopped before it could compare the index.
+## Suggested Improvement
+Include the failed stage in the restore diagnostic.
+```
+
+Write the evidence in your own words and identify a concrete improvement. Use relative
+repository paths or same-repository issue numbers when needed. Keep sensitive values, local
+absolute paths, external URLs, code blocks and transcript excerpts out of the note.
+Open the [delivery preview](.makefiles/README.md#observing-development-windows) to check what will be sent.
+
 ## Worktree and Git operations
 
 Fetch `origin` and resolve the live release branch before starting implementation. Work on a feature branch in a separate worktree under the Codex worktree directory. Preserve other worktrees and branches.

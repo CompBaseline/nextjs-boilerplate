@@ -4,7 +4,7 @@
  * @remarks
  * 抑止の撤回条件のうち機械が決められるのは日付だけで、その読み方を検査ごとに持つと
  * 「最も遅い日付を取る」の解釈が検査によってずれます。ここが 1 箇所で持ち、抑止の棚卸し
- * （`scripts/suppression-expiry`）と冷却の免除（`scripts/tools-cooldown`）が同じ読み方をします。
+ * （`scripts/maintenance/suppression-expiry`）と冷却の免除（`scripts/tools-cooldown`）が同じ読み方をします。
  */
 
 /** 条件の中の日付。年月日だけを見る —— 時刻まで書く宣言は無い。 */

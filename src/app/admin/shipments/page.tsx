@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -16,31 +15,38 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+/** 発送を待つ注文の一覧と、その操作。 */
+function AdminShipmentQueueContent() {
+  return (
+    <ScreenViewer>
+      <ShipmentQueuePageContent
+        deliverAction={deliverPurchaseAction}
+        shipAction={shipPurchasesAction}
+      />
+    </ScreenViewer>
+  );
+}
+
 /**
  * 発送を待っている注文を便ごとに見て、発送済みの注文の配達を確認する画面。
  *
  * @remarks
  * 索引に載せない理由は `docs/spec/route/admin/layout.function.md#keep-out-of-search-indexes`。
  */
-export default function AdminShipmentQueuePage() {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>発送</PageHeaderTitle>
-          <PageHeaderDescription>
-            支払いを終えてまだ発送していない注文を便ごとに確認し、発送済みの注文を配達済みにします。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<ShipmentQueueSkeleton />}>
-        <ScreenViewer>
-          <ShipmentQueuePageContent
-            deliverAction={deliverPurchaseAction}
-            shipAction={shipPurchasesAction}
-          />
-        </ScreenViewer>
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminShipmentQueuePage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>発送</PageHeaderTitle>
+        <PageHeaderDescription>
+          支払いを終えてまだ発送していない注文を便ごとに確認し、発送済みの注文を配達済みにします。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <ShipmentQueueSkeleton />,
+  content: AdminShipmentQueueContent,
+});
+
+export default AdminShipmentQueuePage;

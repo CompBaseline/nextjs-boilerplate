@@ -27,7 +27,12 @@ import {
 import { toSafeReturnUrl } from "@/model/return-url";
 import { hasAllowedRole } from "@/model/session";
 import { SIGN_IN_FIELD } from "@/model/sign-in-form"; // sample:line
-import { AUTH_LAST_TURN_COOKIE_NAME, AUTH_TURN_COOKIE_NAME } from "@/model/viewer";
+import {
+  AUTH_LAST_TURN_COOKIE_NAME,
+  AUTH_TURN_COOKIE_NAME,
+  toViewerPair,
+  VIEWER_PAIR_HEADER,
+} from "@/model/viewer";
 
 /** 認証をやり直させる先。 */
 const LOGIN_PATH = "/login";
@@ -281,6 +286,9 @@ function syncMeasurementId(request: NextRequest, response: NextResponse, url: UR
   });
 }
 
+/** 乱数の cookie の値の形。違えば、cookie が無いものとして扱う。 */
+const TURN_VALUE = /^[\w-]{43}$/;
+
 /** 後段へ渡す要求から外す cookie。 */
 const TURN_COOKIE_NAMES: readonly string[] = [AUTH_TURN_COOKIE_NAME, AUTH_LAST_TURN_COOKIE_NAME];
 
@@ -294,22 +302,37 @@ const TURN_COOKIE_NAMES: readonly string[] = [AUTH_TURN_COOKIE_NAME, AUTH_LAST_T
  *
  * ほかの cookie は、値を読み直さずに文字のまま残します。
  *
+ * 外した値は組にして、専用のヘッダーで渡します。画面が、中身を描いたときの組を持つためです。外から届いた
+ * 同じ名前のヘッダーは、値にかかわらず後段へ渡しません。
+ *
  * @param request - 受信した要求
  * @returns 後段へ渡す要求の指定。外すものが無ければ undefined
  */
 function withoutTurns(request: NextRequest): { request: { headers: Headers } } | undefined {
   const pairs = request.headers.get("cookie")?.split(";") ?? [];
+  const turns = new Map<string, string>();
   const kept = pairs.filter((pair) => {
     const written = pair.replace(/^ +/, "");
+    const name = TURN_COOKIE_NAMES.find(
+      (turn) => written === turn || written.startsWith(`${turn}=`),
+    );
+    if (name === undefined) return true;
 
-    return !TURN_COOKIE_NAMES.some((name) => written === name || written.startsWith(`${name}=`));
+    const value = written.slice(name.length + 1);
+    if (!turns.has(name)) turns.set(name, TURN_VALUE.test(value) ? value : "");
+
+    return false;
   });
 
-  if (kept.length === pairs.length) {
+  if (turns.size === 0 && !request.headers.has(VIEWER_PAIR_HEADER)) {
     return undefined;
   }
 
   const headers = new Headers(request.headers);
+  headers.set(
+    VIEWER_PAIR_HEADER,
+    toViewerPair((name) => turns.get(name)),
+  );
 
   if (kept.length === 0) {
     headers.delete("cookie");

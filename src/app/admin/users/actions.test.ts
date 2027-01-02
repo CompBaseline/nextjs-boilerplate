@@ -380,6 +380,23 @@ describe("reserveIssueAction", () => {
     expect(verifySession).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["違えば", OTHER_PERSON.reference],
+    ["読めなければ", ""],
+  ])("入力を描いたときの人が、記録を開いた人と%s、記録を始めずに止める", async (_, author) => {
+    const form = issueForm();
+    form.set(VIEWER_FIELD, author);
+
+    expect(await reserveIssueAction(USER_ID, SCREEN, form)).toEqual({
+      status: "stopped",
+      stop: "person-changed",
+      view: null,
+    });
+    expect(await reserveIssueAction(USER_ID, SCREEN, issueForm())).toMatchObject({
+      status: "reserved",
+    });
+  });
+
   it("画面の前提を読めなければ、記録せずに止める", async () => {
     expect(await reserveIssueAction(USER_ID, JSON.parse("{}"), issueForm())).toMatchObject({
       stop: "record-missing",
@@ -598,6 +615,7 @@ describe("sendIssueAction", () => {
       status: "stopped",
       stop: "record-missing",
       view: null,
+      viewerRefused: true,
     });
     expect(issueCoupon).not.toHaveBeenCalled();
   });
@@ -829,6 +847,19 @@ describe("sendIssueAction", () => {
     });
   });
 
+  it("対象を絞って 404 で拒まれ、読み直しが権限の理由で拒まれたら、どちらが失われたか判らない文言に、ログインの理由の印を付けて返す", async () => {
+    issueCoupon.mockImplementation(
+      answering(createAppError(ErrorKind.NOT_FOUND), "sent", "refused"),
+    );
+    getManagedUser.mockRejectedValue(createAppError(ErrorKind.PERMISSION_DENIED));
+
+    expect(await issue(issueForm(CATEGORY_SCOPE))).toMatchObject({
+      kind: ErrorKind.NOT_FOUND,
+      formError: ISSUE_TARGET_UNKNOWN_MESSAGE,
+      viewerRefused: true,
+    });
+  });
+
   it("404・409・422 以外の分類で拒まれたら、宛先を読み直さずに分類の既定の文言を返す", async () => {
     issueCoupon.mockImplementation(answering(createAppError(ErrorKind.UNAVAILABLE), "sent"));
 
@@ -946,8 +977,11 @@ describe("endIssueAction", () => {
     const ref = await leaveOpen();
     verifySession.mockResolvedValue(USER_SESSION);
 
-    expect(await endIssueAction(USER_ID, SCREEN.person, [ref])).toMatchObject({
+    expect(await endIssueAction(USER_ID, SCREEN.person, [ref])).toEqual({
+      status: "stopped",
       stop: "record-missing",
+      view: null,
+      viewerRefused: true,
     });
 
     verifySession.mockResolvedValue(ADMIN_SESSION);

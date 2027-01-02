@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useCallback } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 
 import { type ActionState, failedActionState, succeededActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
@@ -62,6 +63,16 @@ afterEach(async () => {
 });
 
 describe("CartRemovalNotice", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    setCartItemQuantityAction.mockResolvedValue(REFUSED_FOR_VIEWER);
+    render(<CartRemovalNotice removed={EARPHONE} />, { wrapper });
+
+    await userEvent.click(screen.getByRole("button"));
+
+    await waitFor(() => expect(countRefusals()).toBe(1));
+  });
+
   it("どの商品を取り除いたかを伝える", () => {
     render(<CartRemovalNotice removed={EARPHONE} />);
 

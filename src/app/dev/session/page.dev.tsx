@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 import { isDevelopmentAccessAllowed } from "@/adapters/server/auth/development-access";
 import { verifyRegistrationSession, verifySession } from "@/adapters/server/auth/session";
+import { PersonalArea, RegistrationArea } from "@/app/personal-area";
+import { ViewerChangeNotice } from "@/app/viewer-watch";
 import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
@@ -66,10 +69,25 @@ export default async function DevSessionPage({
   const params = await searchParams;
   const returnUrl = params[RETURN_URL_PARAM];
   const state = params[STATE_PARAM];
-  const session = (await verifySession()) ?? (await verifyRegistrationSession());
+  const person = await verifySession();
+  const pending = person === null ? await verifyRegistrationSession() : null;
+  const session = person ?? pending;
+  /**
+   * session の中身を、いまの session の種類に合う区画に入れる。session が無ければ囲まない。
+   *
+   * @param content - 囲む物
+   * @returns 囲んだ物
+   */
+  const enclose = (content: ReactNode) => {
+    if (person !== null) return <PersonalArea viewedAs="person">{content}</PersonalArea>;
+    if (pending === null) return content;
+
+    return <RegistrationArea attempt={pending.attempt}>{content}</RegistrationArea>;
+  };
 
   return (
     <main>
+      <ViewerChangeNotice />
       <ContentContainer className="py-8">
         <PageHeader>
           <div>
@@ -86,6 +104,7 @@ export default async function DevSessionPage({
           connectsLiveApi={getApiConfig().mode === "live"}
           defaultIssuer={getAuthConfig().issuer}
           discardAction={discardDevSessionAction}
+          enclose={enclose}
           issueAction={issueDevSessionAction}
           returnUrl={toSafeReturnUrl(typeof returnUrl === "string" ? returnUrl : undefined)}
           session={

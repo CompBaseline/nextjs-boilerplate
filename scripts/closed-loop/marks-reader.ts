@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isWindowId } from "./delivery.js";
+import { FEEDBACK_NOTE_BYTES } from "./feedback-note.js";
 import { type MarksReader, toEpochs } from "./marks-store.js";
 import { MARK_ORDER } from "./phases.js";
 import { hasEntry, readRegularFile } from "./regular-file.js";
@@ -53,7 +54,7 @@ export const marksReader: MarksReader = {
     const file = path.join(window, name);
     if (!hasEntry(file)) return null;
 
-    const raw = readRegularFile(file);
+    const raw = readRegularFile(file, name === "feedbackNote" ? FEEDBACK_NOTE_BYTES : undefined);
     if (MARK_NAMES.has(name) && toEpochs(raw).length === 0) {
       throw new TypeError("打刻に時刻がない");
     }

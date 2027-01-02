@@ -19,7 +19,9 @@ import {
 import { UnsavedChangesGuard } from "@/features/admin/ui/unsaved-changes-guard/unsaved-changes-guard";
 import { isAdmin } from "@/model/authz";
 
+import { PersonalArea } from "../personal-area";
 import { SITE_NAME } from "../site";
+import { ViewerChangeNotice } from "../viewer-watch";
 
 const CONSOLE_NAME = "管理";
 
@@ -54,6 +56,16 @@ const NAV_GROUPS: readonly AdminShellNavGroup[] = [
     ],
   },
 ];
+
+/**
+ * 外枠に出す物を、管理者の区画に入れる。
+ *
+ * @param content - 囲む物
+ * @returns 囲んだ物
+ */
+function encloseForAdmin(content: ReactNode) {
+  return <PersonalArea viewedAs="admin">{content}</PersonalArea>;
+}
 
 /**
  * 待たずに配れる殻を持たない区画として宣言する。
@@ -102,6 +114,7 @@ export default async function AdminLayout({
       <AdminShell
         breadcrumb={breadcrumb}
         consoleName={CONSOLE_NAME}
+        enclose={encloseForAdmin}
         headerActions={
           <Button asChild size="sm" variant="outline">
             <Link href={USER_SITE_PATH}>ユーザー画面へ</Link>
@@ -112,6 +125,7 @@ export default async function AdminLayout({
         siteHref={SITE_PATH}
         siteName={SITE_NAME}
       >
+        <ViewerChangeNotice />
         {children}
       </AdminShell>
     </UnsavedChangesGuard>

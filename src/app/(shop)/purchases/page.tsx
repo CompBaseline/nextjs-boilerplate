@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -42,24 +41,20 @@ async function PurchaseHistoryContent({
  * @remarks
  * 確定認可をここで通します。`proxy.ts` の判定は前捌きです。
  */
-export default function PurchaseHistoryPage({
-  searchParams,
-}: {
-  searchParams: Promise<RawSearchParams>;
-}) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>購入履歴</PageHeaderTitle>
-          <PageHeaderDescription>
-            注文日時の新しい順に並んでいます。期間で絞り込めます。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<PurchaseHistorySkeleton />}>
-        <PurchaseHistoryContent searchParams={searchParams} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const PurchaseHistoryPage = personalPage({
+  viewedAs: "person",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>購入履歴</PageHeaderTitle>
+        <PageHeaderDescription>
+          注文日時の新しい順に並んでいます。期間で絞り込めます。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <PurchaseHistorySkeleton />,
+  content: PurchaseHistoryContent,
+});
+
+export default PurchaseHistoryPage;

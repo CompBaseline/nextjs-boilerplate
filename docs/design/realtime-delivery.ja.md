@@ -140,9 +140,13 @@ stateDiagram-v2
 
 **backoff は 5xx と網の断だけに掛ける。** jitter を付け、上限を持つ。画面が見えていない間（`document.hidden`）は張り直しを止め、見えたときに再開する —— 見えていない画面のために backend の接続数を消費しない。
 
+**届いた物を見せるのは、見ている人を確かめた後だけにする。** 中身が隠れている間と、タブが裏にある間は、adapter が上限まで順にためる。両方が重なったら接続を閉じる。細かい決まりは [stream の README](../../src/adapters/client/stream/README.ja.md) が持つ。
+
 **打ち切りの分類は往復の側から来る。** `EventSource` の `error` は status を持たないので、stream 側だけを見ても「権限が無い」と「backend が落ちている」を区別できない。区別できるのは発券の往復だけである —— `open` の前に `error` が来たら発券へ戻り、そこで返る分類（`unauthenticated` / `permission-denied` / それ以外）で打ち切るか backoff するかを決める。`open` の後に落ちたものは transport の都合として backoff する。
 
-**feature が受け取るのは分類だけである。** `unauthenticated` なら再ログインへ導く（増分取得の hook が `UNAUTHENTICATED` で `router.refresh()` へ写すのと同じ形）、`permission-denied` なら購読を止めた姿を出す、backoff 中なら「切れている」姿を出す。close code も `readyState` も feature には見せない。
+**新しい ticket でも断られ続けたら、adapter は feature に知らせ、張り直しは続ける。** 発券は通るのに `open` の前に落ちるので、打ち切ってよいという分類がどこからも返らない。間に `open` を挟まずに 3 回になったら知らせ、feature が、利用者の操作で取り直せるようにする。断られ続けたことや、その後につながったことを理由に、adapter が feature に取り直させることはない —— 取り直しに失敗すると、利用者の書きかけが失われることがある。
+
+**feature が受け取るのは、分類と、断られ続けているかどうかだけである。** `unauthenticated` なら再ログインへ導く（増分取得の hook が `UNAUTHENTICATED` で `router.refresh()` へ写すのと同じ形）、`permission-denied` なら購読を止めた姿を出す、backoff 中なら「切れている」姿を出す。close code も `readyState` も feature には見せない。
 
 ## どのレイヤーが何を持つか
 

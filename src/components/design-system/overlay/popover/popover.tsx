@@ -4,6 +4,7 @@ import { Popover as PopoverPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
 
 import { cn } from "@/components/cn";
+import { usePersonalLayer } from "@/components/personal-layer";
 
 /**
  * trigger の近傍に補足内容や補助操作を開く、client island の popover root。
@@ -69,7 +70,7 @@ function PopoverContent({
   ...props
 }: ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
-    <PopoverPrimitive.Portal>
+    <PopoverPrimitive.Portal container={usePersonalLayer()}>
       <PopoverPrimitive.Content
         align={align}
         className={cn(

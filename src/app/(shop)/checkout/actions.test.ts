@@ -359,6 +359,13 @@ describe("reserveOrderAction", () => {
     });
   });
 
+  it("カートを読む権限が無ければ、分類は付けずに、ログインの理由で断られた印を返す", async () => {
+    getSignedInCart.mockRejectedValue(createAppError(ErrorKind.PERMISSION_DENIED));
+
+    expect((await run(formDataOf())).state).toMatchObject({ kind: undefined, viewerRefused: true });
+    expect(createPurchase).not.toHaveBeenCalled();
+  });
+
   it("カートの取得で Next.js の制御の例外を受けたら、失敗にせずそのまま投げる", async () => {
     const control = new Error("NEXT_REDIRECT:/elsewhere");
     getSignedInCart.mockRejectedValue(control);

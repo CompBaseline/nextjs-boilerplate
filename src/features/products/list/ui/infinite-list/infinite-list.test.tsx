@@ -10,6 +10,7 @@ import { restartScreen } from "@/components/design-system/navigation/screen-link
 import type { CursorPage } from "@/model/pagination";
 import type { ProductListItem } from "@/model/product/product";
 import { toProductId } from "@/model/product/product";
+import type { InfiniteProducts } from "../../use-infinite-products";
 
 const { useInfiniteProducts } = vi.hoisted(() => ({ useInfiniteProducts: vi.fn() }));
 
@@ -26,6 +27,8 @@ const ITEM: ProductListItem = {
   statusName: "公開中",
   imageUrl: null,
 };
+
+const NEXT: ProductListItem = { ...ITEM, id: toProductId("next"), name: "フロアライト" };
 
 const INITIAL: CursorPage<ProductListItem> = { items: [ITEM], nextCursor: "cursor-1" };
 const QUERY: Readonly<Record<string, string>> = { keyword: "ライト" };
@@ -123,10 +126,9 @@ describe("ProductInfiniteList", () => {
   });
 
   it("いまの画面を開き直すと、読み進めた分を捨てて最初のページから始める", async () => {
-    const next: ProductListItem = { ...ITEM, id: toProductId("next"), name: "フロアライト" };
     useInfiniteProducts.mockImplementation((initial: CursorPage<ProductListItem>) => {
       const [items, setItems] = useState(initial.items);
-      const onRetry = () => setItems((loaded) => [...loaded, next]);
+      const onRetry = () => setItems((loaded) => [...loaded, NEXT]);
 
       return { items, loadMore: { status: "failed", onRetry }, sentinelRef: { current: null } };
     });
@@ -138,6 +140,47 @@ describe("ProductInfiniteList", () => {
 
     expect(screen.queryByText("フロアライト")).not.toBeInTheDocument();
     expect(screen.getByText("スタンドライト")).toBeVisible();
+  });
+
+  it.each([
+    { name: "続きが足されたら、最初に足された商品", added: [NEXT] },
+    { name: "何も足されずに読み終えたら、件数", added: [] },
+  ])("読み直すと、読み込む間は枠に focus を置き、$nameへ移す", async ({ added }) => {
+    const answered = Promise.withResolvers<void>();
+    const sentinelRef = createRef<HTMLDivElement>();
+    useInfiniteProducts.mockImplementation(
+      (initial: CursorPage<ProductListItem>): InfiniteProducts => {
+        const [items, setItems] = useState(initial.items);
+        const [phase, setPhase] = useState<"failed" | "loading" | "exhausted">("failed");
+        const onRetry = () => {
+          setPhase("loading");
+          answered.promise.then(() => {
+            setItems((loaded) => [...loaded, ...added]);
+            setPhase("exhausted");
+          });
+        };
+
+        return {
+          items,
+          loadMore: phase === "failed" ? { status: phase, onRetry } : { status: phase },
+          sentinelRef,
+        };
+      },
+    );
+    render(<ProductInfiniteList initial={INITIAL} query={QUERY} />);
+
+    screen.getByRole("button", { name: "もう一度読み込む" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(
+      screen.getByRole("status", { name: "続きを読み込んでいます" }).parentElement,
+    ).toHaveFocus();
+    await act(async () => answered.resolve());
+
+    const target =
+      added.length > 0
+        ? screen.getByRole("link", { name: NEXT.name })
+        : screen.getByText("1 件を表示中");
+    expect(target).toHaveFocus();
   });
 
   it("a11y 違反を持たない", async () => {

@@ -27,7 +27,6 @@ const ACTIONS = recordedActions(() => Promise.resolve(idleActionState()));
 
 const PORTS = {
   reportShown: () => Promise.resolve(),
-  isStillSignedIn: () => Promise.resolve(true),
 };
 
 type NoticeProps = {

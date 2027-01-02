@@ -194,7 +194,7 @@ obtained a cart since: it only adds, and the first addition of a visit is what c
 - **The undo memory lives outside the rows**. A removed row vanishes at that moment, so holding it inside the row
   would make the guidance disappear with it. It lives in `(shop)/layout.tsx`, and survives even when removing the
   last item turns the cart into its empty form. Whether to show it is derived from "is that product still in the
-  cart", and it does not receive a withdrawal signal from the operation side
+  cart". The operation side reports only a removal that was refused; one whose outcome is unknown stays remembered
 - **The undo memory remembers who removed the line**. It lives outside the boundary that is rebuilt when the viewer changes, so each record carries
   its own viewer: the undo shows only to that person, and is sent with that value
 - **The undo appears in the same place as the vanished row**. If the place pressed and the place the guidance

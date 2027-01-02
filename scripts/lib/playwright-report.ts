@@ -1,5 +1,5 @@
 // Playwright の JSON レポートを読むための足場。story 単位の撮影（`scripts/vrt`）と画面単位の
-// 検証（`scripts/e2e`）が同じ形のレポートを読むので、たどり方だけをここへ置く。
+// 検証（`scripts/verification/e2e`）が同じ形のレポートを読むので、たどり方だけをここへ置く。
 import type {
   JSONReport,
   JSONReportSpec,

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { personalPage } from "@/app/personal-page";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -24,30 +23,31 @@ async function CheckoutCompleteContent({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  return <CheckoutCompletePageContent searchParams={await searchParams} />;
+  return (
+    <CheckoutCompletePageContent
+      heading={
+        <PageHeader>
+          <div>
+            <PageHeaderTitle>購入完了</PageHeaderTitle>
+            <PageHeaderDescription>
+              ご注文を承りました。控えは後からも確認できます。
+            </PageHeaderDescription>
+          </div>
+        </PageHeader>
+      }
+      searchParams={await searchParams}
+    />
+  );
 }
 
 /**
  * 購入完了。取得を待たず、殻と待機表示だけを先に配る route segment。
  */
-export default function CheckoutCompletePage({
-  searchParams,
-}: {
-  searchParams: Promise<RawSearchParams>;
-}) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>購入完了</PageHeaderTitle>
-          <PageHeaderDescription>
-            ご注文を承りました。控えは後からも確認できます。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<CheckoutCompleteSkeleton />}>
-        <CheckoutCompleteContent searchParams={searchParams} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const CheckoutCompletePage = personalPage({
+  viewedAs: "person",
+  heading: null,
+  fallback: <CheckoutCompleteSkeleton />,
+  content: CheckoutCompleteContent,
+});
+
+export default CheckoutCompletePage;

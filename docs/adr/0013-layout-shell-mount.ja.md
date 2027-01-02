@@ -27,7 +27,7 @@ Accepted
 
 - **`page.tsx` は `features` のみ**(不変)
 - 根拠: root layout は「どの feature にも属さない **app シェル**(html / body・グローバル Provider・nav / footer / toaster)の合成点」であり、`page.tsx`(= 画面 = 1 feature)と性質が違う
-- **root layout は画面本体(`children`)を、自分がレンダリングする 1 要素で包む。** hydration は `<Suspense>` 境界ごとに分かれて進み、先に hydrate されたアイランドの effect が、まだ hydrate されていない側の DOM を React の外から書き換えると(focus の閉じ込めや背面の inert 化を行うライブラリはこれをする)、後から来た React が食い違いとして報告する。書き換えの相手を root layout がレンダリングする要素にしておけば、その要素は境界の外にあって最初の commit で hydrate されるため、アイランドがいつ動いても相手は既に hydrate 済みである。「相手の側から hydrate されたと言わせる」形は採らない —— 書き換える主体がライブラリのとき、その合図を出す口が無い。時計(`setTimeout` / `requestAnimationFrame` 等)で待つ形も採らない(外れる理由の実測は [docs/design/rendering.md](../design/rendering.ja.md))
+- **root layout は画面本体(`children`)を、自分がレンダリングする 1 要素で包む。** hydration は `<Suspense>` 境界ごとに分かれて進み、先に hydrate されたアイランドの effect が、まだ hydrate されていない側の DOM を React の外から書き換えると(focus の閉じ込めや背面の inert 化を行うライブラリはこれをする)、後から来た React が食い違いとして報告する。書き換えの相手を root layout がレンダリングする要素にしておけば、その要素は境界の外にあって最初の commit で hydrate されるため、アイランドがいつ動いても相手は既に hydrate 済みである。これが成り立つように、画面本体には、ライブラリに要素を隠させない属性(`aria-live` など)を置かない。置くと、ライブラリは包んでいる要素を飛ばし、その中の要素を 1 つずつ書き換える。画面本体の状態の変化は、role(`role="status"` / `role="alert"`)で伝える。「相手の側から hydrate されたと言わせる」形は採らない —— 書き換える主体がライブラリのとき、その合図を出す口が無い。時計(`setTimeout` / `requestAnimationFrame` 等)で待つ形も採らない(外れる理由の実測は [docs/design/rendering.md](../design/rendering.ja.md))
 
 ### 横断 UI 状態の帰属(mount と対で確定)
 

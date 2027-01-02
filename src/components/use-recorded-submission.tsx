@@ -7,7 +7,6 @@ import {
   useActionState,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useOptimistic,
@@ -17,7 +16,7 @@ import {
 } from "react";
 
 import { ErrorKind } from "@/errors/error-kind";
-import type { ActionState, FieldErrors } from "@/model/action-state";
+import { type ActionState, type FieldErrors, isRefusedForViewer } from "@/model/action-state";
 import type { ConflictMeaning } from "@/model/idempotency-key";
 import type {
   DisclosedContent,
@@ -30,7 +29,8 @@ import type {
   SubmissionView,
 } from "@/model/submission-record";
 
-import { knownCompletions, sendingSubmissions } from "./known-completions";
+import { sendingSubmissions, shownCompletions } from "./known-completions";
+import { useViewerRecheck } from "./personal-content";
 import { useSingleSubmission } from "./use-single-submission";
 import { type SubmissionKey, useSubmissionKey } from "./use-submission-key";
 
@@ -52,8 +52,6 @@ export type ShownCompletion = {
 export type SubmissionRecordPorts = {
   /** 画面が成立を見せたことを知らせる。投げない。 */
   readonly reportShown: (completion: ShownCompletion) => Promise<void>;
-  /** 画面を開いた人が、いまもログインしているかを確かめる。 */
-  readonly isStillSignedIn: (person: string) => Promise<boolean>;
 };
 
 /** 送信を止めたこと。止めるたびに別の値になる。 */
@@ -152,6 +150,12 @@ export const UNCONFIRMED_MESSAGE =
 
 const UNRECORDED: SubmissionView = { state: "none", marks: [] };
 
+/** 画面を開いた人として続けられずに止めた理由。 */
+const VIEWER_STOPS: ReadonlySet<SubmissionStop> = new Set([
+  "person-changed",
+  "person-unidentified",
+]);
+
 const SubmissionRecordContext = createContext<(SubmissionRecord & RecordInternals) | null>(null);
 
 /** {@link SubmissionRecordProvider} の props。 */
@@ -182,6 +186,8 @@ export type SubmissionRecordProviderProps = {
  * 1 つの操作の送信の記録を持ち、案内と form に配る。
  *
  * @remarks
+ * 送信がログインの理由で断られたら、囲んでいる区画に、いまの人を確かめさせます。
+ *
  * 画面の中身を読めなくても案内が残る位置に置きます。使い方は [README](./README.md#operations) を参照。
  */
 export function SubmissionRecordProvider({
@@ -202,56 +208,26 @@ export function SubmissionRecordProvider({
   const [halted, setHalted] = useState<SubmissionHalted | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [releasedRefs, setReleasedRefs] = useState<readonly string[] | null>(null);
-  const [hasOtherPerson, setHasOtherPerson] = useState(false);
   const [isInDialog, setIsInDialog] = useState(false);
   const [isSending, markSending] = useOptimistic(false);
   const [isPending, startPending] = useTransition();
-  const isPersonChanged = hasOtherPerson || (opened !== null && opened.person !== person);
+  const isPersonChanged = opened !== null && opened.person !== person;
 
   if (seenOpened !== opened) {
     setSeenOpened(opened);
     if (opened !== null && opened.person === person) setView(opened.view);
   }
 
-  const { reportShown, isStillSignedIn } = ports;
-
-  useEffect(() => {
-    if (person === "") return;
-
-    let latest = 0;
-    /** ログインしている人が替わっていないかを確かめる。確かめが重なれば、最後のものだけを使う。 */
-    const check = async () => {
-      if (document.visibilityState !== "visible") return;
-
-      latest += 1;
-      const turn = latest;
-      try {
-        const isSame = await isStillSignedIn(person);
-        if (turn === latest) setHasOtherPerson(!isSame);
-      } catch {
-        // 確かめられなくても、送る前にサーバーが同じことを確かめる。
-      }
-    };
-    /**
-     * 戻る操作で画面がそのまま復元されたときに、確かめる。
-     *
-     * @param event - 画面の表示の通知
-     */
-    const checkRestored = (event: PageTransitionEvent) => {
-      if (event.persisted) void check();
-    };
-    document.addEventListener("visibilitychange", check);
-    window.addEventListener("pageshow", checkRestored);
-
-    return () => {
-      document.removeEventListener("visibilitychange", check);
-      window.removeEventListener("pageshow", checkRestored);
-    };
-  }, [person, isStillSignedIn]);
+  const { reportShown } = ports;
+  const recheckViewer = useViewerRecheck();
 
   const premiseOf = useCallback(
     (accepted?: readonly string[]): SubmissionPremise => {
-      const known = accepted ?? [...screenKnown.current, ...knownCompletions];
+      const known = accepted ?? [
+        ...screenKnown.current,
+        ...sendingSubmissions,
+        ...shownCompletions,
+      ];
 
       return {
         context: { person, known },
@@ -281,8 +257,9 @@ export function SubmissionRecordProvider({
       setFailure(null);
       if (formData !== null) setCompletedRef(null);
       if (reply.view !== null) setView(reply.view);
+      if (VIEWER_STOPS.has(reply.stop) || reply.viewerRefused === true) recheckViewer();
     },
-    [],
+    [recheckViewer],
   );
   const settle = useCallback(
     (next: SubmissionView | null) => {
@@ -293,7 +270,7 @@ export function SubmissionRecordProvider({
   );
   const acknowledge = useCallback(
     (ref: string, proof?: string) => {
-      knownCompletions.add(ref);
+      shownCompletions.add(ref);
       void reportShown({ operation, ref, ...(proof === undefined ? {} : { proof }) });
     },
     [operation, reportShown],
@@ -329,13 +306,21 @@ export function SubmissionRecordProvider({
         const stopped = { premise, ref };
         const reserved = await actions.reserve(context, { ref });
         if (reserved.status === "stopped") return halt(reserved, stopped);
-        if (reserved.status === "rejected") return setFailure(failureOf(reserved.state));
+        if (reserved.status === "rejected") {
+          if (isRefusedForViewer(reserved.state)) recheckViewer();
 
-        const { attempt } = reserved;
-        const sent = await actions.send({ ...context, ref: reserved.ref, attempt }, null);
+          return setFailure(failureOf(reserved.state));
+        }
+
+        const { attempt, ref: sending } = reserved;
+        sendingSubmissions.add(sending);
+        const sent = await actions
+          .send({ ...context, ref: sending, attempt }, null)
+          .finally(() => sendingSubmissions.delete(sending));
         if (sent.status === "stopped") return halt(sent, stopped);
         if (sent.status === "failed") {
           settle(sent.view);
+          if (isRefusedForViewer(sent.state)) recheckViewer();
 
           return setFailure(
             sent.state.status === "error" && sent.state.kind === ErrorKind.CONFLICT
@@ -348,7 +333,7 @@ export function SubmissionRecordProvider({
         setReleasedRefs([sent.ref]);
       });
     },
-    [actions, premiseOf, halt, settle],
+    [actions, premiseOf, halt, recheckViewer, settle],
   );
   const resend = useSingleSubmission(startResend, isPending);
   const confirm = useCallback((ref: string) => resend({ ref }), [resend]);
@@ -585,6 +570,7 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
 }: RecordedSubmissionOptions<TState>): RecordedSubmission<TState> {
   const { premiseOf, markSending, halt, settle, complete, dismiss, releasedRefs, connect } =
     useRecordInternals();
+  const recheckViewer = useViewerRecheck();
   const [sentRef, setSentRef] = useState<string | null>(null);
   const [round, start, isPending] = useActionState(
     async (
@@ -625,30 +611,27 @@ export function useRecordedSubmission<TState extends ActionState<unknown>>({
       if (reserved.status === "stopped") return stopped(reserved);
       if (reserved.status === "rejected") {
         dismiss();
+        if (isRefusedForViewer(reserved.state)) recheckViewer();
 
         return answer(reserved.state);
       }
 
       const { attempt, ref } = reserved;
-      let isCompleted = false;
       setSentRef(ref);
-      knownCompletions.add(ref);
       sendingSubmissions.add(ref);
       try {
         const sent = await actions.send({ ...context, ref, attempt }, formData);
         if (sent.status === "stopped") return stopped(sent);
         if (sent.status === "failed") {
           settle(sent.view);
+          if (isRefusedForViewer(sent.state)) recheckViewer();
 
           return answer(sent.state, sent.settled === true);
         }
 
-        isCompleted = true;
-
         return { ...answer(sent.state), completion: complete(ref, sent.proof) };
       } finally {
         sendingSubmissions.delete(ref);
-        if (!isCompleted) knownCompletions.delete(ref);
       }
     },
     { state: initial, completion: null, isKeyUsed: false },

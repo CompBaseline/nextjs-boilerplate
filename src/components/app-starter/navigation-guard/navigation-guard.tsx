@@ -14,6 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../../design-system/overlay/alert-dialog/alert-dialog";
+import { isUnfocused, runWhenElementShown } from "../../personal-layer";
 
 /** {@link NavigationGuard} の props。 */
 export type NavigationGuardProps = {
@@ -155,13 +156,17 @@ export function NavigationGuard({
    *
    * @remarks
    * Safari では link を押しても focus が移らず、開いた時点の focus から戻し先を辿れない。起点の
-   * link は遷移を止めたこの部品だけが知っているので、ここで戻す。
+   * link は遷移を止めたこの部品だけが知っているので、ここで戻す。link が隠れていれば、見えた後に戻す。
    *
    * @param event - `onCloseAutoFocus` が渡す event。
    */
   const restoreFocus = useCallback((event: Event) => {
     event.preventDefault();
-    pendingAnchorRef.current?.focus();
+    const anchor = pendingAnchorRef.current;
+    runWhenElementShown(anchor, (isDelayed) => {
+      if (isDelayed && !isUnfocused(document.activeElement)) return;
+      anchor?.focus();
+    });
   }, []);
 
   /** 確認を閉じ、止めていた遷移先へ進む。確認が積んだ履歴を置き換え、もう 1 件は積まない。 */

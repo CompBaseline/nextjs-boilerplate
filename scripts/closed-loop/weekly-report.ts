@@ -11,7 +11,6 @@ import {
   type Cluster,
   type FeedbackIssue,
   failureRate,
-  mergeWaitSec,
   REEVALUATION_DAYS,
   type ReevaluationReport,
 } from "./score.js";
@@ -129,7 +128,7 @@ function perWindowLines(issues: readonly FeedbackIssue[]): readonly string[] {
     "窓ごとの実測",
     ...issues.map((issue) => {
       const rate = failureRate(issue.observation);
-      const wait = mergeWaitSec(issue.observation);
+      const wait = issue.mergeWait;
 
       return (
         `  #${issue.number} ${withoutSecret(issue.observation.windowId)}` +
@@ -190,7 +189,7 @@ function reportLines(input: WeeklyInput): readonly string[] {
     ...(input.waiting.length > 0
       ? [
           "",
-          `PR 公開からマージまでの経過時間が、ほかの観測区間の合計を上回る窓: ${issueRefs(input.waiting)}`,
+          `PR 公開からマージまでの経過時間が、PR 公開前の観測区間の合計を上回る窓: ${issueRefs(input.waiting)}`,
           "  レビューからマージまでの進め方を確認する目安",
         ]
       : []),

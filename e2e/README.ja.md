@@ -21,7 +21,7 @@ story 単位の検査（[`vrt/`](../vrt/README.ja.md)）とは**見ている対�
 | 履歴 | 被せた面と画面遷移が同じ履歴を奪い合わないか | 競合するのは実ブラウザーの履歴操作どうしで、jsdom には相手が居ない |
 | つながる前の送信 | client JavaScript を読み終える前にフォームを押しても、画面全体が結果つきで返るか | ブラウザーはフォームをページ遷移として送り、サーバーが応答をレンダリングする。コンポーネントテストにはどちらも無く、document が欠けた応答でもステータスは 200 のままになる |
 | Cross Browser | レンダリングエンジン固有の破綻 | 1 つのエンジンで通ることは、他の 2 つで通ることを意味しない |
-| 別 origin | 宣言した origin から BFF が読めること・宣言に無い origin からの書き込みが止まること | preflight の自動発行と CORS の読み取り制限は実ブラウザーにしか無い。宣言した origin の文書は起動側が別ポートに立てる（`scripts/e2e/partner-origin.ts`。偽装すると Chromium の Private Network Access に止められる） |
+| 別 origin | 宣言した origin から BFF が読めること・宣言に無い origin からの書き込みが止まること | preflight の自動発行と CORS の読み取り制限は実ブラウザーにしか無い。宣言した origin の文書は起動側が別ポートに立てる（`scripts/verification/e2e/partner-origin.ts`。偽装すると Chromium の Private Network Access に止められる） |
 | 画面単位の見た目 | 画面 1 枚ぶんのベースライン画像との比較 | コンポーネントの比較を全部足しても、並べた結果にはならない |
 | 画面単位の a11y | landmark・`main`・h1 と、配信される document（[`lib/a11y-rules.ts`](lib/a11y-rules.ts)） | story はコンポーネントを単独でレンダリングするのでこの 4 つが成立せず、Storybook の iframe document を評価してしまう |
 | 不在の面 | 1 件が見つからないとき、レイアウトシェルの内側の not-found 境界が受け、導線を保ったまま不在を伝えるか | **どの境界が受けるかは segment のツリーが決める。**レンダリングテストはコンポーネントを単独でレンダリングするので segment を持たない |
@@ -67,7 +67,7 @@ story 単位の検査（[`vrt/`](../vrt/README.ja.md)）とは**見ている対�
 ### フォーカス
 
 見るのは 3 点 —— 開いたときに焦点が面へ入る・開いている間 `Tab` が背面へ抜けない・閉じたら
-開いた導線へ戻る。網羅はせず、**機構（ドロワー / モーダル / メニュー）ごとに 1 本**の形を残す。
+開いた導線へ戻る。網羅はせず、**機構（ドロワー / モーダル / メニュー / ドロワーの上に開いた確認）ごとに 1 本**の形を残す。
 
 - **入ると戻るは 1 本にまとめる。**順序そのものが検査で、焦点が入っていない状態で戻り先を見ても、
   戻ったのか一度も動いていないのかが区別できない
@@ -246,6 +246,9 @@ make e2e-metadata   # 索引させる設定で build して起動し、公開面
 `Suspense` の fallback（skeleton）を画面として見る。skeleton は landmark も見出しも持たないことが
 多く、**違反が出ない方向へ倒れる**ので、待ち漏れは結果からは判らない。
 
+開いたときにブラウザの側で末尾まで送る枠を持つ画面には、その枠の CSS 選択子を `scrolledToEnd` に書く。
+待つのは撮影だけで、枠が末尾に着くまで待つ。
+
 ## 落ちたときにどれをやるか
 
 **落ち方は 3 つあり、次にやることが違う。**撮り直しが直すのは画素だけで、残る 2 つは撮り直しても
@@ -315,7 +318,7 @@ seed はリクエストの URL から導かれるので、暦日で区切る画�
 feature と Route Handler の内部へ触れてよいのが app レイヤーだけであり、検査の側がその境界を越えても
 eslint の境界検査は `src/**` しか見ないためである（[0008](../docs/adr/0008-frontend-responsibility.ja.md)）。
 **コピーした先は 1 つに保つ。**叩く側が複数あり（ブラウザーから叩く `lib/test.ts`、ホストのプロセスから
-叩く `scripts/lighthouse/`）、別々にコピーすると path を変えたときに片方だけが古い綴りを送り続ける。
+叩く `scripts/verification/lighthouse/`）、別々にコピーすると path を変えたときに片方だけが古い綴りを送り続ける。
 そのとき起きるのは「ログインへ送られた画面を計測して緑になる」ことで、赤くならない。面の経路の
 ずれは、宣言を build の出力と突き合わせる [`lib/screens.ts`](lib/screens.ts) が捕まえる。
 
@@ -490,8 +493,8 @@ landmark・`main`・h1（`region` / `landmark-one-main` / `page-has-heading-one`
 
 外してよいのは**開く手段が無い**画面だけである。「まだ書けていない」は理由にならない。
 
-宣言 1 つは、開く画面なら `route` / `name` / `path` に、要るときだけ `signedIn` / `mask` / `settled` を
-添える。開かない route は `route` と `skip`（理由と、その理由が消える撤去条件）を持つ。
+宣言 1 つは、開く画面なら `route` / `name` / `path` に、要るときだけ `signedIn` / `mask` / `settled` /
+`scrolledToEnd` を添える。開かない route は `route` と `skip`（理由と、その理由が消える撤去条件）を持つ。
 
 - **保護された画面は撮れないのではなく、開き方が違うだけである。**session を持たずに開くとログインへ
   送られ、撮れるのはログイン画面になる。`signedIn` に**役割まで**宣言するのは、認証だけでは足りない
@@ -578,17 +581,17 @@ E2E の報告が無い commit では画面を 1 枚も撮り直さない。1 対
 | `a11y/` | 画面単位の a11y。1 つのエンジンで回る |
 | `maintenance/` | 配信を止めた状態の成立。**別の起動で回る**（前述） |
 | `metadata/` | インデックスさせる側の公開面。**別の build で回る**（前述） |
-| `submissions/` | 送信が二重に成立しないこと、結果の分からない送信が送った本人にだけ戻ること、開いたままの画面が、その後にログインした別の人として書き込まないこと、送信を待つ間に戻ったり別の画面へ移ったりしても、移動も失敗の知らせも失われないこと。成立と書き込みを数える受け手へ繋いだ**別の起動で**、3 つのエンジンで回る。ベースライン画像は撮らない。受け手の判定は `backend.ts` が持つ <!-- sample:line --> |
+| `submissions/` | 送信が二重に成立しないこと、結果の分からない送信が送った本人にだけ戻ること、開いたままの画面が、その後にログインした別の人として書き込まず、前の人の内容を消すこと、送信を待つ間に戻ったり別の画面へ移ったりしても、移動も失敗の知らせも失われないこと。成立と書き込みを数える受け手へ繋いだ**別の起動で**、3 つのエンジンで回る。ベースライン画像は撮らない。受け手の判定は `backend.ts` が持つ <!-- sample:line --> |
 | [`../playwright.e2e.config.ts`](../playwright.e2e.config.ts) | 実行環境と比較条件 |
 | [`../playwright.maintenance.config.ts`](../playwright.maintenance.config.ts) / [`../playwright.metadata.config.ts`](../playwright.metadata.config.ts) | 別の起動・別の build で回る側の設定。ベースライン画像を撮らないのでエンジンは 1 つ |
-| [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | 成立を数える受け手へ繋ぐ側の設定。3 つのエンジンで回り、ベースライン画像は撮らない <!-- sample:line --> |
+| [`../playwright.submissions.config.ts`](../playwright.submissions.config.ts) | 成立を数える受け手へ繋ぐ側の設定。3 つのエンジンで回り、人の内容を持つ画面を全部開く照合だけは 1 つで回す。ベースライン画像は撮らない <!-- sample:line --> |
 | [`../.makefiles/testing/e2e.mk`](../.makefiles/testing/e2e.mk) | build・起動・後片付け。画面ごとの Core Web Vitals（`make lighthouse`）も同じ起動に相乗りする |
 
 ## spec が指す経路は、実在する route でなければならない
 
 spec は開く先を文字列で書くので、**指す先が消えても型検査には掛からない**。実物で落ちるのは
 E2E だが、E2E は費用のため PR ごとには回らない（`.github/workflows/e2e.yaml`）。
-[`scripts/e2e-routes.gate.test.ts`](../scripts/e2e-routes.gate.test.ts) が、`*.spec.ts` の中の経路を
+[`scripts/verification/gates/e2e-routes.gate.test.ts`](../scripts/verification/gates/e2e-routes.gate.test.ts) が、`*.spec.ts` の中の経路を
 `src/app` の実在する route と突き合わせてこの隙間を埋める。ゲートが拾うのは **`/` で始まる文字列
 リテラル**だけで、クエリとフラグメントと末尾の区切りを落として route と突き合わせる
 （[`scripts/lib/e2e-routes.ts`](../scripts/lib/e2e-routes.ts)）。経路はリテラルで書く。

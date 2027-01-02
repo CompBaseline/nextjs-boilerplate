@@ -31,6 +31,8 @@ screen with no hierarchy does not carry a blank strip at the top.
 stay, and the not-found page has one link back to the admin home. Removing the whole layout shell loses both the current location
 within admin and the next destination at once.
 
+**When the viewer changed, or no longer holds the admin role, the sidebar list, the contents of the header, the path to the current location and the main content are removed.** The heading of a screen, which is the same for everyone who can open it, stays, and the notice appears above it ([root outer frame](../layout.screen.md)).
+
 ## Sidebar List
 
 **Links are grouped by target, and each group has a heading.** Pressing a heading does not navigate — if it did, the user would

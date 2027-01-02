@@ -6,6 +6,7 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@/components/cn";
 import { XIcon } from "@/components/icon";
+import { usePersonalLayer } from "@/components/personal-layer";
 
 import { useFocusReturn } from "../use-focus-return";
 import { OverlayDepth, type OverlayRootProps, useOverlayHistory } from "../use-overlay-history";
@@ -105,7 +106,9 @@ function SheetClose({ ...props }: ComponentProps<typeof SheetPrimitive.Close>) {
  * @see Storybook `Overlay/Sheet`
  */
 function SheetPortal({ ...props }: ComponentProps<typeof SheetPrimitive.Portal>) {
-  return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />;
+  return (
+    <SheetPrimitive.Portal container={usePersonalLayer()} data-slot="sheet-portal" {...props} />
+  );
 }
 
 /**

@@ -76,8 +76,9 @@ with a bare `node --version` / `pnpm --version` from an activated shell. If eith
 ## 2. A bare `pnpm` is a different pnpm — scripts fail, `pnpm-workspace.yaml` changes on its own
 
 `mise.toml` pins pnpm (ADR 0003), but a bare `pnpm` resolves through `PATH`, so a system-wide install
-(Homebrew, a global npm install, Corepack) shadows the pinned one. A pnpm one major ahead of the pin
-then behaves in two ways that both point the blame somewhere else:
+(Homebrew, a global npm install, Corepack) shadows the pinned one. A pnpm of another major then
+behaves in ways that point the blame somewhere else. What pnpm 11 did against a tree written by
+pnpm 10:
 
 - **The script never runs.** pnpm 11 checks dependency freshness before a script and shells out to
   `pnpm install`, which stops on the repo's unapproved build scripts — `ERR_PNPM_IGNORED_BUILDS`
@@ -105,22 +106,25 @@ mise which pnpm    # the binary mise.toml pins
 which -a pnpm      # who is shadowing whom
 ```
 
-Recover by fixing `PATH`, not by wrapping the command:
+If the `allowBuilds` block landed, read `git diff pnpm-workspace.yaml` and delete only the lines pnpm added.
+Do not restore the whole file: that also discards edits nobody has committed yet.
+
+Then recover by fixing `PATH`, not by wrapping the command:
 
 ```bash
-git restore pnpm-workspace.yaml     # drop the allowBuilds block if it landed
 eval "$(mise activate zsh)"         # put the pinned toolchain first (bash: mise activate bash)
 pnpm lint:ci                        # then run it bare, as AGENTS.md prescribes
 ```
 
-If the wrong pnpm already reinstalled `node_modules`, the pinned pnpm refuses to take it back with the
-same `..._NO_TTY` abort. `CI=true` answers the purge prompt for it:
+The pinned pnpm can still stop when another major wrote `node_modules`: the wrong pnpm reinstalled it, or
+the pin itself has just moved to a new major. Reinstall with the pinned pnpm. `CI=true` answers the purge
+prompt, which otherwise aborts with the same `..._NO_TTY`:
 
 ```bash
 CI=true pnpm install --frozen-lockfile
 ```
 
-`mise activate` in the shell is the whole fix — it is what makes a bare command resolve to the pin.
+For `PATH`, `mise activate` in the shell is the whole fix — it is what makes a bare command resolve to the pin.
 `mise exec -- <command>` is **forbidden** as a way around this (ADR 0003): it would repair one call while
 leaving the `PATH` that broke it in place, and every caller that forgets the wrapper hits the same
 failure. There is no wrapped spelling anywhere in this repository — not in `.lefthook.yaml`, not in
@@ -331,9 +335,9 @@ does not touch mise itself.
 ## 9. Removing a worktree does not stop the servers started from it
 
 `git worktree remove` deletes the checkout and its registration; it does not touch the processes whose
-working directory was inside it. A `pnpm dev` or `pnpm storybook` left running in the background keeps
-its port and keeps serving the code it had loaded, so whoever opens that port next sees a worktree that
-no longer exists, and the worktree that wants the port cannot have it. `make review-clean` behaves the
+working directory was inside it. A `pnpm dev`, `pnpm storybook` or `make vrt-compare` left running in
+the background keeps its port and keeps serving the code it had loaded, so whoever opens that port next
+sees a worktree that no longer exists, and the worktree that wants the port cannot have it. `make review-clean` behaves the
 same way: the review targets stop their own server on Ctrl-C, and the clean-up removes their worktrees,
 but a server started by hand is not theirs to stop.
 
@@ -382,6 +386,7 @@ grep -rnE 'window\.(print|alert|confirm|prompt)\(' src
   operation.
 - ✅ Warn before destructive steps (tag/branch deletion in §3, `kill` in §9) per `AGENTS.md`.
 - ✅ Confirm with the user before editing root files (`biome.json` in §5, `package.json` in §4) —
-  they are outside the default AI Modification Scope. §2's `git restore pnpm-workspace.yaml` is the
-  exception: it discards an unrequested machine edit rather than making one.
+  they are outside the default AI Modification Scope. Deleting the lines pnpm added to
+  `pnpm-workspace.yaml` in §2 is the exception: it discards an unrequested machine edit rather than making
+  one. If you cannot tell those lines from someone's edit, ask.
 - ❌ Leave application Docker and DB operations outside this runbook (Scope note).

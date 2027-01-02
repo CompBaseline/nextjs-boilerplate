@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
+import { personalPage } from "@/app/personal-page";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -35,24 +34,20 @@ async function AdminAnalyticsContent({ searchParams }: { searchParams: Promise<R
  * 置き換わると押したものが消えてから戻ってきます。境界の位置は中身が持ちます
  * （`features/admin/analytics/page-content.tsx`）。
  */
-export default function AdminAnalyticsPage({
-  searchParams,
-}: {
-  searchParams: Promise<RawSearchParams>;
-}) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>集計</PageHeaderTitle>
-          <PageHeaderDescription>
-            期間を選んで売上と注文の状況を読み、売れ筋の商品を確認します。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<AdminSummarySkeleton />}>
-        <AdminAnalyticsContent searchParams={searchParams} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminAnalyticsPage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>集計</PageHeaderTitle>
+        <PageHeaderDescription>
+          期間を選んで売上と注文の状況を読み、売れ筋の商品を確認します。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminSummarySkeleton />,
+  content: AdminAnalyticsContent,
+});
+
+export default AdminAnalyticsPage;

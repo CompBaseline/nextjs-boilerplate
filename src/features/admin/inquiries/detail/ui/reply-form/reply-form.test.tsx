@@ -5,11 +5,18 @@ import userEvent from "@testing-library/user-event";
 import { useCallback, useOptimistic } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { axe } from "vitest-axe";
+import type { HeldFill } from "@/components/held-desk";
+import { useHeldText } from "@/components/use-held-text";
 import { failedActionState, idleActionState } from "@/model/action-state";
 import { REPLY_BODY_FIELD } from "../../../form-names";
 import { AdminInquiryReplyForm } from "./reply-form";
 
-type Props = Parameters<typeof AdminInquiryReplyForm>[0];
+type Props = Omit<Parameters<typeof AdminInquiryReplyForm>[0], "body"> & { fill: HeldFill | null };
+
+/** 本文を囲む側で持つ形で描く。 */
+function Held({ fill, ...props }: Props) {
+  return <AdminInquiryReplyForm {...props} body={useHeldText(fill, REPLY_BODY_FIELD)} />;
+}
 
 const PROPS: Props = {
   action: async () => undefined,
@@ -31,7 +38,7 @@ const PROPS: Props = {
 function renderForm(overrides: Partial<Props> = {}) {
   const props = { ...PROPS, action: vi.fn<Props["action"]>(async () => undefined), ...overrides };
 
-  return { ...render(<AdminInquiryReplyForm {...props} />), props };
+  return { ...render(<Held {...props} />), props };
 }
 
 /** 送信が終わるまで、送信中として描く。 */
@@ -45,14 +52,7 @@ function Connected({ send }: { send: (formData: FormData) => Promise<void> }) {
     [send, setIsPending],
   );
 
-  return (
-    <AdminInquiryReplyForm
-      {...PROPS}
-      action={sendPending}
-      isBlocked={isPending}
-      pending={isPending}
-    />
-  );
+  return <Held {...PROPS} action={sendPending} isBlocked={isPending} pending={isPending} />;
 }
 
 describe("AdminInquiryReplyForm", () => {
@@ -66,6 +66,21 @@ describe("AdminInquiryReplyForm", () => {
 
     expect(props.action).not.toHaveBeenCalled();
     expect(screen.getByLabelText("回答")).toHaveValue("書きかけ");
+  });
+
+  it("同じ欄を持つ画面が裏に残っていても、名前と案内が自分の欄だけを指す", () => {
+    const { container } = render(
+      <>
+        <Held {...PROPS} bodyError="1 つ目の誤り" outcomeOpen />
+        <Held {...PROPS} bodyError="2 つ目の誤り" outcomeOpen />
+      </>,
+    );
+    const [first, second] = screen.getAllByLabelText("回答");
+    const ids = [...container.querySelectorAll("[id]")].map(({ id }) => id);
+
+    expect(first).toHaveAccessibleDescription(/1 つ目の誤り$/);
+    expect(second).toHaveAccessibleDescription(/2 つ目の誤り$/);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("空でも送信の操作は押せる", () => {
@@ -195,7 +210,7 @@ describe("AdminInquiryReplyForm", () => {
     const textarea = screen.getByLabelText("回答");
 
     await userEvent.type(textarea, "回答");
-    rerender(<AdminInquiryReplyForm {...props} fill={{ content: null }} />);
+    rerender(<Held {...props} fill={{ content: null }} />);
 
     expect(textarea).toHaveValue("");
   });
@@ -206,7 +221,7 @@ describe("AdminInquiryReplyForm", () => {
 
     await userEvent.type(textarea, "打ち直したくない回答");
     rerender(
-      <AdminInquiryReplyForm
+      <Held
         {...props}
         state={failedActionState<void, typeof REPLY_BODY_FIELD>({ formError: "失敗" })}
       />,
@@ -221,7 +236,7 @@ describe("AdminInquiryReplyForm", () => {
 
     await userEvent.type(textarea, "送った本文");
     rerender(
-      <AdminInquiryReplyForm
+      <Held
         {...props}
         outcomeOpen
         state={failedActionState<void, typeof REPLY_BODY_FIELD>({ formError: "失敗" })}
@@ -240,14 +255,14 @@ describe("AdminInquiryReplyForm", () => {
     const textarea = screen.getByLabelText("回答");
 
     rerender(
-      <AdminInquiryReplyForm
+      <Held
         {...props}
         outcomeOpen
         state={failedActionState<void, typeof REPLY_BODY_FIELD>({ formError: "失敗" })}
       />,
     );
     rerender(
-      <AdminInquiryReplyForm
+      <Held
         {...props}
         state={failedActionState<void, typeof REPLY_BODY_FIELD>({ formError: "失敗" })}
       />,

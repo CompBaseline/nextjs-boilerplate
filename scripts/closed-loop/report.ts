@@ -38,7 +38,12 @@ export function reportWindow(window: WindowMarks): readonly string[] {
   const lines = [`[${window.id}] ${counts}`];
 
   for (const phase of phases) {
-    lines.push(`  ${phase.name}: ${humanize(phase.seconds)}`);
+    const target = phase.target === undefined ? "" : `[${phase.target}] `;
+    const elapsed =
+      phase.target !== undefined && phase.seconds < 0
+        ? `順序が逆（${-phase.seconds} 秒）`
+        : humanize(phase.seconds);
+    lines.push(`  ${target}${phase.name}: ${elapsed}`);
   }
 
   if (phases.length === 0) {

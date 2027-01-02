@@ -20,7 +20,6 @@ import {
   UNREADABLE,
 } from "@/app/recorded-submission";
 import { findAppError, isUnauthenticated } from "@/errors/app-error";
-import { getDefaultErrorMeta, resolveErrorMeta } from "@/errors/error-catalog";
 import { ErrorKind } from "@/errors/error-kind";
 import { errorMetaFrom } from "@/errors/error-meta";
 import { loginPath } from "@/features/auth/facade/paths";
@@ -43,6 +42,7 @@ import {
   actionStateFromError,
   failedActionState,
   succeededActionState,
+  withoutFailureKind,
 } from "@/model/action-state";
 import type { Cart } from "@/model/cart/cart";
 import { type CouponId, toCouponId } from "@/model/coupon/coupon";
@@ -144,7 +144,7 @@ function purchaseFailureState(error: unknown): OrderState {
  * 分からないことにします。認証が切れていればログイン画面へ送るため、戻りません。
  *
  * @param error - カートの取得で投げられたエラー
- * @returns 理由だけを持つ失敗
+ * @returns 分類を持たない失敗
  */
 function unsentFailureState(error: unknown): OrderState {
   if (isUnauthenticated(error)) redirect(loginPath(CHECKOUT_PATH));
@@ -155,9 +155,7 @@ function unsentFailureState(error: unknown): OrderState {
     }),
   );
 
-  const { message } = resolveErrorMeta(error) ?? getDefaultErrorMeta(ErrorKind.INTERNAL);
-
-  return failedActionState({ formError: message });
+  return withoutFailureKind(actionStateFromError(error));
 }
 
 /**

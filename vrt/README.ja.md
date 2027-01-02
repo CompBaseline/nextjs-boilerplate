@@ -615,7 +615,7 @@ make と workflow から流し込む。
 | 実行 | `make baseline-prune`（`DRY_RUN=1` で一覧だけ） |
 
 実行を人に残すのは、消したものを戻せないためである。保持の条件は
-[`scripts/baseline-store/retention.ts`](../scripts/baseline-store/retention.ts) に理由と撤去条件つきで置いてある。
+[`scripts/delivery/baseline-store/retention.ts`](../scripts/delivery/baseline-store/retention.ts) に理由と撤去条件つきで置いてある。
 
 revert したときは、戻り先の一式が掃除で消えていることがある。そのため
 `revert-` で始まるブランチではラベル無しで撮り直しが走る。revert は定義上「以前に承認された状態へ
@@ -683,7 +683,7 @@ GitHub App の作成とキーの生成だけは自動化できない（REST に�
 | `../baseline/images/` | ベースライン画像の置き場（サブモジュール） |
 | `../playwright.config.ts` | 実行環境と比較条件 |
 | `../scripts/vrt/` | 実行結果から一覧表と撮り直しの範囲を取り出す・絵を決める入力のハッシュ |
-| [`../scripts/baseline-store/`](../scripts/baseline-store/) | 置き場の ref 名と、掃除で消す対象の算出 |
+| [`../scripts/delivery/baseline-store/`](../scripts/delivery/baseline-store/) | 置き場の ref 名と、掃除で消す対象の算出 |
 | [`../.github/actions/setup-baselines`](../.github/actions/setup-baselines/action.yaml) | CI が記録されたコミットだけを取ってくる |
 | [`../.github/actions/diff-scope`](../.github/actions/diff-scope/action.yaml) | CI のエントリポイントで、差分が絵に届きうるかを判定する |
 

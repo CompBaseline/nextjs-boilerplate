@@ -32,9 +32,9 @@ import {
   reserveAgain,
   stopFor,
   toReserveReply,
+  toRoleRefused,
   toSendReply,
   UNREADABLE,
-  withoutView,
 } from "./recorded-submission";
 
 const OPERATION = { name: "operation", stopsOutdated: false };
@@ -202,9 +202,21 @@ describe("toSendReply", () => {
       toSendReply({ ...failed, value: refused, isResent, view }, "state-conflict", RETURN_TO),
     ).toEqual({
       status: "failed",
-      state: keepsReason ? refused : actionStateFromError(null),
+      state: keepsReason ? refused : { ...actionStateFromError(null), viewerRefused: true },
       view,
     });
+  });
+
+  it("送る前にログインの理由で断られ、分類を外しても、断られた印は残す", () => {
+    const refused = actionStateFromError(createAppError(ErrorKind.VIEWER_CHANGED));
+
+    expect(
+      toSendReply(
+        { ...failed, value: refused, isOpen: false, isSent: false },
+        "state-conflict",
+        RETURN_TO,
+      ),
+    ).toMatchObject({ state: { kind: undefined, viewerRefused: true } });
   });
 
   it("送る前に失敗し、記録も残っていなければ、分類を外して返す", () => {
@@ -251,26 +263,27 @@ describe("toSendReply", () => {
   });
 });
 
-describe("withoutView", () => {
+describe("toRoleRefused", () => {
   // ----- 正常系 -----
   it("失敗の返事からは、状態だけを外す", () => {
     const failed = { status: "failed", state: "失敗" } as const;
 
-    expect(withoutView({ ...failed, view: VIEW })).toEqual({ ...failed, view: null });
+    expect(toRoleRefused({ ...failed, view: VIEW })).toEqual({ ...failed, view: null });
   });
 
-  it("止めた返事からは、理由を残して状態を外す", () => {
-    expect(withoutView({ status: "stopped", stop: "outdated", view: VIEW })).toEqual({
+  it("止めた返事からは、理由を残して状態を外し、ログインの理由で断った印を付ける", () => {
+    expect(toRoleRefused({ status: "stopped", stop: "outdated", view: VIEW })).toEqual({
       status: "stopped",
       stop: "outdated",
       view: null,
+      viewerRefused: true,
     });
   });
 
   it("成立した返事は、そのまま返す", () => {
     const completed = { status: "completed", state: "成立", ref: "ref", proof: "proof" } as const;
 
-    expect(withoutView(completed)).toBe(completed);
+    expect(toRoleRefused(completed)).toBe(completed);
   });
 });
 

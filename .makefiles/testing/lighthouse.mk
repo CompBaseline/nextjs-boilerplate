@@ -27,7 +27,7 @@
 # 居るかで変える (.github/workflows/lighthouse.yaml)。手元は割らない。
 #
 # 既定は空で `export` するので、割らない実行にも空文字列が届く。受け側はそれを「指定なし」として
-# 扱う (scripts/lighthouse/index.ts)。
+# 扱う (scripts/verification/lighthouse/index.ts)。
 LIGHTHOUSE_SHARD ?=
 export LIGHTHOUSE_SHARD
 
@@ -49,16 +49,16 @@ lighthouse: E2E_PORT := 3300
 # 手元へ留める線で、広げれば任意の役割の session を発行する口の露出面がそのぶん広がる。
 lighthouse: E2E_HOSTNAME := 127.0.0.1
 
-lighthouse: E2E_COMMAND = E2E_BASE_URL=http://$$hostname:$(E2E_PORT) APP_ENV=$(E2E_APP_ENV) pnpm exec tsx scripts/lighthouse
+lighthouse: E2E_COMMAND = E2E_BASE_URL=http://$$hostname:$(E2E_PORT) APP_ENV=$(E2E_APP_ENV) pnpm exec tsx scripts/verification/lighthouse
 lighthouse: e2e-run
 
 lighthouse-report:
-	@pnpm exec tsx scripts/lighthouse/diagnose
+	@pnpm exec tsx scripts/verification/lighthouse/diagnose
 	@echo ""
 	@echo "📄 LHR そのものは tmp/lighthouse/<画面名>-<試行>.json にあります。https://googlechrome.github.io/lighthouse/viewer/ へ落とすと全項目を読めます。"
 
 lighthouse-merge:
-	@pnpm exec tsx scripts/lighthouse merge
+	@pnpm exec tsx scripts/verification/lighthouse merge
 
 # 予算を通った時点の入力のハッシュ。**撮影側 (vrt.mk) と同じ仕組みで、数える入力だけが違う。**
 # 追跡下に置かないのは、これが木の状態ではなく「その木を測った」という実行の履歴であるため。
@@ -73,11 +73,11 @@ LIGHTHOUSE_GATE_MARKER := lighthouse-gate:
 # 台を割る前の段 (plan) で 1 度だけ引ける。撮影側が台ごとに引くのは storybook-static を
 # 数えているためで、こちらにその制約は無い。
 lighthouse-gate:
-	@pnpm exec tsx scripts/lighthouse gate $(LIGHTHOUSE_VERIFIED_FILE)
+	@pnpm exec tsx scripts/verification/lighthouse gate $(LIGHTHOUSE_VERIFIED_FILE)
 
 # 記録は予算を通った後にだけ書く。手前で書くと、超えた状態を「通った」として残す。
 # **いつ確定させるかは呼ぶ側が決める** —— 割った実行では全台の結果を知っている `lighthouse`
 # ジョブ (.github/workflows/lighthouse.yaml)、割らない実行では手元の `make lighthouse` の後。
 lighthouse-record-verified:
 	@mkdir -p "$$(dirname $(LIGHTHOUSE_VERIFIED_FILE))"
-	@pnpm exec tsx scripts/lighthouse inputs > $(LIGHTHOUSE_VERIFIED_FILE)
+	@pnpm exec tsx scripts/verification/lighthouse inputs > $(LIGHTHOUSE_VERIFIED_FILE)

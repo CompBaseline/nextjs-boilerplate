@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { type ComponentType, type ReactNode, Suspense } from "react";
 
 import { MANAGED_USER_PAGE_MAX } from "@/adapters/server/api/users";
 import type { RawSearchParams } from "@/model/search-params";
@@ -17,6 +17,8 @@ export type AdminUserListPageContentProps = {
   searchParams: RawSearchParams;
   /** 退会の送信先。 */
   withdrawAction: WithdrawUserAction;
+  /** 一覧の取得の失敗を受け、再試行を出す境界。 */
+  ListBoundary: ComponentType<{ title: string; children: ReactNode }>;
 };
 
 /**
@@ -27,24 +29,28 @@ export type AdminUserListPageContentProps = {
  * 待たずに描かれます。欄ごと消えると、範囲を選び直した先が見えません。
  *
  * **場所が変わったら作り直します**（`key`）。同じ位置に留まったまま中身だけ入れ替わると、前の
- * ページの行が新しい待機の下に残ります。
+ * ページの行や失敗が残ります。
+ *
+ * **取得の失敗は、退会の結果の内側で受けます。** 外側で受けると、退会の結果も一緒に消えます。
  *
  * ページ番号の上限は、取得の口が公開する `MANAGED_USER_PAGE_MAX` を渡します（値を書き写しません）。
  *
- * @param props - 画面が受け取った検索条件と、退会の送信先
+ * @param props - 画面が受け取った検索条件・退会の送信先・一覧の失敗を受ける境界
  */
 export const AdminUserListPageContent = withScreenSpan(
   "features/admin/users/list/page-content",
-  ({ searchParams, withdrawAction }: AdminUserListPageContentProps) => {
+  ({ ListBoundary, searchParams, withdrawAction }: AdminUserListPageContentProps) => {
     const location = toAdminUserListLocation(searchParams, MANAGED_USER_PAGE_MAX);
     const place = `${location.scope}-${location.page}`;
 
     return (
       <AdminUserListView scope={location.scope}>
         <UserWithdrawal place={place} withdrawAction={withdrawAction}>
-          <Suspense fallback={<AdminUserListSkeleton />} key={place}>
-            <AdminUserResults location={location} perPage={ADMIN_USER_PAGE_SIZE} />
-          </Suspense>
+          <ListBoundary key={place} title="利用者の一覧を表示できませんでした">
+            <Suspense fallback={<AdminUserListSkeleton />}>
+              <AdminUserResults location={location} perPage={ADMIN_USER_PAGE_SIZE} />
+            </Suspense>
+          </ListBoundary>
         </UserWithdrawal>
       </AdminUserListView>
     );

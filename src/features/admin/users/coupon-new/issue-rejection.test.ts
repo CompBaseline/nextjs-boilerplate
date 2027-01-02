@@ -155,8 +155,24 @@ describe("notFoundStateOf", () => {
 
   // ----- 異常系 -----
   it("宛先を読み直せなければ、欄に紐づけずにどちらとも読める全体の文言を返す", async () => {
-    expect(await notFoundStateOf(CATEGORY_SCOPE, rereadOf({ kind: "unreadable" }))).toStrictEqual(
+    const failure = failedActionState<never>({ kind: ErrorKind.UNAVAILABLE });
+
+    expect(
+      await notFoundStateOf(CATEGORY_SCOPE, rereadOf({ kind: "unreadable", failure })),
+    ).toStrictEqual(
       failedActionState({ formError: ISSUE_TARGET_UNKNOWN_MESSAGE, kind: ErrorKind.NOT_FOUND }),
     );
+  });
+
+  it("宛先の読み直しをログインの理由で断られたら、文言と分類を変えずに、その印を残す", async () => {
+    const failure = failedActionState<never>({ kind: ErrorKind.PERMISSION_DENIED });
+
+    expect(
+      await notFoundStateOf(CATEGORY_SCOPE, rereadOf({ kind: "unreadable", failure })),
+    ).toMatchObject({
+      formError: ISSUE_TARGET_UNKNOWN_MESSAGE,
+      kind: ErrorKind.NOT_FOUND,
+      viewerRefused: true,
+    });
   });
 });

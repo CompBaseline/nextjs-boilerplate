@@ -12,6 +12,7 @@ import {
   noticeOf,
   ORDER_SCREEN,
   openAnother,
+  openConfirmed,
   RESET_RETRIES,
   SCREENS,
   test,
@@ -119,6 +120,7 @@ for (const screen of SCREENS) {
     page,
     context,
     backend,
+    replaceSession,
     signInAs,
     subject,
   }) => {
@@ -126,14 +128,15 @@ for (const screen of SCREENS) {
     const confirm = `前の${screen.noun}の結果を確かめる`;
     await signInAs(screen.role);
     await backend.plan({ refuse: 503 });
-    await page.goto(screen.path);
-    await screen.submit(page);
-    await expect(noticeOf(page, unknown)).toBeVisible({ timeout: 30_000 });
+    await openConfirmed(page, screen.path, async () => {
+      await screen.submit(page);
+      await expect(noticeOf(page, unknown)).toBeVisible({ timeout: 30_000 });
+    });
     const before = (await backend.report()).sent.length;
     expect(before).toBeGreaterThan(0);
 
     const other = `${subject}-other`;
-    await signInAs(screen.role, other);
+    await replaceSession(screen.role, other);
     await visibleButton(page, confirm).click();
     await expect(noticeOf(page, "ログインしている人が変わ")).toBeVisible();
     expect((await backend.report()).sent).toHaveLength(before);

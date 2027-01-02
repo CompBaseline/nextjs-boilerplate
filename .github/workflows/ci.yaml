@@ -27,7 +27,7 @@ jobs:
   # Every check runs whether or not the ones before it passed, and turns red on the spot. What a
   # check is for is written where the check lives; here is only what sharing a job adds:
   #
-  # - `scripts/static-checks` lists the ids below and fails the job when one has no verdict. A new
+  # - `scripts/verification/static-checks` lists the ids below and fails the job when one has no verdict. A new
   #   check is added in both places.
   # - A step that stands down needs a condition declared there too, or it counts as not run.
   # - `lockfile-drift` comes first and `gen-drift` last, because the former reads tracked files
@@ -46,7 +46,6 @@ jobs:
       report: static-report-${{ github.run_attempt }}
       status: ${{ job.status }}
       nudge: ${{ steps.deferred-checks.outputs.comment }}
-      nudge-title: ${{ steps.deferred-checks.outputs.title }}
       # Whether the diff can reach a heavy check. Named after the job it answers for, because
       # `scripts/ci-gate` lets a job that did not start pass only on a `false` under its own name.
       test: ${{ steps.heavy-scope.outputs.relevant }}
@@ -171,8 +170,8 @@ jobs:
 
             pnpm install --frozen-lockfile --ignore-scripts || {
               code=1
-              echo "--- pnpm-lock.yaml does not describe package.json ---"
-              echo "Run 'pnpm install' locally and commit the updated lockfile."
+              echo "--- pnpm install --frozen-lockfile --ignore-scripts failed ---"
+              echo "Read the pnpm error above. If it says pnpm-lock.yaml is not up to date, run 'pnpm install' locally and commit the updated lockfile."
             }
 
             git diff --exit-code -- pnpm-lock.yaml pnpm-workspace.yaml || {
@@ -261,7 +260,7 @@ jobs:
           # nags, raise it; if things land unchecked, lower it.
           ALERT_AT: "400"
         run: >-
-          pnpm exec tsx scripts/deferred-checks nudge
+          pnpm exec tsx scripts/verification/deferred-checks nudge
           "origin/${BASE_REF}" "${ALERT_AT}" "${LOGS}/deferred-checks.md"
           2>&1 | tee "${LOGS}/deferred-checks.log"
 
@@ -394,9 +393,9 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           STEPS: ${{ toJSON(steps) }}
-        run: pnpm exec tsx scripts/static-checks static
+        run: pnpm exec tsx scripts/verification/static-checks static
 
-      # `scripts/static-checks` cannot run without the dependencies, so this writes in its place.
+      # `scripts/verification/static-checks` cannot run without the dependencies, so this writes in its place.
       - name: Write the report when the preparation failed
         if: ${{ !cancelled() && steps.deps.outcome != 'success' }}
         shell: bash
@@ -528,11 +527,8 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           marker: "<!-- deferred-checks-nudge -->"
-          title: ${{ needs.static.outputs.nudge-title }}
+          title: "## 🔎 先送りにしている検査の案内"
           body-file: ${{ runner.temp }}/static-report/deferred-checks.md
-          # Every cell comes from the declaration in `scripts/deferred-checks/recommend.ts`, and the one
-          # computed value is a line count. Nothing here is taken from the text of the diff.
-          body-sanitized: "true"
 
       # The action above posts nothing for a missing body and stays green, and the artifact is handed
       # over when only one of the two was written. The verdict of `static` is not touched.
@@ -714,7 +710,7 @@ jobs:
           pnpm build
 
       # Whether the increments fail the pull request or are only reported is decided by
-      # `scripts/bundle-budget/budget.ts`, from `GITHUB_BASE_REF`.
+      # `scripts/verification/bundle-budget/budget.ts`, from `GITHUB_BASE_REF`.
       - name: Bundle budget
         id: bundle-budget
         if: ${{ !cancelled() && steps.base-checkout.outcome == 'success' }}
@@ -785,9 +781,9 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           STEPS: ${{ toJSON(steps) }}
-        run: pnpm exec tsx scripts/static-checks app-build
+        run: pnpm exec tsx scripts/verification/static-checks app-build
 
-      # `scripts/static-checks` cannot run without the dependencies, so this writes in its place.
+      # `scripts/verification/static-checks` cannot run without the dependencies, so this writes in its place.
       - name: Write the report when no check ran
         if: ${{ !cancelled() && steps.deps.outcome != 'success' }}
         shell: bash
@@ -1073,7 +1069,7 @@ jobs:
           status: ${{ needs.static.outputs.test == 'false' && 'success' || needs.test.outputs.status }}
           title: "${{ needs.static.outputs.test == 'false' && '## ⏭️ Test: SKIP (diff cannot reach a test)' || needs.test.outputs.title }}"
           body-file: ${{ runner.temp }}/heavy/test/test-comment.log
-          # `scripts/test-report` fences each unaltered value to its own content, which is the second way
+          # `scripts/verification/test-report` fences each unaltered value to its own content, which is the second way
           # the input's contract can be met.
           body-sanitized: "true"
           details-summary: "Vitest の失敗（全件）"
@@ -1115,7 +1111,7 @@ jobs:
           status: ${{ needs.static.outputs.e2e == 'false' && 'success' || needs.e2e.outputs.status }}
           title: "${{ needs.static.outputs.e2e == 'false' && '## ⏭️ E2E: SKIP (diff cannot reach a journey)' || needs.e2e.outputs.title }}"
           body-file: ${{ runner.temp }}/heavy/e2e/e2e.log
-          # Fenced by `scripts/test-report`, as in the test result above.
+          # Fenced by `scripts/verification/test-report`, as in the test result above.
           body-sanitized: "true"
           notes-file: ${{ runner.temp }}/heavy/e2e/e2e-notes.md
           details-summary: "E2E の失敗（全件）"

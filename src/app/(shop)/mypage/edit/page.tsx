@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -37,18 +36,18 @@ async function ProfileEditContent() {
  * @remarks
  * マイページとは独立したルートです（`docs/spec/route/shop/mypage/edit/page.screen.md`）。
  */
-export default function ProfileEditPage() {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>プロフィール編集</PageHeaderTitle>
-          <PageHeaderDescription>登録情報を変更できます。</PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<ProfileEditSkeleton />}>
-        <ProfileEditContent />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const ProfileEditPage = personalPage({
+  viewedAs: "person",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>プロフィール編集</PageHeaderTitle>
+        <PageHeaderDescription>登録情報を変更できます。</PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <ProfileEditSkeleton />,
+  content: ProfileEditContent,
+});
+
+export default ProfileEditPage;

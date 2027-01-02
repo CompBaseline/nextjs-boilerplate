@@ -22,7 +22,7 @@ loading / empty / error / success の表示状態を一貫して伝えます。
 
 状態判定・再試行・遷移・業務文言は feature が props として渡します。empty 専用コンポーネントを別に増やしません。
 
-領域や画面全体の状態を扱うコンポーネントです。局所的な処理中表示は `Spinner`、最終コンテンツの形状が分かる待機は `Skeleton` を使い、このコンポーネントをネストしません。`role="status"` / `alert` と `aria-live` を自身が持つため、状態を読み上げる責務はここに集約します。`loading` のアイコンは内部で `Spinner` を装飾として使っており、`prefers-reduced-motion` 時は回転を停止します。
+領域や画面全体の状態を扱うコンポーネントです。局所的な処理中表示は `Spinner`、最終コンテンツの形状が分かる待機は `Skeleton` を使い、このコンポーネントをネストしません。`role="status"` / `alert` を自身が持つため、状態を読み上げる責務はここに集約します。`loading` のアイコンは内部で `Spinner` を装飾として使っており、`prefers-reduced-motion` 時は回転を停止します。
 
 ## Storybook とテスト
 

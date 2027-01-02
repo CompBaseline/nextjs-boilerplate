@@ -2,6 +2,7 @@ import type { BrowserContext, Page, Request, Route } from "@playwright/test";
 
 import type { SessionRole } from "@/model/session";
 
+import { changeNotice, comeBack, VIEWER_CHANGED } from "../lib/test";
 import { expect, openAnother, RESET_RETRIES, test, visibleButton, visibleText } from "./test";
 
 const HELD_PREFIX = "held-submission:";
@@ -15,7 +16,6 @@ const EMAIL = "held@example.com";
 const DELIVERED = "前の送信は届いていました";
 const NAVIGATION_LIMIT_GONE =
   "答えを待つ間に画面が移った。React か Next.js の制限が無くなったので、離れた後に届く成立の扱いを見直す";
-const SENDING = /^送信中$/;
 const UNKNOWN = "結果を確認できませんでした";
 // 同じ場所の CSS まで止めると、待機表示が中身へ替わらず、押すボタンが出ない。
 const CLIENT_SCRIPTS = "**/_next/static/chunks/**/*.js*";
@@ -270,14 +270,18 @@ for (const { situation, isReplaced } of [
       await page.goto(MESSAGE_SCREEN.path);
       expect(await answered).toContain(BODY);
       await expect(visibleText(page, /前の送信を確かめています/)).toBeVisible();
-      if (isReplaced) await signInAs("user", `${subject}-other`);
+      if (isReplaced) {
+        await signInAs("user", `${subject}-other`);
+        await comeBack(page);
+        await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
+      }
     } finally {
       release();
     }
     await delivered;
 
     if (isReplaced) {
-      await expect(visibleText(page, /前の送信を確かめられませんでした/)).toBeVisible();
+      await expect(messageField(page)).toHaveCount(0);
       expect(await appearedAfterSettling(page)).toEqual([]);
     } else {
       await MESSAGE_SCREEN.seesRestored(page);
@@ -448,33 +452,39 @@ heldTest(
   },
 );
 
-heldTest(
-  "答えを待つ間に別の人に替わると、後から届いた成立を伝えず、控えは残る",
-  async ({ backend, context, held, signInAs, subject }) => {
-    await watchAppearance(context, [DELIVERED]);
-    const page = await held.open(MESSAGE_SCREEN);
-    const answer = await holdAnswer(page);
+for (const screen of [MESSAGE_SCREEN, REPLY_SCREEN]) {
+  heldTest(
+    `${screen.noun}: 答えを待つ間に別の人に替わると、後から届いた成立を伝えず、控えは残る`,
+    async ({ backend, context, held, signInAs, subject }) => {
+      await watchAppearance(context, [DELIVERED]);
+      const page = await held.open(screen);
+      const answer = await holdAnswer(page, screen);
+      const sending = page.getByText(BODY).and(page.locator(":not(textarea)"));
 
-    try {
-      await MESSAGE_SCREEN.fill(page);
-      await MESSAGE_SCREEN.send(page);
-      expect(await answer.arrived).toBe(200);
-      await signInAs("user", `${subject}-other`);
-      await expect(visibleText(page, SENDING).first()).toBeVisible();
-    } finally {
-      answer.release();
-    }
-    await answer.delivered();
+      try {
+        await screen.fill(page);
+        await screen.send(page);
+        expect(await answer.arrived).toBe(200);
+        await expect(sending).toBeVisible();
+        await signInAs(screen === REPLY_SCREEN ? "admin" : "user", `${subject}-other`);
+        await comeBack(page);
+        await expect(changeNotice(page, VIEWER_CHANGED)).toBeVisible();
+        await expect(sending).toHaveCount(0);
+      } finally {
+        answer.release();
+      }
+      await answer.delivered();
 
-    await expect(visibleText(page, SENDING)).toHaveCount(0);
-    await MESSAGE_SCREEN.seesCompleted(page);
-    expect(await appearedAfterSettling(page)).toEqual([]);
-    expect(Object.keys(await heldItems(page))).toHaveLength(1);
-    const { sent, completed } = await backend.report();
-    expect(sent).toHaveLength(1);
-    expect(completed).toHaveLength(1);
-  },
-);
+      expect(await appearedAfterSettling(page)).toEqual([]);
+      await expect(sending).toHaveCount(0);
+      await expect(page.locator("main textarea")).toHaveCount(0);
+      expect(Object.keys(await heldItems(page))).toHaveLength(1);
+      const { sent, completed } = await backend.report();
+      expect(sent).toHaveLength(1);
+      expect(completed).toHaveLength(1);
+    },
+  );
+}
 
 heldTest(
   "送り直しが、同じキーの別の内容として断られても、結果は分からないままにし、控えとキーを残す",
@@ -641,10 +651,10 @@ function watchLoading(page: Page, path: string): ReadonlySet<Request> {
 }
 
 /** 次の送信を受け手まで届け、答えだけを `release` まで止める。 */
-async function holdAnswer(page: Page) {
+async function holdAnswer(page: Page, screen: Pick<HeldScreen, "path"> = MESSAGE_SCREEN) {
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
   const { promise: arrived, resolve: tellAnswer } = Promise.withResolvers<number>();
-  const delivered = await interceptAction(page, MESSAGE_SCREEN, async (route) => {
+  const delivered = await interceptAction(page, screen, async (route) => {
     const fetched = route.fetch({ maxRetries: RESET_RETRIES });
     tellAnswer(fetched.then((answer) => answer.status()));
     const response = await fetched;

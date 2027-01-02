@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
+import { usePersonalFocus } from "@/components/personal-layer";
 import type { PurchaseDispatchGroup } from "@/model/purchase/purchase";
 import { type ShipmentAction, type ShipmentState, unshippedCounts } from "../../form-state";
 import { DepartedGroupCard, type DepartedGroupCardProps } from "../departed-group/departed-group";
@@ -93,6 +94,7 @@ function ListedGroup({
   shipAction: ShipmentAction;
 }) {
   const { generationOf, record } = useShipmentResults();
+  const { readFocused } = usePersonalFocus();
   const container = useRef<HTMLDivElement>(null);
   const { userId } = group;
   const generation = generationOf(userId);
@@ -111,7 +113,7 @@ function ListedGroup({
     const element = container.current;
 
     return () => {
-      if (element === null || !element.contains(document.activeElement)) return;
+      if (element === null || !element.contains(readFocused())) return;
 
       noteLostFocus(userId);
       // 画面が隠れただけなら、要素は文書に残る。
@@ -119,7 +121,7 @@ function ListedGroup({
         if (element.isConnected) noteLostFocus(null);
       });
     };
-  }, [noteLostFocus, userId]);
+  }, [noteLostFocus, readFocused, userId]);
 
   return (
     <div className="contents" ref={container}>
@@ -140,10 +142,13 @@ function DepartedGroup({
   userId,
 }: Omit<DepartedGroupCardProps, "noticeRef"> & { claimLostFocus: (userId: string) => boolean }) {
   const notice = useRef<HTMLElement>(null);
+  const { runWhenShown } = usePersonalFocus();
 
   useLayoutEffect(() => {
-    if (claimLostFocus(userId)) notice.current?.focus();
-  }, [claimLostFocus, userId]);
+    runWhenShown(() => {
+      if (claimLostFocus(userId)) notice.current?.focus();
+    });
+  }, [claimLostFocus, runWhenShown, userId]);
 
   return <DepartedGroupCard counts={counts} noticeRef={notice} result={result} userId={userId} />;
 }

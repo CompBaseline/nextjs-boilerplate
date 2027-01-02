@@ -7,7 +7,10 @@ import {
   isReportableConsoleError,
   isServerError,
   isTransportFailure,
+  isViewerCheckRefusedOnLeaving,
 } from "./browser-errors";
+
+const ORIGIN = "http://app.example:3000";
 
 describe("isTransportFailure", () => {
   // ----- 正常系 -----
@@ -45,7 +48,6 @@ describe("isTransportFailure", () => {
 });
 
 describe("isCancelledNavigation", () => {
-  const ORIGIN = "http://app.example:3000";
   /**
    * WebKit が例外にする文を作る。
    *
@@ -77,6 +79,32 @@ describe("isCancelledNavigation", () => {
 
   it("ほかの例外は打ち切りと見ない", () => {
     expect(isCancelledNavigation("TypeError: undefined is not a function", ORIGIN)).toBe(false);
+  });
+});
+
+describe("isViewerCheckRefusedOnLeaving", () => {
+  const CHECK = `${ORIGIN}/api/submissions/who`;
+  const CALLED_AT = `\n    at A (${ORIGIN}/chunk.js:1:1)`;
+  const refused = (url: string) => `Fetch API cannot load ${url} due to access control checks.`;
+
+  // ----- 正常系 -----
+  it("移り始めた後に拒まれた、見ている人を確かめる照会と見る", () => {
+    expect(isViewerCheckRefusedOnLeaving(`${refused(CHECK)}${CALLED_AT}`, ORIGIN)).toBe(true);
+  });
+
+  // ----- 異常系 -----
+  it.each([
+    { title: "ほかのパス", detail: `${refused(`${ORIGIN}/api/items`)}${CALLED_AT}` },
+    { title: "同じパスで始まる、ほかのパス", detail: `${refused(`${CHECK}/other`)}${CALLED_AT}` },
+    { title: "問い合わせ文字列の付いた送り先", detail: `${refused(`${CHECK}?a=1`)}${CALLED_AT}` },
+    {
+      title: "別の origin",
+      detail: `${refused("http://other.example/api/submissions/who")}${CALLED_AT}`,
+    },
+    { title: "呼び出し位置の無い物", detail: refused(CHECK) },
+    { title: "別の文", detail: `TypeError: Load failed ${CHECK}${CALLED_AT}` },
+  ])("$title は、今までどおり異常と見る", ({ detail }) => {
+    expect(isViewerCheckRefusedOnLeaving(detail, ORIGIN)).toBe(false);
   });
 });
 

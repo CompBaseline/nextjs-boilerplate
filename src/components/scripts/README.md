@@ -29,7 +29,7 @@ The shadcn CLI installs the npm dependencies of the component being copied in wi
 has a workspace, so pnpm refuses to add to the root, and the copy-in stops **with not a single file written**.
 Dependency installation runs before files are written, so it stops for every component regardless of its kind.
 
-The CLI has no way to suppress this, so `npm_config_ignore_workspace_root_check` is set only while `add:ui` runs,
+The CLI has no way to suppress this, so `pnpm_config_ignore_workspace_root_check` is set only while `add:ui` runs,
 to allow it. It is not placed in `.npmrc` because written there, **every `pnpm add` would silently let an accidental
 addition to the root through**. The permission is confined to one run of `pnpm add:ui` and has no effect on a `pnpm add` typed by hand.
 

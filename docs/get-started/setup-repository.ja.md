@@ -69,14 +69,22 @@ make setup-repo
 マージ結果を GitHub が必須チェックにかけるため、PR ブランチを個別に更新する手間を減らせる。
 [GitHub の利用条件と設定手順](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)を参照する。
 
-1. すべての必須チェックが `merge_group` で実行され、結果を報告するようにする。VRT と E2E がキューのマージ結果を比較し、
-   `baseline-approval` が画像の承認を引き続き確認することを確かめる。
-2. 対象ブランチで Merge Queue を有効にし、キューに入れた PR にすべての必須チェックが報告されることを確かめる。
-   確認できたブランチから、PR ブランチを最新にする必須条件を Merge Queue に置き換える。
-3. `sync-before-merge` を使うブランチがすべてキューに切り替わったら、
+1. 対象の base に [Merge Queue CI](../../.github/workflows/merge-queue.yaml) がマージされるまで待つ。
+   **Settings → Rules → Rulesets** で、ブランチ名を個別に指定してルールセットを作る。現在の保護設定と必須チェック名を引き継ぎ、
+   **Require merge queue** を有効にして **Merge** を選び、キュー内の全項目にチェック合格を求める。
+2. 新しいルールセットで **Require branches to be up to date before merging** をオフにする。有効化して対象ブランチへの適用を確認してから、
+   既存のルールセットでそのブランチを除外する。他のブランチには既存のパターンを引き続き適用する。
+3. 基準画像を変更する確認用 PR をキューに入れる。VRT と E2E がキューのマージ結果を使い、`baseline-approval` がその画像の承認を、
+   `label-gate` が PR で要求された計測を確認することを確かめる。切り戻すときは、既存ルールセットの除外を解除してからキューのルールセットを無効にする。
+4. `sync-before-merge` を使うブランチがすべてキューに切り替わったら、
    [ワークフロー README の手順](../../.github/workflows/README.ja.md#マージ前に-pr-へ-base-を取り込む)で代替処理を撤去する。
 
-GitHub Merge Queue が使えない場合は、最新の base を求める必須チェックの設定を維持し、必要な PR に `sync-before-merge` を使う。
+上流の[リリースキュー用ルールセット](../../.github/settings/merge-queue/release-merge-queue.json)はインポート直後は無効。`~DEFAULT_BRANCH` を使い、キューを現在のリリースに追従させる。有効にする前に GitHub 上の release ルールセットと保護設定を照合する。キューの適用を確認したら、既存の release ルールセットからデフォルトブランチを除外し、旧リリースへのチェックが残っていることを確認する。除外にブランチ名の指定が必要な場合は、デフォルトブランチを切り替えるたびに更新する。`make setup-repo` の適用対象は `.github/settings/rulesets/` 内のファイル。 <!-- boilerplate-only:line -->
+
+**GitHub Merge Queue を使わない場合**は、`ci-gate`・`baseline-approval`・`label-gate` の結果を `pull_request` で報告する。
+既にキュー用に変更した CI を引き継いだ場合は、`merge_group` 専用になった必須ジョブを PR 側に戻し、ルールセットがその報告名を要求することを確認する。
+**Require branches to be up to date before merging** は有効にする。`sync-before-merge` で自動取り込みを行い、
+PR ベースの[競合解消と撮り直し](../../docs/design/vrt.ja.md)を残す。
 
 ### Graphify のセマンティック抽出を設定する（任意）
 

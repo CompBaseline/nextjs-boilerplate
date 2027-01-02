@@ -28,6 +28,7 @@ import {
   type HeldSendSignals,
   type HeldView,
 } from "./held-desk";
+import { usePersonalVisibility, useViewerRecheck } from "./personal-content";
 
 type Outside = {
   readonly ports: HeldPorts;
@@ -134,6 +135,8 @@ export type HeldSubmission<T, TField extends string> = {
  * @remarks
  * 画面を離れて戻ると、本人にだけ前の内容を戻します。戻しただけでは送りません。
  *
+ * ログインの理由で断られたら、囲んでいる区画に、いまの人を確かめさせます。
+ *
  * 欄を持つ form には `formProps` を渡し、`fill` が替わったら欄へ入れてください。成立した後に画面を移すなら、
  * `send` の `onCompleted` で行います。Server Action が `redirect` すると、控えが結果の分からないまま残ります。
  *
@@ -153,6 +156,8 @@ export function useHeldSubmission<T, TField extends string = string>({
   deliver,
 }: HeldSubmissionOptions<T, TField>): HeldSubmission<T, TField> {
   const { ports, pair, subscribeSwept } = useOutside();
+  const { isShown, readIsShown } = usePersonalVisibility();
+  const recheckViewer = useViewerRecheck();
   const [view, setView] = useState<HeldView<T, TField>>(blankView);
   /** 送る相手が替わったら入れる、空の中身。null に戻すと、前の相手へ打った文が、新しい相手の欄に出る。 */
   const [emptied, setEmptied] = useState<HeldFill | null>(null);
@@ -163,10 +168,22 @@ export function useHeldSubmission<T, TField extends string = string>({
         heldKey,
         conflict,
         ports,
+        isShown: readIsShown,
         keepsCompleted,
+        recheckViewer,
         onChange: setView,
       }),
-    [operation, target, person, heldKey, conflict, ports, keepsCompleted],
+    [
+      operation,
+      target,
+      person,
+      heldKey,
+      conflict,
+      ports,
+      readIsShown,
+      keepsCompleted,
+      recheckViewer,
+    ],
   );
 
   const [acceptedRevision, setAcceptedRevision] = useOptimistic<number | null>(null);
@@ -183,7 +200,6 @@ export function useHeldSubmission<T, TField extends string = string>({
     const leavePage = () => flushSync(desk.leave);
     /** 画面が見えたことを伝える。 */
     const appear = () => void desk.appear();
-    appear();
     window.addEventListener("pagehide", leavePage);
     window.addEventListener("pageshow", appear);
 
@@ -194,15 +210,29 @@ export function useHeldSubmission<T, TField extends string = string>({
     };
   }, [desk]);
 
+  const { form, keepFocus, keepCurrentFocus } = useFocusKeeping(isShown);
+
+  useLayoutEffect(() => {
+    if (isShown) {
+      void desk.appear();
+      return;
+    }
+
+    keepCurrentFocus();
+    desk.conceal();
+  }, [desk, isShown, keepCurrentFocus]);
+
   useEffect(() => {
-    if (pair !== null) void desk.changePair();
-  }, [desk, pair]);
+    if (pair === null) return;
+
+    keepCurrentFocus();
+    void desk.changePair();
+  }, [desk, keepCurrentFocus, pair]);
 
   useEffect(() => subscribeSwept((key) => void desk.sweep(key)), [desk, subscribeSwept]);
 
   const { phase, revision, outcomeOpen, state, earlierCompletions } = view;
   const fill = view.fill ?? emptied;
-  const { form, keepFocus } = useFocusKeeping();
   const restoring = useStoppedRestoring(
     phase === "sending" || phase === "restored" || (fill !== null && fill.content !== null),
   );
@@ -284,21 +314,29 @@ function useOutside(): Outside {
 }
 
 /**
- * 押したボタンが消えて focus がどこにも無くなったら、form へ移す。
+ * 押したボタンか focus のあった要素が消えて、focus がどこにも無くなったら、form へ移す。
  *
  * @remarks
- * ほかの所へ移った利用者からは奪いません。
+ * ほかの所へ移った利用者からは奪いません。中身が見えない間は移さず、見えたときに移します。
  *
- * @returns form に渡す ref と、ボタンが押された時に呼ぶ関数
+ * 覚えた要素は、次の描画で消えたかを見て忘れます。覚えてから消す処理を呼ぶ effect は、この hook より
+ * 後に置きます。
+ *
+ * @param isShown - 中身が見えているか
+ * @returns form に渡す ref と、ボタンが押された時に呼ぶ関数、いま focus のある要素を覚える関数
  */
-function useFocusKeeping() {
+function useFocusKeeping(isShown: boolean) {
   const form = useRef<HTMLFormElement>(null);
-  const pressed = useRef<Element | null>(null);
+  const watched = useRef<Element | null>(null);
+  const isLost = useRef(false);
 
   useLayoutEffect(() => {
-    const isGone = pressed.current?.isConnected === false;
-    pressed.current = null;
-    if (isGone && document.activeElement === document.body) {
+    if (watched.current?.isConnected === false) isLost.current = true;
+    watched.current = null;
+    if (!isLost.current || !isShown) return;
+
+    isLost.current = false;
+    if (document.activeElement === document.body) {
       form.current?.focus({ preventScroll: true });
     }
   });
@@ -306,7 +344,10 @@ function useFocusKeeping() {
   return {
     form,
     keepFocus: useCallback(({ currentTarget }: HeldPress) => {
-      pressed.current = currentTarget;
+      watched.current = currentTarget;
+    }, []),
+    keepCurrentFocus: useCallback(() => {
+      if (document.activeElement !== document.body) watched.current = document.activeElement;
     }, []),
   };
 }

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import {
   PageHeader,
   PageHeaderDescription,
@@ -37,20 +36,20 @@ async function AdminProductEditContent({ params }: { params: Promise<{ id: strin
 }
 
 /** 商品を編集する画面。 */
-export default function AdminProductEditPage({ params }: { params: Promise<{ id: string }> }) {
-  return (
-    <ContentContainer className="py-8">
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>商品の編集</PageHeaderTitle>
-          <PageHeaderDescription>
-            観点を選んで直します。更新すると一覧へ戻ります。
-          </PageHeaderDescription>
-        </div>
-      </PageHeader>
-      <Suspense fallback={<AdminProductEditSkeleton />}>
-        <AdminProductEditContent params={params} />
-      </Suspense>
-    </ContentContainer>
-  );
-}
+const AdminProductEditPage = personalPage({
+  viewedAs: "admin",
+  heading: (
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>商品の編集</PageHeaderTitle>
+        <PageHeaderDescription>
+          観点を選んで直します。更新すると一覧へ戻ります。
+        </PageHeaderDescription>
+      </div>
+    </PageHeader>
+  ),
+  fallback: <AdminProductEditSkeleton />,
+  content: AdminProductEditContent,
+});
+
+export default AdminProductEditPage;

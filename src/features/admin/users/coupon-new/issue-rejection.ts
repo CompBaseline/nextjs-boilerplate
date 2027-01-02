@@ -1,6 +1,11 @@
 import { ErrorKind } from "@/errors/error-kind";
 import { errorMetaFrom } from "@/errors/error-meta";
-import { type FieldErrors, failedActionState } from "@/model/action-state";
+import {
+  type ActionState,
+  carryViewerRefusal,
+  type FieldErrors,
+  failedActionState,
+} from "@/model/action-state";
 import type { CouponScopeTarget } from "@/model/coupon/coupon";
 
 import {
@@ -17,7 +22,7 @@ import {
 export type RecipientReread =
   | { readonly kind: "found"; readonly deletedAt: string | null }
   | { readonly kind: "absent" }
-  | { readonly kind: "unreadable" };
+  | { readonly kind: "unreadable"; readonly failure: ActionState<never> };
 
 /**
  * 接続先が名指しした名前が、この画面自身の欄かを返す。
@@ -90,7 +95,7 @@ function scopeTargetLostState(
  * @remarks
  * 契約はどちらにも同じ 404 を返すため、応答だけでは区別できません。全商品の範囲は対象を
  * 持たないので宛先と確定し、それ以外は宛先を引き直して判定します。引き直せなければ、どちら
- * とも言いません。
+ * とも言いません。引き直しがログインの理由で断られたら、その印を残します。
  *
  * @param scope - 送った範囲
  * @param reread - 宛先の利用者を引き直す。全商品の範囲では呼ばない
@@ -112,9 +117,9 @@ export async function notFoundStateOf(
     case "absent":
       return recipientLostState();
     case "unreadable":
-      return failedActionState({
-        formError: ISSUE_TARGET_UNKNOWN_MESSAGE,
-        kind: ErrorKind.NOT_FOUND,
-      });
+      return carryViewerRefusal(
+        recipient.failure,
+        failedActionState({ formError: ISSUE_TARGET_UNKNOWN_MESSAGE, kind: ErrorKind.NOT_FOUND }),
+      );
   }
 }

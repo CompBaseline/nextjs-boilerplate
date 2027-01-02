@@ -88,6 +88,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
             api.cycode.com
             semgrep.dev
             api.nuget.org
@@ -207,6 +208,11 @@ jobs:
         with:
           tools: core:node aqua:pnpm/pnpm aqua:Bearer/bearer aqua:opengrep/opengrep
           github-token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          # The registry built into the pinned mise still names the Linux x64 asset of
+          # opengrep 1.x, which 2.x no longer ships. Remove this together with the file it
+          # points at once setup-mise pins 2026.12.15 or later.
+          MISE_AQUA_REGISTRIES: file://${{ github.workspace }}/.github/aqua-registry/opengrep.yaml
 
       - name: Install dependencies
         id: install
@@ -353,6 +359,7 @@ jobs:
             mise-versions.jdx.dev
             nodejs.org
             registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
 
       # `./.github/actions/**` runs from this tree, and the token here can write. A pull request
       # therefore gets the action of its base.

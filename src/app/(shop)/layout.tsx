@@ -12,6 +12,7 @@ import { SiteFooter } from "@/features/site-info/ui/site-footer/site-footer";
 
 import { GLOBAL_NAV_ITEMS } from "../global-nav";
 import { SITE_NAME } from "../site";
+import { ViewerChangeNotice } from "../viewer-watch";
 import { AdminNavEntry } from "./admin-nav-entry";
 
 /**
@@ -27,7 +28,7 @@ import { AdminNavEntry } from "./admin-nav-entry";
  * **この器自身は何も取得しません。** cookie を読むカートと session は `Suspense` の内側へ置きます
  * （`docs/spec/route/shop/layout.function.md#supplying-the-cart`）。
  *
- * 取り消しの記憶は**カートの器より外**へ置き、この器を離れると失われます
+ * 取り消しの記憶は**カートの器より外**へ置き、この器を離れた後に残ることは当てにしません
  * （同 `#remembering-undo`）。カートを空にする確認も同じく外に置き、入口や中身が消えても残します。
  */
 export default function ShopLayout({ children }: { children: ReactNode }) {
@@ -59,6 +60,7 @@ export default function ShopLayout({ children }: { children: ReactNode }) {
           }
           footer={<SiteFooter />}
         >
+          <ViewerChangeNotice ignoresLapse />
           {children}
         </AppShell>
         <Suspense fallback={null}>

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "../lib/test";
-import { loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
+import { breakpointWidth, loadBreakpoints, VIEWPORT_HEIGHT } from "../lib/viewports";
 
 /**
  * 被せた面を開いたときの焦点の行き先。
@@ -59,7 +59,7 @@ async function expectsFocusEntersAndReturns(
 test.describe("ドロワー", () => {
   // 被せる姿の入口が出る幅。脇に常設できる幅では、そもそもこの面が無い。
   test.use({
-    viewport: { width: (loadBreakpoints().get("md") as number) - 1, height: VIEWPORT_HEIGHT },
+    viewport: { width: breakpointWidth(loadBreakpoints(), "md") - 1, height: VIEWPORT_HEIGHT },
   });
 
   test("開くと焦点が面へ入り、閉じると導線へ戻る", async ({ page }) => {
@@ -108,6 +108,47 @@ test.describe("モーダル", () => {
     const surface = page.getByRole("dialog");
 
     await page.getByRole("button", { name: "期間を指定" }).click();
+    await expect(surface).toBeVisible();
+
+    for (let step = 0; step < TAB_COUNT; step += 1) {
+      await page.keyboard.press("Tab");
+
+      expect(await focusIsInside(surface)).toBe(true);
+    }
+  });
+});
+
+test.describe("ドロワーの上に開いた確認", () => {
+  test.use({
+    viewport: { width: breakpointWidth(loadBreakpoints(), "md") - 1, height: VIEWPORT_HEIGHT },
+  });
+
+  const cart = (page: Page) => page.getByRole("dialog", { name: "カート" });
+
+  test.beforeEach(async ({ page, signIn }) => {
+    await signIn();
+    await page.goto("/mypage");
+    await page
+      .getByRole("button", { name: /^カート .+を開く$/ })
+      .filter({ visible: true })
+      .click();
+    await expect(cart(page)).toBeVisible();
+  });
+
+  test("開くと焦点が確認へ入り、Escape で確認だけが閉じて導線へ戻る", async ({ page }) => {
+    await expectsFocusEntersAndReturns(
+      page,
+      cart(page).getByRole("button", { name: "カートを空にする" }),
+      page.getByRole("alertdialog"),
+    );
+
+    await expect(cart(page)).toBeVisible();
+  });
+
+  test("開いている間、Tab がドロワーへ抜けない", async ({ page }) => {
+    const surface = page.getByRole("alertdialog");
+
+    await cart(page).getByRole("button", { name: "カートを空にする" }).click();
     await expect(surface).toBeVisible();
 
     for (let step = 0; step < TAB_COUNT; step += 1) {

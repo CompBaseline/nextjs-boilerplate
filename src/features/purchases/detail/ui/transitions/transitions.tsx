@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 
 import { FormFeedback } from "@/components/app-starter/form-feedback/form-feedback";
+import { useRefusedResultRecheck } from "@/components/personal-content";
 import { idleActionState } from "@/model/action-state";
 import type { Purchase } from "@/model/purchase/purchase";
 
@@ -53,6 +54,8 @@ export function PurchaseTransitions({ purchase }: PurchaseTransitionsProps) {
     PurchaseTransitionState,
     FormData
   >(cancelPurchaseAction, idleActionState());
+  useRefusedResultRecheck(payState);
+  useRefusedResultRecheck(cancelState);
 
   const submissions: Readonly<
     Record<

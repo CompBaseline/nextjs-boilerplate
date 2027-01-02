@@ -23,7 +23,7 @@ CI / CD のワークフロー定義。設計判断の出所は [ADR 0072](../../
 
 ### マージ前に PR へ base を取り込む
 
-このリポジトリの作業ブランチから開いたドラフトでない PR に `sync-before-merge` を付ける。Baseline Conflict は、保護された
+ベースに GitHub のマージキュールールがない場合は、このリポジトリの作業ブランチから開いたドラフトでない PR に `sync-before-merge` を付ける。Baseline Conflict は、保護された
 base が更新されたときと、既定ブランチで10分おきに待機中の PR を確認する。更新されていない他の保護ブランチでは手動で実行できる。
 更新可能な PR を番号順に base ごとに1件ずつ処理し、既に最新の base を含む待機 PR があれば、その PR が閉じるかラベルが外れるまで
 次の更新を待つ。待機から外すにはラベルを外す。`baseline/images` 以外にも競合があれば、手元で解消して PR を更新すると再判定する。
@@ -31,6 +31,14 @@ base が更新されたときと、既定ブランチで10分おきに待機中�
 競合のない取り込みは GitHub のブランチ更新 API が行う。画像ポインターだけの競合には[基準画像の競合解消と撮り直し](../../docs/design/vrt.ja.md)を使う。
 必須チェックと人の承認は引き続き適用され、自動更新でもブランチ保護の設定に従って以前の承認が失効する。条件を満たした PR の
 マージまで自動化したい場合は、GitHub の Auto-merge を別途設定できる。
+
+ベースに有効な `merge_queue` ルールがある場合、通常のブランチ更新は GitHub が担う。保護されたベースへの push や手動実行では、
+`baseline/images` だけの競合を引き続き解消する。撮り直しには対象 PR の CI 比較結果を使い、公開前に PR とベースが撮影時と同じかを確かめる。
+どちらかが変わった場合は、新しい比較結果から撮り直す。
+
+[Merge Queue CI](merge-queue.yaml) はキューのコミットで型検査、lint、ビルド、テスト、VRT、E2E を実行する。
+マージコミットの親から対象 PR を特定し、それぞれの head でラベルにより要求された計測を確認する。
+基準画像の参照が変わった場合は、キューが選んだ画像セットへの承認を確認する。キューに入れる前の PR ワークフローも引き続き実行する。
 
 `sync-before-merge` を使うブランチがすべて GitHub Merge Queue に切り替わったら、代替処理を撤去する。GitHub 上と
 `../settings/labels.json` からラベルを削除し、`baseline-conflict.yaml` の定期実行と待機確認、候補の選定、`update-branch` API 呼び出し、
@@ -91,13 +99,13 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 | CI | `ci.yaml` | `static` / `report` / `app-build` / `app-report` / `heavy-report` / `ci-gate` と、呼び出す検査ごとの job | `static` は軽い検査を 1 つの job の step として走らせる。準備が済んだ後は、1 つの検査が落ちても後の検査は止まらず、結論は検査ごとに出る。`app-build` は app を 1 回だけ build し、その成果物で描画モード、base と比べた容量、起動を検査する。結論は step ごとに出る。`report` と `app-report` は、投稿する結果か、前の赤いコメントの片付けがあるときだけ起動し、base を checkout する。**重い検査は `static` が通ってから起動する。** `test.yaml`、`vrt.yaml`、`e2e.yaml`、`dast.yaml` など、`workflow_call` で起動するファイルを呼ぶ。`static` が「変更が届かない」と答えたものは呼ばない。結果は `heavy-report` が投稿する。secret を受け取るファイルには投稿させないためである。`ci-gate` は、上の job のうち投稿だけをするものを除いた検査と、同じ PR で走ったほかの workflow の結果をまとめる。見ないものは [`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md) にある |
 | Label Gate | `label-gate.yaml` | `label-gate` | `run-a11y` と `run-lighthouse` で頼んだ計測が落ちたのを、見落とさないようにする。計測を待ち、落ちたものがあれば赤になる。書き込みのできる人が計測を避けることは防がない。`ci-gate` が答えた後にラベルが付くことがあるので、push とラベルのたびに始まる。非公開のリポジトリでは、始まるたびに 1 分以上の課金になる（[`scripts/ci-gate`](../../scripts/ci-gate/README.ja.md)） |
 | Test | `test.yaml` | `test` | アプリ本体（`src` / `docs-viewer` / `tokens` / `mocks`）の Vitest をカバレッジ 100% のハードゲートで実行し、octocov が coverage・差分・実行時間を PR へ報告する |
-| Scripts Check | `scripts-check.yaml` | `scripts-check` | 補助スクリプト（`scripts/**`）の Vitest をカバレッジ 100% で実行し、export と describe の 1:1 対応ゲートをリポジトリ全体へ掛ける |
+| Scripts Check | `scripts-check.yaml` | `scripts-check` | 補助スクリプト（`scripts/**`）の Vitest をカバレッジ 100% で実行し、export と describe の 1:1 対応ゲートをリポジトリ全体へ掛ける 手動実行では `scripts/` 配下のディレクトリまたはテストファイルを1つ指定でき、全体のカバレッジ閾値は適用しない。両方を空にすると全件実行する |
 | Storybook Build | `storybook-build.yaml` | `storybook-build` | `build-storybook` が通ることを検査する。Vitest は story を直接 import するので addon やビルダーの解決までは見ず、`vrt` の build は「比較の前段」なので失敗が別の意味に読める。配信（`deploy-docs`）とは分けている |
 | Purge Verify | `purge-verify.yaml` | `purge-verify` | 使い捨てチェックアウトで 該当する事前セットアップを実行し、続けて同梱サンプルを破棄し、破棄後のツリーで整形・検査・build・test が通ることと、過不足・残留参照が無いことを検査する <!-- sample:line --> |
 | Strip Verify | `strip-verify.yaml` | `strip-verify` | 使い捨てチェックアウトで boilerplate 限定の記述を剥がし、剥がした後のツリーで整形・検査・build・test が通ることと、マーカーが 1 件も残っていないことを検査する。**剥がしの対象に自分自身を含む**（[`../../scripts/setup/remove-boilerplate-only/manifest.ts`](../../scripts/setup/remove-boilerplate-only/manifest.ts) の `SELF_DESTRUCT_PATHS`）。剥がしは任意ではないので、作った側には検証する相手が残らない。**起動するのは昇格 PR（base が `develop` / `staging` / `production`）と `workflow_dispatch` だけ**で、ほかの PR では起動しない <!-- boilerplate-only:line --> |
 | Accessibility | `a11y.yaml` | `a11y` / `a11y-comment` | 全 story に axe を掛ける。撮影と同じ digest 固定コンテナーに相乗りするので追加のランナーを入れない（[0050](../../docs/adr/0050-test-verification-methods.ja.md) の、story 全数を visual regression の実行に相乗りして検査する決定）。**実ブラウザーなので色コントラストまで届く** — component テストの `vitest-axe` は jsdom で走るため contrast を無効化している。検査するのは撮影と同じ 1 テーマだけで、片テーマでだけ出る違反は届かない（[`vrt/README.md`](../../vrt/README.ja.md)）。VRT と job を分けるのは、a11y の失敗が撮り直しの対象に入ると、撮り直しても直らないままベースライン画像だけが承認済みになるため。省く判定は 3 層ある — **普通の PR ではそもそも回さず**（上記「先送りにする検査」）、回す事由があっても差分が story に届かなければ降り、届いても絵を決める入力が前に通った時点と同じなら axe を省く（[`vrt/README.md`](../../vrt/README.ja.md)）。PR 以外で落ちたときはブランチごとに issue を立てる |
-| After Merge | `after-merge.yaml` | `decide` と、呼び出す検査ごとの job | 保護ブランチへの push で、E2E と story の比較をもう一度走らせるかを決め、要る方を呼び出す。省くのは、PR が同じ木を比べて通したと確かめられた検査だけで、確かめられなければ走らせる（[`scripts/after-merge/README.md`](../../scripts/after-merge/README.ja.md)） |
-| E2E | `e2e.yaml` | `e2e` | build したアプリを実際のブラウザーで動かす。主要ジャーニー・ブラウザーが報告する異常（hydration の不一致 / レンダリング中の例外 / 通信の失敗 / CSP 違反）・バンドごとの出し分けを 3 つのレンダリングエンジンで回し、画面単位の見た目をベースライン画像と比べる（[`e2e/README.md`](../../e2e/README.ja.md)）。**見ているのは 3 つのレンダリングエンジンだけで、ブラウザーの銘柄もバージョンも見ていない** —— モダンブラウザー（[0053](../../docs/adr/0053-browser-support.ja.md)）が実装として畳まれる先が Chromium / Firefox / WebKit であり、バージョンは digest 固定したイメージが決める。アプリはランナーで起動し、コンテナーで動かすのはブラウザーだけ（`node_modules` は入れた OS と CPU 向けに解決されるため）。巡回のあとに、配信を止めた起動（`make e2e-maintenance`）とインデックスさせる設定の build（`make e2e-metadata`。公開面 —— `robots.txt` / `sitemap.xml` / canonical / OG 画像 —— の成立を見る）を別々に回す。結果は `heavy-report` が投稿する。理由は VRT と同じ。**対象に影響する PR で自動実行する。**文書やエージェント設定だけの差分では起動しない。merge の後は `After Merge` が呼び出し、毎日 1 回も走る |
+| After Merge | `after-merge.yaml` | `decide` と、呼び出す検査ごとの job | 保護ブランチへの push で、E2E と story の比較をもう一度走らせるかを決め、要る方を呼び出す。省くのは、PR が同じ木を比べて通したと確かめられた検査だけで、確かめられなければ走らせる（[`scripts/delivery/after-merge/README.md`](../../scripts/delivery/after-merge/README.ja.md)） |
+| E2E | `e2e.yaml` / `e2e-suite.yaml` | `e2e` | 3つの検査を別々のランナーで並列実行する。`journey` は Chromium・Firefox・WebKit でユーザー操作とブラウザーのエラーを確認し、停止モードとインデックス対象のメタデータを別の起動で検証する。`visual-a11y` は全バンドの画面画像とアクセシビリティを確認する。`submissions` は状態を保持するテスト用バックエンドを使い、応答が失われた場合や同時送信時の結果を確かめる。ブラウザーは固定した Playwright コンテナーで動かす。`e2e` が結果を集約し、`heavy-report` が PR に投稿する。対象 PR、After Merge、毎日の定期実行で同じ検査を使う。詳細は [E2E の検査範囲](../../e2e/README.ja.md)。 |
 | Baseline Approval | `baseline-approval.yaml` | `baseline-approval` | ベースライン画像が動いている PR で `baseline-approve` ラベルを要求する。ラベルの有無だけでなく、PR が今指している画像に対して付いたことを見る（古い承認を新しい一式へ持ち越さない）。ラベルを外すと承認は取り消される。PR のレビュー承認を使わないのは、承認の対象が PR 全体ではなくベースライン画像であるため（[`vrt/README.md`](../../vrt/README.ja.md)） |
 | VisualRegressionTest | `vrt.yaml` | `vrt-shard` / `vrt` | Storybook を build し、digest 固定した Playwright コンテナーで全 story をベースライン画像と比較する。差分のあった story を一覧表で PR へ報告し、画像は artifact（`vrt-diff`）で出す。全数実行では、ベースライン画像と撮影対象が 1 対 1 で対応することも併せて検査する。省く判定は 2 層ある — PR の差分が絵に届かなければ `ci.yaml` が起動せず、届いても `make vrt` が絵を決める入力のハッシュをベースライン画像を撮った時点の値と突き合わせ、一致していれば比較を省く（[`vrt/README.md`](../../vrt/README.ja.md)）。コメントの本文は `vrt` が作り、`heavy-report` が投稿する。ベースライン画像の置き場が非公開なら `vrt-shard` が App の secret を持つので、secret を持つジョブにコメント本文を作らせない。**撮影は `vrt-shard` が 4 台に割る** —— 費用が story 数に比例する一方、1 台の 4 コアは `playwright.config.ts` が既に埋めているため、実時間を縮める手は台数しかない。**結論を持つのは matrix の側ではなく、束ねる `vrt`** —— matrix は `vrt-shard (1)` のように 1 つずつ報告し、どれも全 story の結論ではない |
 
@@ -118,7 +126,7 @@ merge を待てば答えが出るが、後者はいくら待っても何も出�
 | `actions-pin` | `uses:` が `.github/actions-pin.toml` 通りに SHA 固定されているか検査する |
 | `images-pin` | container image 参照が `docker/images-pin.toml` 通りに digest 固定されているか検査する |
 | `lockfile-drift` | ロックファイルが `package.json` と一致し、install が追跡ファイルを書き換えないことを検査する |
-| `deferred-checks` | 差分の構造に応じて `run-a11y` と `run-lighthouse` を勧める。該当する検査がなければ [`volume.ts`](../../scripts/deferred-checks/volume.ts) の行数で判定する。既に付いたラベルや自動実行される Lighthouse は勧めない。コメントは助言として扱う |
+| `deferred-checks` | 差分の構造に応じて `run-a11y` と `run-lighthouse` を勧める。該当する検査がなければ [`volume.ts`](../../scripts/verification/deferred-checks/volume.ts) の行数で判定する。既に付いたラベルや自動実行される Lighthouse は勧めない。コメントは助言として扱う |
 | `md-lint` | markdownlint + mermaid 図の構文 + Claude の指示検査と Claude/Codex の定義名の対応検査（`skill-lint`）を実行する |
 | `dead-code` | どのエントリポイントからも到達しない file / export / dependency を検出する。`src/components/**` はユーザーが使う面としてエントリポイントに宣言し、未使用を問わない |
 | `actions-lint` | actionlint でワークフロー定義自身を検査し（`run:` のシェルは shellcheck 経由）、composite action の `run:` シェルを `make actions-shellcheck` で、追跡下の `*.sh` を `make shellcheck` で、PR コメントを投稿するジョブへの secret 混入を `make actions-comment-secret-lint` で、mise のピンの整合を `make actions-mise-pin-lint` で、必須ステータスチェックの宣言と実体の突合を `make actions-required-check-lint` で、定義そのものの静的解析を `make actions-zizmor` で検査する |
@@ -384,7 +392,7 @@ CI Checks のワークフローには `paths:` / `paths-ignore:` を付けない
 
 ### 依存スキャナーだけは「影響しうるもの」の側を書く
 
-`dependency-scan` / `dependency-audit` / `osv-scan` / `tools-cooldown` は `ignore:` ではなく **`only:`** を渡す。依存の脆弱性を決めているのは lockfile、pin の公開日時を決めているのは `mise.toml` であって、ソースをいくら動かしてもスキャナーの答えは変わらない。「影響しえないもの」を列挙する側で書こうとすると、それは「lockfile 以外のすべて」になり、書ける形にならない。
+`dependency-scan` / `dependency-audit` / `osv-scan` / `tools-cooldown` は `ignore:` ではなく **`only:`** を渡す。依存の脆弱性を決めているのは lockfile と、`mise.toml` にあるスキャナーの版、pin の公開日時を決めているのは `mise.toml` であって、ソースをいくら動かしてもスキャナーの答えは変わらない。「影響しえないもの」を列挙する側で書こうとすると、それは「`only:` に挙げたファイル以外のすべて」になり、書ける形にならない。
 
 **許可リストが許されるのはここだけで、条件が 2 つある。**
 
@@ -513,6 +521,13 @@ ADR は番号もセクションも決定の所在も動くが、この README �
 - [0074](../../docs/adr/0074-claude-skills-development.ja.md) — TypeScript の例外としてのシェル
 - [0076](../../docs/adr/0076-inspection-declaration-discipline.ja.md) — ゲートは自身が報告したとおりに報告する。語彙で分類するフィルターを通さない
 - [0080](../../docs/adr/0080-agent-environment-loop.ja.md) — 再計測の段と、ループが読んでよいもの
+
+### Closed Loop の週次実行
+
+定期実行は JST の直近の完了週を集計し、公開済み Feedback Issue から統合案を提案する。手動実行の既定はレポートだけで、
+`create_drafts` を有効にすると統合案も扱う。提案ジョブは任意設定の `CLAUDE_CODE_TOKEN` を使い、GitHub は読み取り専用とする。
+別の起票ジョブが提案を検証し、`issues: write` で Issue を作成する。元 Issue は開いたままとする。
+定期実行の失敗とキャンセルは共通の通知ワークフローに渡す。
 
 ## 任意の AI ジョブ
 

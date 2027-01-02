@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 
+import { personalSlot } from "@/app/personal-page";
+import { ScreenViewer } from "@/app/screen-viewer";
 import { AdminUserCouponNewPageContent } from "@/features/admin/users/coupon-new/page-content";
 import { AdminUserCouponNewSkeleton } from "@/features/admin/users/coupon-new/ui/skeleton/skeleton";
 import { toUserId } from "@/model/user/user";
@@ -18,14 +19,18 @@ export const metadata: Metadata = {
 async function AdminUserCouponNewContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  return <AdminUserCouponNewPageContent actions={issueActionsFor(id)} id={toUserId(id)} />;
+  return (
+    <ScreenViewer>
+      <AdminUserCouponNewPageContent actions={issueActionsFor(id)} id={toUserId(id)} />
+    </ScreenViewer>
+  );
 }
 
 /** 利用者 1 人にクーポンを発行する画面。見出しと発行の記録は、同じ区画の layout が持つ。 */
-export default function AdminUserCouponNewPage({ params }: { params: Promise<{ id: string }> }) {
-  return (
-    <Suspense fallback={<AdminUserCouponNewSkeleton />}>
-      <AdminUserCouponNewContent params={params} />
-    </Suspense>
-  );
-}
+const AdminUserCouponNewPage = personalSlot({
+  viewedAs: "admin",
+  fallback: <AdminUserCouponNewSkeleton />,
+  content: AdminUserCouponNewContent,
+});
+
+export default AdminUserCouponNewPage;

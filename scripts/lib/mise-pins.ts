@@ -3,7 +3,7 @@
  *
  * @remarks
  * 読み手は 2 つあります。冷却の検査（`scripts/tools-cooldown`）は pin と免除の両方を、抑止の棚卸し
- * （`scripts/suppression-expiry`）は免除だけを読みます。同じファイルを 2 通りに読むと、片方だけが
+ * （`scripts/maintenance/suppression-expiry`）は免除だけを読みます。同じファイルを 2 通りに読むと、片方だけが
  * 直った状態が黙って生まれるため、読み方はここ 1 箇所が持ちます。
  *
  * 値の読み取りはパーサに任せ、位置とコメントは生の行から取ります。コメントは構文木に残らない
@@ -102,11 +102,14 @@ function versionsByParser(text: string): ReadonlyMap<string, string> {
   const versions = new Map<string, string>();
 
   for (const [key, value] of Object.entries(tools)) {
-    if (typeof value !== "string") {
-      throw new TypeError(`${key} の版が文字列ではありません（テーブル形式の宣言は読めません）`);
+    const version =
+      value !== null && typeof value === "object" && "version" in value ? value.version : value;
+
+    if (typeof version !== "string") {
+      throw new TypeError(`${key} の版が文字列ではありません`);
     }
 
-    versions.set(key, value);
+    versions.set(key, version);
   }
 
   return versions;

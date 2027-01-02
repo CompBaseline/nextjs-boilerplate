@@ -60,4 +60,4 @@ include .makefiles/agents/closed-loop.mk
 .PHONY: help
 help:
 	@command -v pnpm >/dev/null 2>&1 || { echo "❌ pnpm が PATH にありません。make install-tools を実行し、shell の mise activate を済ませてください。"; exit 1; }
-	@pnpm exec tsx scripts/make-help
+	@pnpm exec tsx scripts/development/make-help

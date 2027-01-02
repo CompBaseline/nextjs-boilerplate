@@ -39,13 +39,13 @@ VRT_COMPARE_WRITE ?=
 export VRT_COMPARE_WRITE
 
 vrt-review:
-	@pnpm exec tsx scripts/review vrt
+	@pnpm exec tsx scripts/verification/review vrt
 
 e2e-review:
-	@pnpm exec tsx scripts/review e2e
+	@pnpm exec tsx scripts/verification/review e2e
 
 vrt-compare:
-	@pnpm exec tsx scripts/vrt-compare
+	@pnpm exec tsx scripts/verification/vrt-compare
 
 review-clean:
-	@pnpm exec tsx scripts/review clean
+	@pnpm exec tsx scripts/verification/review clean

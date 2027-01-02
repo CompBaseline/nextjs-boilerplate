@@ -45,7 +45,31 @@ export type ActionState<T, TField extends string = string> =
        * 壊れます。「何が起きたか」は機械向け、「何を言うか」は人間向けで、変更の理由が違います。
        */
       readonly kind?: ErrorKind;
+      /**
+       * 誰がログインしているかを理由に断られたか。
+       *
+       * @remarks
+       * 分類を外した失敗にも残ります。送信が成立したかは表さないので、鍵の扱いや、結果が分からないことの
+       * 判断には使いません。
+       */
+      readonly viewerRefused?: true;
     };
+
+const VIEWER_REFUSALS: ReadonlySet<ErrorKind | undefined> = new Set([
+  ErrorKind.UNAUTHENTICATED,
+  ErrorKind.PERMISSION_DENIED,
+  ErrorKind.VIEWER_CHANGED,
+]);
+
+/**
+ * 誰がログインしているかを理由に断られた分類かを答える。
+ *
+ * @param kind - 失敗の分類。分類が無ければ undefined
+ * @returns ログインしていない、役割が足りない、画面を開いた人と違う、のどれかなら true
+ */
+export function isViewerRefusal(kind: ErrorKind | undefined): boolean {
+  return VIEWER_REFUSALS.has(kind);
+}
 
 /**
  * まだ送信していない状態。`useActionState` の初期値に渡す。
@@ -75,6 +99,9 @@ export function succeededActionState<T, TField extends string = string>(
 /**
  * 失敗した状態。フォーム全体の文言・項目ごとの文言・分類は、いずれも省略できる。
  *
+ * @remarks
+ * 分類が、誰がログインしているかを理由に断られたものなら、その印も付けます。
+ *
  * @typeParam T - 成功時に画面へ返す値
  * @typeParam TField - 項目エラーのキーになり得る項目名
  * @param options - フォーム全体の文言・項目ごとの文言・分類。省略時はすべて空
@@ -88,6 +115,7 @@ export function failedActionState<T, TField extends string = string>(
     formError: options.formError ?? null,
     fieldErrors: options.fieldErrors,
     kind: options.kind,
+    viewerRefused: isViewerRefusal(options.kind) ? true : undefined,
   };
 }
 
@@ -120,7 +148,7 @@ export function actionStateFromError<T, TField extends string = string>(
 }
 
 /**
- * 失敗の状態から、分類だけを外す。
+ * 失敗の状態から、分類だけを外す。誰がログインしているかを理由に断られた印は残す。
  *
  * @typeParam T - 成功時に画面へ返す値
  * @typeParam TField - 項目エラーのキーになり得る項目名
@@ -131,4 +159,33 @@ export function withoutFailureKind<T, TField extends string = string>(
   state: ActionState<T, TField>,
 ): ActionState<T, TField> {
   return state.status === "error" ? { ...state, kind: undefined } : state;
+}
+
+/**
+ * 誰がログインしているかを理由に断られた印を、別の失敗へ移す。
+ *
+ * @remarks
+ * 断られた理由の代わりに、結果が分からないことなどを伝えるときに使います。文言と分類は `to` のままです。
+ *
+ * @typeParam T - 成功時に画面へ返す値
+ * @typeParam TField - 項目エラーのキーになり得る項目名
+ * @param from - 起きた失敗
+ * @param to - 代わりに画面へ返す失敗
+ * @returns `from` に印があり、`to` が失敗なら、印を付けた `to`。それ以外は `to` のまま
+ */
+export function carryViewerRefusal<T, TField extends string = string>(
+  from: ActionState<unknown>,
+  to: ActionState<T, TField>,
+): ActionState<T, TField> {
+  return isRefusedForViewer(from) && to.status === "error" ? { ...to, viewerRefused: true } : to;
+}
+
+/**
+ * 誰がログインしているかを理由に断られた結果かを答える。
+ *
+ * @param state - Server Action の結果
+ * @returns 印の付いた失敗なら true
+ */
+export function isRefusedForViewer(state: ActionState<unknown>): boolean {
+  return state.status === "error" && state.viewerRefused === true;
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -12,6 +12,12 @@ const { verifySession, redirect } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/adapters/server/auth/session", () => ({ verifySession }));
+// 非同期の部品は、この描画の中では解けない。
+vi.mock("../personal-area", () => ({
+  PersonalArea: ({ viewedAs, children }: PersonalAreaProps) => (
+    <div data-testid={`personal-${viewedAs}`}>{children}</div>
+  ),
+}));
 vi.mock("next/navigation", () => ({
   redirect,
   usePathname: () => "/admin/products",
@@ -19,9 +25,11 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 
+import { PersonalWatch } from "@/components/personal-content";
 import { useUnsavedChanges } from "@/features/admin/ui/unsaved-changes-guard/unsaved-changes-guard";
 import { SESSION_ROLE, type Session } from "@/model/session";
 
+import type { PersonalAreaProps } from "../personal-area";
 import { SITE_NAME } from "../site";
 import AdminLayout from "./layout";
 
@@ -98,6 +106,40 @@ describe("AdminLayout", () => {
     await renderLayout();
 
     expect(screen.getByRole("link", { name: SITE_NAME })).toHaveAttribute("href", "/");
+  });
+
+  it("脇の一覧と header の中身を、管理者の中身として別々に囲み、本文と階層は囲まない", async () => {
+    await renderLayout();
+    const [nav, header, ...rest] = screen.getAllByTestId("personal-admin");
+
+    expect(nav).toContainElement(screen.getByRole("link", { name: "商品一覧管理" }));
+    expect(header).toContainElement(screen.getByRole("link", { name: "ユーザー画面へ" }));
+    expect(rest).toEqual([]);
+    expect(screen.getByText("本文").closest("[data-testid]")).toBeNull();
+    expect(screen.getByText("現在地").closest("[data-testid]")).toBeNull();
+  });
+
+  it("管理者でなくなって中身を捨てたら、本文の中で伝え、本文は残す", async () => {
+    const layout = await AdminLayout({ breadcrumb: null, children: <p>本文</p> });
+    render(
+      <PersonalWatch
+        views={{ views: new Map(), reasons: new Set(["lapsed"]) }}
+        watcher={{
+          arrive: vi.fn(),
+          leave: vi.fn(),
+          isShown: () => true,
+          reveal: () => true,
+          isConfirmed: () => true,
+          hear: vi.fn(),
+        }}
+      >
+        {layout}
+      </PersonalWatch>,
+    );
+    const main = within(screen.getByRole("main"));
+
+    expect(main.getByRole("heading")).toHaveTextContent("ログインの状態が変わりました。");
+    expect(main.getByText("本文")).toBeVisible();
   });
 
   it("送り返さない", async () => {

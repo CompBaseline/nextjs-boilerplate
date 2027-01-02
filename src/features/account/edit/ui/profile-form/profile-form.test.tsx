@@ -2,8 +2,10 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { ToastProvider } from "@/components/shell/toaster/toaster";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
@@ -104,6 +106,21 @@ afterEach(async () => {
 });
 
 describe("ProfileForm", () => {
+  it("ログインの理由で断られたら、いまの人を 1 度だけ確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    updateProfileAction.mockResolvedValue(REFUSED_FOR_VIEWER);
+    render(
+      <ToastProvider>
+        <ProfileForm prefectures={PREFECTURES} profile={PROFILE} />
+      </ToastProvider>,
+      { wrapper },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "保存する" }));
+
+    await waitFor(() => expect(countRefusals()).toBe(1));
+  });
+
   it("プロフィールの 9 項目を表示する", () => {
     renderForm();
 
@@ -197,6 +214,24 @@ describe("ProfileForm", () => {
     await user.click(screen.getByRole("button", { name: "保存する" }));
 
     expect(await screen.findByText("プロフィールを保存しました")).toBeVisible();
+  });
+
+  it("残されていた画面へ戻っても、同じ保存は 1 度だけ伝える", async () => {
+    const draw = (mode: "visible" | "hidden") => (
+      <ToastProvider>
+        <Activity mode={mode}>
+          <ProfileForm prefectures={PREFECTURES} profile={PROFILE} />
+        </Activity>
+      </ToastProvider>
+    );
+    const { rerender } = render(draw("visible"), { wrapper: ScreenPersonBoundary });
+    await userEvent.click(screen.getByRole("button", { name: "保存する" }));
+    expect(await screen.findAllByText("プロフィールを保存しました")).toHaveLength(1);
+
+    rerender(draw("hidden"));
+    rerender(draw("visible"));
+
+    expect(screen.getAllByText("プロフィールを保存しました")).toHaveLength(1);
   });
 
   it("失敗したときは見出しと理由を表示する", async () => {

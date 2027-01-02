@@ -3,7 +3,7 @@
 import { type ReactNode, useMemo } from "react";
 
 import { reportShown } from "@/adapters/client/api/submissions";
-import { knownCompletions } from "@/components/known-completions";
+import { shownCompletions } from "@/components/known-completions";
 import { CompletionHeading } from "@/components/patterns/submission-notice/completion-heading";
 
 import { COMPLETION_PROOF_PARAM } from "../../../paths";
@@ -32,7 +32,7 @@ export function CompletedHeading({ notice, children }: CompletedHeadingProps) {
             onShown: () => {
               const url = new URL(window.location.href);
               url.searchParams.delete(COMPLETION_PROOF_PARAM);
-              knownCompletions.add(notice.ref);
+              shownCompletions.add(notice.ref);
               void reportShown(notice);
               window.history.replaceState(null, "", url);
             },

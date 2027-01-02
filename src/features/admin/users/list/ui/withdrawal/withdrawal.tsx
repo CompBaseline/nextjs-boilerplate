@@ -37,6 +37,10 @@ export type UserWithdrawalProps = {
 /**
  * 退会の送信と結果を、一覧の作り直しより外で持つ。
  *
+ * @remarks
+ * 結果と一覧を囲む枠は focus を受けられます。確認が閉じると同時に一覧が外れたとき、focus が戻る先に
+ * なります。
+ *
  * @param props - {@link UserWithdrawalProps} を参照。
  * @see Storybook `Features/Admin/Users/List/Withdrawal`
  */
@@ -56,7 +60,7 @@ export function UserWithdrawal({ children, place, withdrawAction }: UserWithdraw
 
   return (
     <UserWithdrawalContext value={controls}>
-      <div className="space-y-4">
+      <section aria-label="利用者一覧" className="space-y-4 outline-hidden" tabIndex={-1}>
         {unread.map(({ order, result }) => (
           <WithdrawFeedback
             isOutcomeOpen={
@@ -67,7 +71,7 @@ export function UserWithdrawal({ children, place, withdrawAction }: UserWithdraw
           />
         ))}
         {children}
-      </div>
+      </section>
     </UserWithdrawalContext>
   );
 }

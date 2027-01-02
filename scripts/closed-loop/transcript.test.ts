@@ -60,7 +60,23 @@ describe("countEvents", () => {
     ]);
 
     expect(counts.toolErrors).toBe(1);
+    expect(counts.toolFailureBreakdown).toEqual([{ tool: "unknown", reason: "unknown", count: 1 }]);
     expect(counts.interruptions).toBe(1);
+  });
+
+  it("Claude Code の呼び出し ID から対応する道具で失敗を数える", () => {
+    const counts = countEvents([
+      at(1, { kind: "tool_use", name: "Bash", callId: "a" }),
+      at(2, { kind: "tool_use", name: "Edit", callId: "b" }),
+      at(3, { kind: "tool_result", ok: false, callId: "a", errorCode: "TIMEOUT" }),
+      at(4, { kind: "tool_result", ok: true, callId: "b" }),
+      at(5, { kind: "tool_result", ok: false, callId: "missing" }),
+    ]);
+    expect(counts.toolErrors).toBe(2);
+    expect(counts.toolFailureBreakdown).toEqual([
+      { tool: "shell", reason: "timeout", count: 1 },
+      { tool: "unknown", reason: "unknown", count: 1 },
+    ]);
   });
 
   it("最初と最後の時刻を、並び順ではなく値で決める", () => {

@@ -19,6 +19,8 @@ import {
   ownedSignInEnabled,
   prepareBrowserAttempt,
   readBrowserCookie,
+  readCurrentViewer,
+  readDrawnPair,
   readRequester,
   signOut,
   storeBoundSession,
@@ -55,7 +57,11 @@ vi.mock("./random-token", async (importOriginal) => {
   const original = await importOriginal<typeof import("./random-token")>();
   return { createRandomToken: vi.fn(original.createRandomToken) };
 });
-vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
+const requestHeaders = vi.hoisted(() => ({ value: new Headers() }));
+vi.mock("next/headers", () => ({
+  cookies: async () => cookieStore,
+  headers: async () => requestHeaders.value,
+}));
 vi.mock("../taint/taint", () => ({ taintObjectReference }));
 vi.mock("./resolver", () => ({ getSessionResolver: () => resolver }));
 vi.mock("@/logging/logging.server", async (importOriginal) => ({
@@ -91,6 +97,7 @@ beforeEach(() => {
   idpOrigins.value = ["https://idp.example.test"];
   sessionSecret.mockReset().mockReturnValue("session-secret");
   localSignIn.mockReset(); // sample:line
+  requestHeaders.value = new Headers();
   cookieStore.get.mockReset().mockReturnValue(undefined);
   cookieStore.set.mockReset();
   cookieStore.delete.mockReset();
@@ -415,6 +422,145 @@ describe("identifyRegistrant", () => {
     await register({ idToken: "unreadable" });
 
     expect(await identifyRegistrant()).toEqual({ kind: "unidentified" });
+  });
+});
+
+describe("readCurrentViewer", () => {
+  const ISSUED = {
+    idToken: new UnsecuredJWT({}).setIssuer("https://idp.example.test").encode(),
+  };
+  const register = async () => {
+    prepareRegistration();
+    const registering = { ...(await resolver.restore("sealed")), ...ISSUED };
+    resolver.restore.mockResolvedValue(registering);
+
+    return registering;
+  };
+
+  // ----- 正常系 -----
+  it.each([SESSION_ROLE.user, SESSION_ROLE.admin])(
+    "ログイン中の人を、照合値と役割 %s で返す",
+    async (role) => {
+      cookieStore.get.mockReturnValue({ value: "sealed" });
+      resolver.restore.mockResolvedValue({ ...record, ...ISSUED, session: { ...session, role } });
+
+      const person = await identifyPerson();
+      resolver.restore.mockClear();
+
+      expect(person.kind).toBe("identified");
+      expect(await readCurrentViewer()).toEqual({
+        ...person,
+        kind: "member",
+        role,
+        expiresAt: session.expiresAt,
+      });
+      expect(resolver.restore).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("登録の途中の人を、登録を終えた後と同じ照合値と、試行で返す", async () => {
+    await register();
+
+    const registrant = await identifyRegistrant();
+
+    expect(registrant.kind).toBe("identified");
+    expect(await readCurrentViewer()).toEqual({
+      ...registrant,
+      kind: "registering",
+      attempt: pending.attempt,
+      expiresAt: pending.expiresAt,
+      isSettled: false, // sample:line
+    });
+  });
+
+  // sample:begin
+  it("登録が確定した直後に確定前の cookie で訊かれたら、確定済みの登録の人として返す", async () => {
+    const binding = beginLocal();
+    attempts.advanceSessionBinding(binding, "running", "pending");
+    resolver.restore.mockResolvedValue({ ...record, ...ISSUED, session: pending, binding });
+    const before = await readCurrentViewer();
+
+    attempts.advanceSessionBinding(binding, "pending", "active");
+
+    expect(before).toMatchObject({ kind: "registering", isSettled: false });
+    expect(await readCurrentViewer()).toEqual({ ...before, isSettled: true });
+    expect(await verifyRegistrationSession()).toBeNull();
+  });
+  // sample:end
+
+  // ----- 異常系 -----
+  it("cookie が無ければ、ログインしていない", async () => {
+    expect(await readCurrentViewer()).toEqual({ kind: "signed-out" });
+  });
+
+  it("登録の参照が食い違う記録は、ログインしていない", async () => {
+    await register();
+    cookieStore.get.mockImplementation((name: string) => ({
+      value: name === "auth_registration" ? "another-reference" : "sealed",
+    }));
+
+    expect(await readCurrentViewer()).toEqual({ kind: "signed-out" });
+  });
+
+  // sample:begin
+  it("別の世代に替わった登録の記録は、ログインしていない", async () => {
+    const binding = beginLocal();
+    attempts.advanceSessionBinding(binding, "running", "active");
+    resolver.restore.mockResolvedValue({
+      ...record,
+      ...ISSUED,
+      session: pending,
+      binding: { ...binding, generation: "earlier" },
+    });
+
+    expect(await readCurrentViewer()).toEqual({ kind: "signed-out" });
+  });
+
+  it("別のブラウザーに渡した登録の記録は、ログインしていない", async () => {
+    const binding = beginLocal();
+    attempts.advanceSessionBinding(binding, "running", "active");
+    resolver.restore.mockResolvedValue({ ...record, ...ISSUED, session: pending, binding });
+    cookieStore.get.mockImplementation((name: string) => ({
+      value: name === "auth_browser" ? "another-browser" : "sealed",
+    }));
+
+    expect(await readCurrentViewer()).toEqual({ kind: "signed-out" });
+  });
+
+  it("世代を持たない登録の記録は、ログインしていない", async () => {
+    beginLocal();
+    resolver.restore.mockResolvedValue({ ...record, ...ISSUED, session: pending });
+
+    expect(await readCurrentViewer()).toEqual({ kind: "signed-out" });
+  });
+  // sample:end
+
+  it("発行者を読めなければ、誰かを言い切らない", async () => {
+    cookieStore.get.mockReturnValue({ value: "sealed" });
+    resolver.restore.mockResolvedValue({ ...record, idToken: "unreadable" });
+
+    expect(await readCurrentViewer()).toEqual({ kind: "unidentified" });
+  });
+});
+
+describe("readDrawnPair", () => {
+  it("入口が渡した組を返す", async () => {
+    requestHeaders.value = new Headers({ "x-viewer-pair": "now.last" });
+
+    expect(await readDrawnPair()).toBe("now.last");
+  });
+
+  it("同じ要求の中で印を替えていれば、替えた後の組を返す", async () => {
+    requestHeaders.value = new Headers({ "x-viewer-pair": "before.before" });
+    cookieStore.get.mockImplementation((name: string) =>
+      name === "auth_turn" || name === "auth_last_turn" ? { name, value: "after" } : undefined,
+    );
+
+    expect(await readDrawnPair()).toBe("after.after");
+  });
+
+  it("どちらも無ければ、印の無い組を返す", async () => {
+    expect(await readDrawnPair()).toBe(".");
   });
 });
 

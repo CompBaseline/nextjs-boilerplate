@@ -384,9 +384,17 @@ ADR [0074](../../../docs/adr/0074-claude-skills-development.ja.md) を見よ。
 である。打刻して、このリポジトリ自身のフィードバックループが各段の実時間を後から言えるようにする
 （ADR [0081](../../../docs/adr/0081-development-window-as-feedback-unit.ja.md)）。
 
+最初の打刻の前に、作業用 worktree で確定した Issue を対象に設定する。Issue を切り替えたら
+対象を設定し直す。`ISSUE_NUMBER` には確定した GitHub Issue 番号を指定する。設定に失敗したら
+再試行し、対象を付けられなかった段階打刻を報告する。
+その Issue の最後の段階打刻を終えたら、別の作業へ移る前に
+`.agents/closed-loop/marks.sh --phase-target none` で対象を解除する。
+
 ```sh
-.agents/closed-loop/marks.sh planApprovedAt 2>/dev/null || true
-.agents/closed-loop/marks.sh implStartedAt 2>/dev/null || true
+if .agents/closed-loop/marks.sh --phase-target issue "$ISSUE_NUMBER"; then
+  .agents/closed-loop/marks.sh planApprovedAt 2>/dev/null || true
+  .agents/closed-loop/marks.sh implStartedAt 2>/dev/null || true
+fi
 ```
 
 承認された計画に従う。トリガーは意図して機械的である —— 判断が重大だったと**気づく**ことをあなたに

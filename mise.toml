@@ -13,26 +13,28 @@ pipx.uvx = true
 
 # ランタイム / パッケージマネージャ
 "core:node" = "24.23.0"
-"aqua:pnpm/pnpm" = "10.33.0"
+# tools-cooldown-ignore: 公式配布物の署名付き証明と外部 CI の実行を確認し、監査の既知の問題を確認したうえで先行採用する。2027-01-08 に外す。
+"aqua:pnpm/pnpm" = "12.31.0"
 
 # GitHub Actions 定義の Lint（make actionlint）
 "aqua:rhysd/actionlint" = "1.7.12"
-"aqua:koalaman/shellcheck" = "0.11.0"
-"aqua:zizmorcore/zizmor" = "1.32.0"
+"aqua:koalaman/shellcheck" = "0.12.0"
+"aqua:zizmorcore/zizmor" = "1.33.1"
 
 # セキュリティスキャナ（make secret-scan / make trivy-fs）
 "aqua:gitleaks/gitleaks" = "8.30.1"
-"aqua:aquasecurity/trivy" = "0.72.0"
-"aqua:opengrep/opengrep" = "1.26.0"
-"aqua:google/osv-scanner" = "2.7.1"
+"aqua:aquasecurity/trivy" = "0.77.0"
+"aqua:opengrep/opengrep" = "2.2.0"
+# tools-cooldown-ignore: 上流差分と SLSA 証明の記載を確認し、Homebrew の配布と公式 Action の実行実績を根拠に先行採用する。2027-01-05 に外す。
+"aqua:google/osv-scanner" = "2.8.1"
 "aqua:Bearer/bearer" = "2.1.3"
 
 # AI アシスタント向け
-"aqua:astral-sh/uv" = "0.11.27"
+"aqua:astral-sh/uv" = "0.14.0"
 # `graphify`（y 1 つ）は PyPI の空き名。綴りは必ず graphifyy
-"pipx:graphifyy" = "0.9.121"
+"pipx:graphifyy" = "0.9.133"
 # シェル出力の圧縮。効く範囲と使ってはいけない mode は .claude/README.md
-"aqua:rtk-ai/rtk" = "0.45.0"
+"github:rtk-ai/rtk" = { version = "1.4.0", matching_regex = '^rtk-oss-.*[.](tar[.]gz|zip)$' }
 
 # 画面の実測（AI アシスタント向け）
-"aqua:vercel-labs/agent-browser" = "0.34.0"
+"aqua:vercel-labs/agent-browser" = "0.45.1"

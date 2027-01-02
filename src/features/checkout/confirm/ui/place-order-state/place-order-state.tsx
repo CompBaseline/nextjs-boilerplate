@@ -10,6 +10,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useSubmissionRecord } from "@/components/use-recorded-submission";
 import { useSingleSubmission } from "@/components/use-single-submission";
 import type { CartLine } from "@/model/cart/cart";
 import type { CartCoupon, CouponId } from "@/model/coupon/coupon";
@@ -27,6 +28,8 @@ export type PlaceOrderState = {
   readonly formAction: (payload: FormData) => void;
   /** 送信の応答を待っているか。 */
   readonly isPending: boolean;
+  /** 前の注文を確かめるか終わらせる操作の返事を待っているか。待つあいだは確定を送れない。 */
+  readonly isChecking: boolean;
   /** この画面の確定 1 回ぶんを表す鍵。 */
   readonly idempotencyKey: string;
   /** 冪等キーを載せる隠し項目に付ける ref。 */
@@ -91,13 +94,21 @@ export function PlaceOrderStateProvider({
   const submission = usePlaceOrderSubmission();
   const { submit, isPending, outcomeOpen, couponSelection, chooseCoupon, dropCoupon } = submission;
   const { couponErrors, recheck, sentLines } = submission;
+  const { isPending: isChecking } = useSubmissionRecord();
   const send = useCallback(
     (formData: FormData) => {
       submit(formData, shownLinesOf(lines));
     },
     [submit, lines],
   );
-  const formAction = useSingleSubmission(send, isPending);
+  const sendOnce = useSingleSubmission(send, isPending);
+  const formAction = useCallback(
+    (formData: FormData) => {
+      // sendOnce に渡す関数の中で断ると、送信が始まらないまま、次からの送信もすべて捨てられる。
+      if (!isChecking) sendOnce(formData);
+    },
+    [isChecking, sendOnce],
+  );
   const [priceCheckOpen, setPriceCheckOpen] = useState(false);
 
   const couponLocked = isPending || outcomeOpen;
@@ -119,6 +130,7 @@ export function PlaceOrderStateProvider({
     () => ({
       formAction,
       isPending,
+      isChecking,
       idempotencyKey: submission.idempotencyKey,
       keyRef: submission.keyRef,
       coupon,
@@ -140,6 +152,7 @@ export function PlaceOrderStateProvider({
     [
       formAction,
       isPending,
+      isChecking,
       submission.idempotencyKey,
       submission.keyRef,
       coupon,

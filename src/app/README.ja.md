@@ -23,10 +23,21 @@ App Router の driving adapter です。`page.tsx` と `layout.tsx` は feature 
   再試行の導線へ組む 1 か所で、バージョンが揃わない失敗（[docs/rules.ja.md](../../docs/rules.ja.md#forms)）
   の扱いをここだけが持つ。境界ごとに書くと、その扱いが 1 か所だけ古くなる。テストは `unit` として扱う
 - **中身の失敗を画面の中で受ける境界**（`content-boundary.tsx`）。送信の記録と案内のように、中身の外にあるものを残すときに
-  使う。`error.tsx` に任せると画面全体が差し替わる。テストは `component` として扱う
+  使う。`error.tsx` に任せると画面全体が差し替わる。境界が自分で失敗を解くのは、パスが変わったときだけである。検索条件で中身が
+  替わる所では、その条件を `key` に渡す。何を表示できなかったかを名指しするなら `title` を渡す。テストは `component` として扱う
 - **画面を開いた人の値**（`screen-viewer.tsx`）。書き込むフォームを中身に持つ page は、その中身を同じ `Suspense` の内側で `ScreenViewer` で包む。
   値と中身を同じレンダリングから取るためである。このレイヤーに置くのは、`adapters/server/auth` を引けるのが `app` と `adapters` だけ
   だからである。テストは `component` として扱う
+- **見ている人の見張り**（`viewer-turns.ts`、`viewer-watcher.ts`、`viewer-watch.tsx`）。`ViewerWatch` は root layout に 1 つだけ、通知の
+  Provider の外側に置く。通知は、それを出した中身に従うためである。見ている人がいまも同じかをいつ訊くか、その間に画面の
+  それぞれの所が何を見せるかを決める。中身は `PersonalContent` で包む（[components](../components/README.ja.md#運用)）。`viewer-turns.ts` は
+  判断だけを持ち、通信も時計も持たない。レイアウトシェルは `ViewerChangeNotice` を、本文のいちばん上、包んだどの中身からも外した
+  所に 1 つだけ置く。このレイヤーに置くのは、feature が公開するログインの経路、`adapters` の確かめ、`components` のコンポーネントを
+  つなぐからである。テストは、前の 2 つを `unit`、最後を `component` として扱う
+- **人の内容の包み**（`personal-page.tsx`、`personal-area.tsx`）。`personalPage` は、見出し、待機の姿、中身から page を組み、中身だけを包む。
+  `personalSlot` は、並列ルートの slot に同じことをする。レイアウトシェルや page の一部だけが人のものなら、その部分を `PersonalArea` で、
+  登録の途中なら `RegistrationArea` で包む。このレイヤーに置くのは、見ている人を `adapters/server/auth` から読むからである。テストは
+  `component` として扱う
 - **セクションの Server Action が共有する主体の断言**（`<section>/assert-<role>.ts`）。各 action は自分のエントリポイントで主体を
   改めて確かめ、`actions.ts` ごとに書くと 1 つのコピーだけが動く。このレイヤーに置くのは、`adapters/server/auth` を
   引けるのが `app` と `adapters` だけだからである（共有する形は *運用* にある）。テストは `unit` として扱う
@@ -116,6 +127,22 @@ async function ScreenContent({ params }: { params: Promise<{ id: string }> }) {
 }
 ```
 
+- **中身が人のものである page は、`personalPage` で組む。** 形は同じで、見ている人が変わったときに隠して消せるように、中身を包む。
+  `heading` には、人のものを何も置かない。見ている人が分かる前に配られ、中身を消した後も残るからである
+
+  ```tsx
+  const ScreenPage = personalPage({
+    viewedAs: "person",                // 管理の画面なら "admin"
+    heading: <PageHeader>…</PageHeader>,
+    fallback: <ScreenSkeleton />,
+    content: ScreenContent,            // params / searchParams は、Promise のまま届く
+  });
+
+  export default ScreenPage;
+  ```
+
+- **`page.tsx`、`layout.tsx`、`default.tsx`、`template.tsx` は、どれも [`scripts/lib/viewer-entries.ts`](../../scripts/lib/viewer-entries.ts) に、
+  人の内容を持つかどうかを分類して書く。** 書いていないものがあれば、検査が落ちる
 - **レイアウトシェルは `params` / `searchParams` を await しない。** Promise のままダイナミックホールへ渡し、ダイナミックホールの内側で解く。レイアウトシェルで
   待つと、待っている間はシェルすら配れない（[docs/rules.ja.md](../../docs/rules.ja.md#rendering)）
 - **識別子を契約の型へ通す**（`model` の `toXxxId`）**のはこのレイヤーの仕事**で、feature は通した値を受け取る

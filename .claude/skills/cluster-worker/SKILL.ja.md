@@ -62,10 +62,18 @@
    - 所有者が統括の名前か `委任` の文を打ったとき（/compact の引数を含む）、答えが改まったときは、その場で記録を直す。`委任` の無い
      新しい名前は、古い委任を終わらせる。
    - /compact の後は、手順3〜5を繰り返さず、記録を読み直す。
+   - **ウィンドウが立ち上がり直し、記録がもうあるとき**（PC の再起動、会話の消去）は、手順3の前に記録を読む。統括の名前と
+     `委任` の文は、所有者が今回打った行で置き換える。その行に `委任` が無ければ、記録に何とあっても委任は無い。worktree、
+     ブランチ、先端、PR を git と gh で確かめ、手順3の1行に、記録と合っているか、何を待っているか、次に何をするかを
+     足す。記録にある担当は、統括が確かめた後に続ける。
 6. 統括の上書きは、このスキルより優先する。食い違いに気づいたら統括へ知らせる。
 7. 所有者の本体の checkout で git を触らない。
 
 ## 2. 流れ
+
+担当を受けたら、ブランチを開く前に `sh .agents/closed-loop/marks.sh --worker-start` を実行する。
+返された窓 ID を `tmp/cluster-record.md` の `Closed Loop` に保存する。再開時は作業記録を読み、同じコマンドを実行する。
+自動コンパクション後は同じ窓 ID が返る。手動コンパクションで前の窓が閉じた場合は、新しい ID を記録し、有効な所見を引き継ぐ。
 
 1. **作業 branch を切る**（割り当てを受けたとき）。worktree は detached で渡されている。切り方は `/impl-issue`
    の環境を用意する段のとおり（名前は `feature/<n>-<slug>`、保護対象のパターン —— `local.md` *名前* —— に当たる
@@ -252,6 +260,22 @@ PR・issue・commit は公開の面である。このセクションが、公開
 - 観測の主語に統括を書かない。主語を省くか「エージェント」「所有者」にする。
 
 ## 8. 区切りの要約
+
+改善できる詰まりを見つけた時点と、保留・引き継ぎ・merge 可を報告する前に、`sh .agents/closed-loop/marks.sh --worker-note <window-id>` の標準入力へ所見を保存する。チェックポイントは前の記録を置き換える。既知の Feedback 分類と下記の3節を使う。
+
+```text
+kind: skill
+## Friction
+<what happened and under which conditions>
+## Evidence
+<a repository check, or a PR or commit reference>
+## Suggested Improvement
+<what should change and how>
+```
+
+根拠はリポジトリの Issue に公開できる形に言い換える。会話の逐語、秘密、ローカルパスは書かない。
+改善できる所見がないならチェックポイントは空にする。PR 番号が確定したら `sh .agents/closed-loop/marks.sh --worker-pr <window-id> <pr-number>` で記録する。
+マージ、担当を終える引き継ぎ、または取り下げの際は所見と最終打刻を保存し、`sh .agents/closed-loop/marks.sh --worker-finish <window-id>` で窓を閉じ、`sh .agents/closed-loop/send.sh --hook` を実行する。
 
 head を返すとき、統括から merge の知らせを受けたとき、担当が替わるときに、応答の最後に所有者がそのウィンドウで /compact に
 貼れる1ブロックを置く。ウィンドウは自分で /compact を打てない。

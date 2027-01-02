@@ -242,6 +242,18 @@ describe("replyInquiryAction", () => {
     expect(postInquiryReply).not.toHaveBeenCalled();
   });
 
+  it("封をした人といまの人が違えば、送らずに、照らし合わないときと同じ文と、ログインの理由で断られた印を返す", async () => {
+    checkHeld.mockResolvedValue({ kind: "person-mismatch" });
+
+    expect(await replyInquiryAction(replyForm())).toMatchObject({
+      status: "error",
+      formError: "送信を受け付けられませんでした。画面を読み込み直してください。",
+      kind: undefined,
+      viewerRefused: true,
+    });
+    expect(postInquiryReply).not.toHaveBeenCalled();
+  });
+
   it("送る前に止まったら、分類を付けずに返し、記録する", async () => {
     postInquiryReply.mockImplementationOnce(attempting(createAppError(ErrorKind.UNAVAILABLE)));
 

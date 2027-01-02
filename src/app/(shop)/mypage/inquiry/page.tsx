@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { HeldSubmissions } from "@/app/held-submissions";
+import { personalPage } from "@/app/personal-page";
 import { ScreenViewer } from "@/app/screen-viewer";
-import { ContentContainer } from "@/components/shell/content-container/content-container";
 import { requireRegisteredUser } from "@/features/account/registration-gate";
 import { INQUIRY_PATH } from "@/features/inquiry/facade/paths/paths";
 import { InquiryThreadPageContent } from "@/features/inquiry/thread/page-content";
 import { InquiryThreadSkeleton } from "@/features/inquiry/thread/ui/skeleton/skeleton";
+import { parsePosition, READING_START_KEY } from "@/model/inquiry/conversation";
+import type { RawSearchParams } from "@/model/search-params";
 
 export const metadata: Metadata = {
   title: "お問い合わせ",
@@ -20,13 +21,17 @@ export const metadata: Metadata = {
  * @remarks
  * 登録済みかの判定を穴の内側で行う理由は `src/app/README.md`（Static Shell and Dynamic Hole Pattern）。
  */
-async function InquiryContent() {
+async function InquiryContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   await requireRegisteredUser(INQUIRY_PATH);
 
+  const { [READING_START_KEY]: from } = await searchParams;
+
   return (
-    <ScreenViewer>
-      <InquiryThreadPageContent />
-    </ScreenViewer>
+    <HeldSubmissions>
+      <ScreenViewer>
+        <InquiryThreadPageContent from={parsePosition(from)} />
+      </ScreenViewer>
+    </HeldSubmissions>
   );
 }
 
@@ -38,14 +43,12 @@ async function InquiryContent() {
  *
  * 確定認可をここで通します。`proxy.ts` の判定は前捌きです。
  */
-export default function InquiryPage() {
-  return (
-    <ContentContainer className="py-4">
-      <HeldSubmissions>
-        <Suspense fallback={<InquiryThreadSkeleton />}>
-          <InquiryContent />
-        </Suspense>
-      </HeldSubmissions>
-    </ContentContainer>
-  );
-}
+const InquiryPage = personalPage({
+  viewedAs: "person",
+  className: "py-4",
+  heading: null,
+  fallback: <InquiryThreadSkeleton />,
+  content: InquiryContent,
+});
+
+export default InquiryPage;

@@ -32,7 +32,7 @@ use `make` as the entry point, so that hooks, CI and people call the same comman
   a value containing `"` or `;` breaks the quoting and runs arbitrary commands. `git check-ref-format` allows both characters
   in branch names, so this is a real input, not a hypothetical one. Pass it as an environment variable with `export <NAME>` and have the receiver
   read it from `process.env`, or pass it as a quoted shell variable (`"$$NAME"`), and the value never goes through shell parsing.
-  `scripts/make-expansion.gate.test.ts` checks what the shape of the Makefile decides; what it leaves to review is in
+  `scripts/development/gates/make-expansion.gate.test.ts` checks what the shape of the Makefile decides; what it leaves to review is in
   [docs/rules.md](../docs/rules.md#generated)
 - **Do not put a shell variable bare right before a full-width character.** Writing `echo "…（配信元: $$BRANCH）"` makes the shell eat the
   first byte of the full-width character (`0xEF`) as part of the variable name, expand it to empty, and print a broken byte sequence. Wrap it as
@@ -155,7 +155,7 @@ Baseline images live in a separate repository and are referenced as a submodule 
 | --- | --- | --- |
 | `make setup-baseline-store` | Prepares the store and wires it to `baseline/images`. | It first asks whether to specify an existing repository (organizations sometimes restrict new repository creation by permission). On new creation it also makes the initial commit placing a README. If already wired it rewires, so moving organizations or renaming the repository takes the same command. |
 | `make setup-baseline-app` | Registers the GitHub App used for retakes in `BASELINE_APP_ID` / `BASELINE_APP_PRIVATE_KEY`. | Creating the App and generating the key cannot be automated. The App ID is resolved from the slug, so there is no need to note it, and the private key is pasted into standard input, so it stays neither on disk nor in history. |
-| `make baseline-prune [DRY_RUN=1]` | Deletes from the store the baseline image sets not pointed to by any live ref. | Irreversible. What prompts running it is the monthly [`baseline-prune.yaml`](../.github/workflows/baseline-prune.yaml), which opens an issue only when the threshold is exceeded. The retention conditions are in [`scripts/baseline-store/retention.ts`](../scripts/baseline-store/retention.ts). |
+| `make baseline-prune [DRY_RUN=1]` | Deletes from the store the baseline image sets not pointed to by any live ref. | Irreversible. What prompts running it is the monthly [`baseline-prune.yaml`](../.github/workflows/baseline-prune.yaml), which opens an issue only when the threshold is exceeded. The retention conditions are in [`scripts/delivery/baseline-store/retention.ts`](../scripts/delivery/baseline-store/retention.ts). |
 
 ### GitHub Actions Lint
 
@@ -215,7 +215,7 @@ makes required, that **there is exactly one job that keeps reporting that name**
 context leaves merging blocked forever as "waiting for required checks", and the breakage is noticed not on the PR that introduced the cause
 but on the next PR that comes up.
 
-It also compares the declarations against the list in `scripts/required-check-lint/required-checks.ts`, one by one: a missing file, a file
+It also compares the declarations against the list in `scripts/verification/required-check-lint/required-checks.ts`, one by one: a missing file, a file
 the list does not name, a `name` that differs from the file name, and a protected branch without required checks each fail. When you add or remove a branch prefix, change
 the list together with the file. The branches a declaration targets are not checked.
 
@@ -239,7 +239,7 @@ shared with `make actions-comment-secret-lint`.
 ### CI Slots
 
 Keeps down the number of PRs that run CI at the same time. What a slot is, what may be stopped and how it ends are held by
-[`scripts/ci-queue/README.md`](../scripts/ci-queue/README.md).
+[`scripts/delivery/ci-queue/README.md`](../scripts/delivery/ci-queue/README.md).
 
 | Command | Description | Notes |
 | --- | --- | --- |
@@ -250,7 +250,7 @@ Keeps down the number of PRs that run CI at the same time. What a slot is, what 
 ### CI Verdict
 
 Answers whether a PR may be merged as far as its checks go. What it reads and what makes it say no are held by
-[`scripts/ci-verdict/README.md`](../scripts/ci-verdict/README.md).
+[`scripts/delivery/ci-verdict/README.md`](../scripts/delivery/ci-verdict/README.md).
 
 | Command | Description | Notes |
 | --- | --- | --- |
@@ -266,7 +266,7 @@ Only these two start with pnpm's dependency check turned off (`pnpm --config.ver
 needed before `node_modules` is installed, and since they pull in only node built-ins and modules inside the repository, how fresh the dependencies are does not
 change the answer. **The only reason it may be turned off is "pulls nothing from node_modules"**; pulling in a single dependency
 breaks it, yet answers keep coming back, so both the imports and the recipe declarations are watched by
-[`scripts/verify-deps-bypass.gate.test.ts`](../scripts/verify-deps-bypass.gate.test.ts). When adding a target of the same nature,
+[`scripts/development/gates/verify-deps-bypass.gate.test.ts`](../scripts/development/gates/verify-deps-bypass.gate.test.ts). When adding a target of the same nature,
 add it to this check's list of entry points.
 
 | Command | Description | Notes |
@@ -565,8 +565,8 @@ commit and, when available, `source_attributes.semantic_built_at_commit`.
 | Command | Description | Notes |
 | --- | --- | --- |
 | `make closed-loop-report` | Reports phase intervals and verified per-window observations for Claude Code and Codex. | Only reads; marks nothing. Marking is done by `.agents/closed-loop/marks.sh` from hooks and skills, and the location is the untracked `tmp/closed-loop/`. **Only deterministic aggregation; no model is used** ([ADR 0080](../docs/adr/0080-agent-environment-loop.md)). The report marks unavailable metrics as unmeasured and keeps open windows separate. Claude Code skill usage comes from verified closed-window events. When there are 0 windows, it prints that there are 0 rather than "no findings" ([ADR 0076](../docs/adr/0076-inspection-declaration-discipline.md)). |
-| `make closed-loop-send` | Sends the findings of windows that are closed but not yet delivered to issues. | **Run `make labels-create-default` once beforehand.** If the `feedback` labels do not exist, `gh issue create` refuses, and windows keep piling up unsent. The destination is derived from the `.git` remote, and no setting holds a destination ([ADR 0080](../docs/adr/0080-agent-environment-loop.md)). Closed, unsent windows qualify when they have a phase mark or a verified tool failure or interruption. The command counts excluded windows by reason. When automatic delivery is enabled for the clone, `.agents/closed-loop/send.sh` runs it at session start, and you invoke this to flush what was missed. Otherwise this command is the only way to send. For a Claude Code window it reads selected excerpts with the local Claude CLI and posts the findings, not the excerpts. |
-| `make closed-loop-send-dry` | Prints only what would be sent. | Posts nothing, but runs the same reading, so the printed body is what would be published and the excerpts go to the Claude CLI. It does not touch the sent index. It can be looked at even while sending is running. |
+| `make closed-loop-send` | Sends eligible closed windows to feedback issues. | **Run `make labels-create-default` once beforehand.** The `.git` remote defines the destination ([ADR 0080](../docs/adr/0080-agent-environment-loop.md)). A closed window needs a phase mark or verified failure or interruption. The Claude Code path uses the local Claude CLI to read selected excerpts. A Codex window additionally needs a [saved finding](../CODEX.md#closed-loop-feedback) that passes the local publication filter. Automatic delivery uses the same path at session start when enabled for the clone. The command reports excluded windows by reason. |
+| `make closed-loop-send-dry` | Previews eligible issue bodies. | Uses the same selection and reading path as delivery. For Claude Code this may call the local CLI with selected excerpts. It does not contact GitHub or update the sent index. |
 | `make closed-loop-send-status` | Shows automatic delivery settings and pending-window diagnostics. | Reads local state. Use the [setup guide](../docs/get-started/setup-repository.md#4-make-it-your-own-repository) to enable or disable automatic delivery for the clone. |
 | `make closed-loop-weekly` | Aggregates the period's findings, ranks them by score, and re-measures improvements that landed. | **`.github/workflows/closed-loop-weekly.yaml` runs the same thing weekly**, so invoke it by hand when reviewing with a specified period. The default is the last complete week, Monday to Sunday in JST. With only `--from` or only `--to`, it covers the 7 days that start or end on that day. Specify the period with `ARGS="--from 2026-09-01 --to 2026-09-07"`. **It only reads; it neither creates nor closes issues.** Re-measurement is a phase that cannot be skipped ([ADR 0080](../docs/adr/0080-agent-environment-loop.md)) — the moment it is skipped, the loop degrades into an accumulator. |
 | `make closed-loop-weekly-consolidate` | Does the same, then folds unclosed findings into concerns. | **It creates issues and closes the originals it folded.** Only folding is opt-in because if a side effect were in the default, nobody would notice an unintended fold. A concern whose text looks like it holds a secret, or labels a value with a secret's name such as a token, is not posted, and its originals stay open. If any part of the model's answer is not in the required form, the command creates and closes nothing, exits with a failure and asks you to run it again. An original that an earlier integration issue already cites is not folded again. The command prints its number and that issue, and you close it after checking that nothing is left. |

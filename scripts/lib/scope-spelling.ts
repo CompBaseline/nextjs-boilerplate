@@ -2,7 +2,7 @@
  * 取得の口が分類を綴りのまま宣言しているかの判定。
  *
  * @remarks
- * 判定だけをここに置き、ツリーの走査は `scripts/scope-spelling.gate.test.ts` が担う。
+ * 判定だけをここに置き、ツリーの走査は `scripts/development/gates/scope-spelling.gate.test.ts` が担う。
  */
 
 /** 分類を受け取る口の呼び出し。 */

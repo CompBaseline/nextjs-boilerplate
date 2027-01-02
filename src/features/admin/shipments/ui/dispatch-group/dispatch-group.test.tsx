@@ -4,6 +4,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { createRefusalRegion, REFUSED_FOR_VIEWER } from "@/components/personal-content.fixture";
 import { ScreenPersonBoundary, viewersToSend } from "@/components/viewer-boundary.fixture";
 import { failedActionState, succeededActionState } from "@/model/action-state";
 import { withOpenSubmission } from "@/model/open-submission.fixture";
@@ -47,6 +48,49 @@ beforeEach(() => {
 });
 
 describe("DispatchGroupCard", () => {
+  it.each([
+    { title: "断られた 1 件", results: [REFUSED_FOR_VIEWER], times: 1 },
+    {
+      title: "断られた後の、ほかの理由の失敗",
+      results: [REFUSED_FOR_VIEWER, failedActionState({ formError: "止まった理由" })],
+      times: 1,
+    },
+    { title: "断られた 2 件", results: [REFUSED_FOR_VIEWER, REFUSED_FOR_VIEWER], times: 2 },
+  ] satisfies { title: string; results: ShipmentState[]; times: number }[])(
+    "注文ごとに続けて送っても、ログインの理由で断られた数だけ、いまの人を確かめさせる: $title",
+    async ({ results, times }) => {
+      const { wrapper, countRefusals } = createRefusalRegion();
+      for (const result of results) shipAction.mockResolvedValueOnce(result);
+      render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />, {
+        wrapper,
+      });
+      const buttons = screen.getAllByRole("button", { name: "発送する" });
+
+      await act(async () => {
+        for (const index of results.keys()) buttons[index]?.click();
+      });
+
+      expect(shipAction).toHaveBeenCalledTimes(results.length);
+      expect(countRefusals()).toBe(times);
+    },
+  );
+
+  it("便が画面から消えた後に届いた断りでも、いまの人を確かめさせる", async () => {
+    const { wrapper, countRefusals } = createRefusalRegion();
+    hold(REFUSED_FOR_VIEWER);
+    const { rerender } = render(
+      <DispatchGroupCard group={SINGLE_PURCHASE_GROUP} shipAction={shipAction} />,
+      { wrapper },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "発送する" }));
+    rerender(<p>便は無い</p>);
+    expect(countRefusals()).toBe(0);
+
+    await act(async () => settle());
+
+    expect(countRefusals()).toBe(1);
+  });
+
   it("便の鍵である宛先を、注文と見分けられる形で出す", () => {
     render(<DispatchGroupCard group={MULTI_PURCHASE_GROUP} shipAction={shipAction} />);
 
